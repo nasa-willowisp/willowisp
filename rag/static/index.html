@@ -274,6 +274,25 @@ body.side-folded .app, .app { max-width: none; }
 .ans-go b { font-size: 16px; font-weight: 700; }
 @keyframes ans-bob { 50% { transform: translateX(4px); } }
 @keyframes ans-bob-l { 50% { transform: translateX(-4px); } }
+/* FAQ: replaces the Ask button on the start screen (Enter still asks) */
+.faq-btn { display: none; }
+.col:has(#empty) #send { display: none; }
+.col:has(#empty) .faq-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 15px; border-radius: 999px; cursor: pointer;
+  font: 600 12.5px var(--sans); letter-spacing: .06em; color: rgba(255,255,255,.75); background: transparent; border: 1px solid rgba(255,255,255,.22); transition: all .16s; }
+.col:has(#empty) .faq-btn:hover, .col:has(#empty) .faq-btn.on { color: #1a0d05; background: var(--accent); border-color: var(--accent); }
+.faq { position: fixed; z-index: 3; left: 50%; transform: translateX(-50%); top: calc(39vh + 82px); width: min(1000px, 70vw); padding: 10px;
+  display: grid; gap: 6px; border-radius: 22px; background: rgba(22, 20, 19, .62); border: 1px solid rgba(255,255,255,.16);
+  box-shadow: 0 18px 50px rgba(0,0,0,.55); -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3); animation: faq-in .18s ease-out; }
+.faq[hidden] { display: none; }
+@keyframes faq-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+.faq-h { padding: 4px 12px 2px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.faq-q { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px; cursor: pointer;
+  background: transparent; border: 1px solid transparent; color: #f2f2f3; font: inherit; transition: background .15s, border-color .15s; }
+.faq-q:hover { background: rgba(255,154,77,.12); border-color: rgba(255,154,77,.45); }
+.faq-q b { font-size: 15.5px; font-weight: 500; flex: 1; }
+.faq-q b::after { content: " →"; color: var(--accent); opacity: 0; transition: opacity .15s; }
+.faq-q:hover b::after { opacity: 1; }
+.faq-t { flex: none; width: 128px; font: 500 11px var(--mono); letter-spacing: .04em; color: rgba(255,255,255,.5); }
 </style>
 </head>
 <body>
@@ -314,6 +333,12 @@ body.side-folded .app, .app { max-width: none; }
     <main class="thread" id="thread">
       <section id="empty">
         <canvas id="wall" aria-hidden="true"></canvas>
+        <div class="faq" id="faq-list" hidden>
+          <div class="faq-h">Try one of these</div>
+          <button type="button" class="faq-q" data-q="Can a propane flame keep burning in a lunar base atmosphere?"><span class="faq-t">Gas flame · Moon</span><b>Can a propane flame keep burning in a lunar base atmosphere?</b></button>
+          <button type="button" class="faq-q" data-q="Would a cotton shirt burn on a Mars base at 34% oxygen?"><span class="faq-t">Solid fuel · Mars</span><b>Would a cotton shirt burn on a Mars base at 34% oxygen?</b></button>
+          <button type="button" class="faq-q" data-q="When do cool flames appear with gaseous fuels on the ACME burner, and at what oxygen and pressure?"><span class="faq-t">Cool flames · ISS</span><b>When do cool flames appear with gaseous fuels on the ACME burner, and at what oxygen and pressure?</b></button>
+        </div>
         <nav class="dock" aria-label="Apps">
         <a class="tile" href="/simulation"><span class="tile-i sim"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 7l14.5 8.2v17.6L24 41 9.5 32.800V15.2z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M9.5 15.2L24 23.500l14.500-8.300M24 23.500V41" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 23.500l14.500-8.300v17.600L24 41z" fill="#fff" opacity=".28"/></svg></span><span class="tile-n">Simulation</span></a>
         <a class="tile" href="/lab"><span class="tile-i lab"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M19 9h10M21 9v11L11.5 36.5A3 3 0 0 0 14.1 41h19.8a3 3 0 0 0 2.6-4.5L27 20V9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.2 31h15.6l3 5.4a1.6 1.6 0 0 1-1.4 2.4H14.6a1.6 1.6 0 0 1-1.4-2.4z" fill="#fff" opacity=".9"/><circle cx="22" cy="26" r="1.5" fill="#fff"/><circle cx="26.5" cy="23" r="1.1" fill="#fff"/></svg></span><span class="tile-n">Lab</span></a>
@@ -329,6 +354,7 @@ body.side-folded .app, .app { max-width: none; }
         <div class="row">
           <div class="scope" id="scope"></div>
           <button class="btn primary" id="send" type="submit">Ask <kbd>⏎</kbd></button>
+          <button class="faq-btn" id="faq" type="button" aria-expanded="false" aria-controls="faq-list">FAQ</button>
         </div>
       </form>
     </div>
@@ -404,6 +430,17 @@ let busy = false, model = "", models = [], nTurn = 0;
   }
   function onResize() { size(); if (still) { last = -1e9; draw(0); } }
   addEventListener("resize", onResize); size(); raf = requestAnimationFrame(draw);
+})();
+
+// FAQ on the start screen: the button where Ask would be opens three example questions under the search bar
+(function faq() {
+  const btn = $("#faq"), list = $("#faq-list");
+  if (!btn || !list) return;
+  const set = (open) => { list.hidden = !open; btn.setAttribute("aria-expanded", String(open)); btn.classList.toggle("on", open); };
+  btn.onclick = (e) => { e.stopPropagation(); set(list.hidden); };
+  list.addEventListener("click", (e) => { const q = e.target.closest(".faq-q"); if (!q) return; set(false); $("#q").value = q.dataset.q; ask(); });
+  document.addEventListener("click", (e) => { if (!list.hidden && !e.target.closest("#faq-list, #faq")) set(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") set(false); });
 })();
 
 async function init() {
