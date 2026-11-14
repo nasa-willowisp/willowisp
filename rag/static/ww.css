@@ -289,3 +289,11 @@ html, body { overflow-x: clip; }
 .path.with-graph { grid-template-columns: minmax(280px, 0.95fr) minmax(330px, 1.3fr) minmax(400px, 1.45fr); column-gap: 56px; }
 .path.with-graph .path-left { align-content: start; gap: 14px; }
 .path.with-graph .path-left .path-a p { font-size: 15.5px; }
+
+/* result across the top of the question and study columns; graph down the whole right side */
+.path.with-graph { grid-template-columns: minmax(250px, 0.8fr) minmax(330px, 1.45fr) minmax(400px, 1.45fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 52px; row-gap: 30px; }
+.path.with-graph > .path-top { grid-column: 1 / 3; grid-row: 1; position: relative; z-index: 1; }
+.path.with-graph > .path-top p { font-size: 17px; }
+.path.with-graph > .path-left { grid-column: 1; grid-row: 2; align-content: center; }
+.path.with-graph > .path-mid { grid-column: 2; grid-row: 2; padding-right: 44px; align-content: center; }
+.path.with-graph > .path-right { grid-column: 3; grid-row: 1 / 3; }

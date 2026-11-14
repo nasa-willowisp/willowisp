@@ -77,10 +77,10 @@
     const right = h("div", "path-col path-right"), a = h("div", "path-a");
     a.append(h("span", "path-k", "Result"), h("p", "", spec.bottom_line));
     const slot = opts.graph ? h("div", "path-slot") : null;   // the graph sits in the top right, above the bottom line, inside the same diagram
-    if (slot) { right.append(slot); left.prepend(a); }   // with a graph: the result leads the left column and the graph fills the right
+    if (slot) { right.append(slot); a.classList.add("path-top"); }   // with a graph: the result runs across the top of everything left of the graph
     else right.append(a);
     root.classList.toggle("with-graph", !!slot);
-    root.append(wires, left, mid, right);
+    if (slot) root.append(wires, a, left, mid, right); else root.append(wires, left, mid, right);
 
     const paths = [];
     function draw() {
@@ -111,7 +111,9 @@
       const curve = (x1, y1, x2, y2) => { const dx = (x2 - x1) * 0.5; return `M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`; };
       spec.studies.forEach((u, i) => {
         const C = box(cards.get(u.id)), spread = (i - (n - 1) / 2) * Math.min(9, 44 / n);
-        for (const d of slot ? [curve(Q.r + 2, Q.cy + spread, C.l - 3, C.cy)] : [curve(Q.r + 2, Q.cy + spread, C.l - 3, C.cy), curve(C.r + 2, C.cy, A.l - 3, A.cy + spread)]) {
+        const xg = C.r + 12 + (n - 1 - i) * 7;   // result on top: each study's arrow leaves its right edge and climbs a gutter to the result
+        const up = `M${C.r + 2} ${C.cy} C${xg} ${C.cy} ${xg} ${C.cy} ${xg} ${C.cy - 16} L${xg} ${A.b + 4}`;
+        for (const d of slot ? [curve(Q.r + 2, Q.cy + spread, C.l - 3, C.cy), up] : [curve(Q.r + 2, Q.cy + spread, C.l - 3, C.cy), curve(C.r + 2, C.cy, A.l - 3, A.cy + spread)]) {
           const el = s("path", { d, class: "wire role-" + u.role, "marker-end": "url(#path-arrow)" });
           wires.append(el); paths.push({ el, ids: [u.id] });
         }
