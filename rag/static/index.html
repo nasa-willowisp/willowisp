@@ -178,6 +178,12 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
   .srow { grid-template-columns: 26px minmax(0, 1fr) 60px; padding: 9px 12px; }
   .answer .panel-b { padding: 2px 14px 6px; }
 }
+/* Before the first question the page is only the question box, centred like a search engine. */
+.col:has(#empty) .composer { position: absolute; left: 0; right: 0; top: 38vh; bottom: auto; }
+.col:has(#empty) .composer form { max-width: 720px; opacity: 1; background: var(--panel); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.col:has(#empty) .composer textarea { min-height: 52px; padding: 15px 18px; font-size: 16px; }
+.col:has(#empty) .composer .row { padding: 9px 9px 9px 0; }
+.col:has(#empty) { position: relative; }
 </style>
 </head>
 <body>
@@ -215,20 +221,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
   <div class="col">
     <button class="side-toggle" id="side-toggle" type="button" aria-controls="side" aria-expanded="true"></button>
     <main class="thread" id="thread">
-      <section class="hero" id="empty">
-        <div class="eyebrow">NASA Physical Science Informatics · Combustion Science</div>
-        <h1 class="title">Ask the microgravity fire record</h1>
-        <p class="lede">Questions are answered from the papers, final reports, data guides and per-test sheets of every
-          PSI combustion investigation. Every claim is cited to a page you can open, and test-condition questions are
-          answered with charts built from real flight data.</p>
-        <div class="kpis" id="kpis">
-          <div class="kpi"><div class="k">Investigations</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
-          <div class="kpi"><div class="k">Documents</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
-          <div class="kpi"><div class="k">Indexed pages</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
-          <div class="kpi"><div class="k">Test records</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
-        </div>
-        <div class="note"><span class="tag accent">tip</span><span>Click any <span class="tag accent" style="padding:0 4px">n</span> citation in an answer to see the source page.</span></div>
-      </section>
+      <section id="empty"></section>
     </main>
 
     <div class="composer">
@@ -276,13 +269,6 @@ let busy = false, model = "", models = [], nTurn = 0;
 async function init() {
   const r = await window.WWCorpus;
   const c = r.corpus;
-  const kpi = $("#kpis").children;
-  const setK = (i, v, s) => { kpi[i].querySelector(".v").outerHTML = `<div class="v">${v}</div>`; kpi[i].querySelector(".s").textContent = s; };
-  const withDocs = r.investigations.filter(i => i.n_docs).length;
-  setK(0, c.investigations, `${withDocs} with downloadable documents`);
-  setK(1, fmt(c.documents), "papers, reports, guides, test sheets");
-  setK(2, fmt(c.pages), `${fmt(c.passages)} searchable passages`);
-  setK(3, fmt(c.all_tests || c.flight_tests || 0), c.all_tests ? `${c.all_tests_investigations} investigations · ${fmt((c.official_tests || 0) + c.flight_tests)} verified` : "BASS-II, hand-verified records");
   $("#st-1").innerHTML = `Hybrid search: <code>${esc(c.embedder)}</code> embeddings + BM25 keywords, fused by rank (RRF)`;
   $("#st-2").innerHTML = `Top <code>${c.top_k_docs}</code> document pages + up to <code>${c.top_k_tests}</code> test sheets, overlapping chunks merged`;
   $("#st-4").innerHTML = `For test-condition questions, Claude queries <code>${fmt(c.all_tests || c.flight_tests)}</code> per-test records and draws the result`;

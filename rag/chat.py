@@ -16,7 +16,7 @@ import re
 
 import anthropic
 
-from . import config, exptables, testdb, tower
+from . import config, exptables, geometry, testdb, tower
 from .answer import HIGHLIGHT, SYSTEM as BASE_SYSTEM, format_context
 from .retrieve import Hit
 
@@ -163,6 +163,17 @@ def catalog() -> str:
         lines.append(f"- {acc} {v.get('acronym') or ''}: {v.get('one_liner', '').strip()} ({'; '.join(b for b in bits if b)})")
     return "\n".join(lines)
 
+
+GEOMETRY_GUIDE = """
+
+Placing a fire extinguisher. When the question asks where a fire extinguisher, suppression nozzle or extinguishing-gas outlet should go in a spacecraft cabin, call read_geometry first: it returns the cabin our simulation team modelled (the Mir Kvant-1 module during the 1997 oxygen-candle fire), with every part's position in metres, the fire, and the fan. Then read the PSI documents for what decides whether a flame goes out in microgravity (search_documents when the starting excerpts are not enough): the direction of the gas relative to the flame (co-flow, counterflow, opposed, concurrent), the flow speed, the oxygen limit, the agent. Answer with 4 to 6 candidate positions in one table: a short name, x, y, z in metres in the scene's frame, the direction it blows, and the reason, cited to the excerpts. Every position must be in the free cabin air or on a face of a part, never inside equipment or outside the hull. Spread the candidates: some close to the fire and some for the whole cabin, on different surfaces and blowing in different directions. State once that these are candidates reasoned from the geometry and the papers, and that none has been simulated."""
+
+GEOMETRY_TOOL = {
+    "name": "read_geometry",
+    "description": "Read the 3D scene of the spacecraft cabin (Mir Kvant-1, 1997 oxygen-candle fire): the coordinate frame, the bounding box of "
+                   "every part in metres and where the fire and the cabin fan are. "
+                   "Use it before proposing where to place anything in the cabin.",
+    "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}}
 
 SEARCH_GUIDE = """
 
@@ -408,6 +419,8 @@ def _all_ref(r: dict) -> dict:
 
 def run_tool(con, name: str, args: dict, question: str = ""):
     """-> (tool_result_text, events) where events are (event, data) to send to the browser."""
+    if name == "read_geometry":
+        return json.dumps(geometry.scene()), []
     if name == "show_answer_path":
         def tally(acc, ids):
             want = {re.sub(r"\W", "", i).upper() for i in ids}
@@ -520,8 +533,9 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
     messages = [{"role": "user", "content": user}]
     cat = catalog() if search else ""
     path = tower.available()
-    system = SYSTEM + EVIDENCE_GUIDE + (PATH_GUIDE if path else "") + (SEARCH_GUIDE + cat if cat else "") + HIGHLIGHT
-    tools = TOOLS + [EVIDENCE_TOOL] + ([PATH_TOOL] if path else []) + ([SEARCH_TOOL] if cat else [])
+    geo = geometry.available()
+    system = SYSTEM + EVIDENCE_GUIDE + (PATH_GUIDE if path else "") + (GEOMETRY_GUIDE if geo else "") + (SEARCH_GUIDE + cat if cat else "") + HIGHLIGHT
+    tools = TOOLS + [EVIDENCE_TOOL] + ([PATH_TOOL] if path else []) + ([GEOMETRY_TOOL] if geo else []) + ([SEARCH_TOOL] if cat else [])
     known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
     for _ in range(max_rounds):
         with client.beta.messages.stream(
