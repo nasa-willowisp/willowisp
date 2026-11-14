@@ -355,6 +355,11 @@
     "value": 1420,
     "tag": "ESTIMATED",
     "source": "stoichiometric ethylene flame temperature at the FLEX N2-only limit (methanol burned at X_O2 0.12, PSI-69 table, 1 atm), mean cp 300-1700 K; experiments/2026-11-14_extinguisher_sweep/flex_limits.py"
+   },
+   "auto_ignition_temperature_c": {
+    "value": 200,
+    "tag": "CALIBRATED",
+    "source": "FDS default is -273 C: fuel and O2 burn wherever they meet, so every cell the agent extinguished re-ignited as soon as the cloud passed (stage 1 of 2026-11-14_extinguisher_sweep, run before this was set; FDS User Guide 6.11 sec. 13.2.6). Ethylene's real AIT (490 C) puts the fire out at this 0.1 m grid, as the guide warns for coarse grids: 400 C never lit, 490 C with a pilot zone gave 1-14 kW. 200 C is the highest tried that keeps the no-discharge fire at its design 20 kW (18.9 kW mean over 40-120 s vs ~19 without an AIT); the 480 C candle jet lights itself, fuel cooled below 200 C by agent or cabin air cannot re-ignite"
    }
   },
   "fire_zone_mesh": {
@@ -370,11 +375,20 @@
    {
     "id": "flame_base",
     "xyz": [
+     2.45,
+     0.75,
+     -0.95
+    ],
+    "about": "centre of the hottest fire-zone cell in the no-discharge fire (ext_control with AIT 200 C, PLOT3D at 100 and 120 s): 0.25 m out from the TGK face and 0.25 m upstream of the jet axis, where the fan's air meets the fuel jet. The flame-side gas to compare with the FLEX oxidizer limits"
+   },
+   {
+    "id": "jet_core",
+    "xyz": [
      2.7,
      0.85,
      -0.9
     ],
-    "about": "15 cm in front of the TGK face, on the jet axis"
+    "about": "15 cm in front of the TGK face on the jet axis (the flame_base point of stage 1 before 2026-11-14 evening): inside the ~450 C fuel jet, not the flame"
    }
   ],
   "probe_quantities": [

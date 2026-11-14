@@ -197,8 +197,17 @@ def write_fds(path, scenario, C, V, P):
     t_ign, ramp, burn = v(T["fan_spinup_s"]), v(T["ramp_s"]), v(T["burn_s"])
     reac = "&REAC FUEL='%s', SOOT_YIELD=%g, CO_YIELD=%g" % (
         v(S["flame"]["fuel_surrogate"]), v(S["flame"]["soot_yield"]), v(S["flame"]["co_yield"]))
+    # fire source: one vent cell on the room-facing end of the TGK unit (the gas side is -sgn in y)
+    sgn = 1 if P["tgk_side"] == "left" else -1
+    xj, zj = P["tgk_x"] / 1000, P["tgk_z"] / 1000
+    y_face, i_v, k_v = fire_cell(V, xj, zj, sgn)
+    xa, za = V["x0"] + i_v * dx, V["z0"] + k_v * dx
     if ext:
-        reac += ", CRITICAL_FLAME_TEMPERATURE=%g" % v(E["extinction"]["critical_flame_temperature_c"])
+        X = E["extinction"]
+        reac += ", CRITICAL_FLAME_TEMPERATURE=%g" % v(X["critical_flame_temperature_c"])
+        # without an AIT, FDS re-ignites extinguished fuel wherever it meets O2; the hot candle jet
+        # (above the AIT) is the pilot
+        reac += ", AUTO_IGNITION_TEMPERATURE=%g" % v(X["auto_ignition_temperature_c"])
     if ext:
         Z = E["fire_zone_mesh"]
         meshes = mesh_lines_zone(V, Z["x0_m"], Z["x1_m"], v(Z["dx_m"]))
@@ -217,12 +226,7 @@ def write_fds(path, scenario, C, V, P):
          "&SURF ID='PANEL', DEFAULT=.TRUE., COLOR='GRAY 80' /  adiabatic inert panels"]
     if ext and E.get("agent"):
         L.append(E["agents"][E["agent"]]["fds_spec"] + f"  extinguishing agent: {E['agent']}")
-    # fire source: one vent cell on the room-facing end of the TGK unit, releasing the fuel
-    # surrogate (sized to the HRR) and the candle's O2 together
-    sgn = 1 if P["tgk_side"] == "left" else -1
-    xj, zj = P["tgk_x"] / 1000, P["tgk_z"] / 1000
-    y_face, i_v, k_v = fire_cell(V, xj, zj, sgn)
-    xa, za = V["x0"] + i_v * dx, V["z0"] + k_v * dx
+    # the fire vent releases the fuel surrogate (sized to the HRR) and the candle's O2 together
     area = dx * dx
     o2_rate = v(S["o2_jet"]["o2_total_kg"]) / burn
     fuel_rate = v(S["flame"]["hrr_kw"]) / v(S["flame"]["heat_of_combustion_kj_kg"])

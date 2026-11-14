@@ -295,6 +295,12 @@ def test_extinction_and_probes(name):
     code = [_code(l) for l in _fds(name)]
     reac = [l for l in code if l.lstrip().startswith("&REAC")]
     assert len(reac) == 1 and "CRITICAL_FLAME_TEMPERATURE" in reac[0]
+    # an AIT stops extinguished fuel re-igniting everywhere (FDS default -273 C); it must stay below
+    # the candle jet's temperature, which is the pilot that lights the fire
+    ait = re.search(r"AUTO_IGNITION_TEMPERATURE\s*=\s*([-+0-9.eE]+)", reac[0])
+    candle = [l for l in code if l.lstrip().startswith("&SURF") and "ID='CANDLE'" in l][0]
+    tjet = float(re.search(r"TMP_FRONT\s*=\s*([-+0-9.eE]+)", candle).group(1))
+    assert ait and COND["initial_conditions"]["temperature_c"]["value"] < float(ait.group(1)) < tjet
     ids = re.findall(r"&DEVC ID='([^']+)'", "\n".join(code))
     assert len(ids) == len(set(ids)), "duplicate DEVC ids"
     assert "flame_base_oxygen" in ids
