@@ -1,0 +1,919 @@
+<meta charset="utf-8">
+<title>Kvant-1 Fire Geometry</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<style>
+/* Layout: drawing-sheet split. Left = the four pipeline stages as tabs, right = the 3D model. Stacks on phones. */
+:root {
+  --bg: #f3f4f2; --panel: #ffffff; --ink: #1d2226; --muted: #5d666c; --rule: #d9ddd9;
+  --canvas: #e7eae6; --accent: #c2410c; --o2: #0e7490; --fan: #3451b2; --open: #2f7d4a;
+  --t-conf: #2f7d4a; --t-sec: #3451b2; --t-est: #a15c07; --bad: #b42318;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #6d5f8f;
+  --f-head: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15191c; --panel: #1c2125; --ink: #e4e7e5; --muted: #98a2a7; --rule: #2e353a;
+  --canvas: #101316; --accent: #f97316; --o2: #22d3ee; --fan: #8da2ff; --open: #5fd08a;
+  --t-conf: #5fd08a; --t-sec: #8da2ff; --t-est: #f2b450; --bad: #ff8a80;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #9a8bc4; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #15191c; --panel: #1c2125; --ink: #e4e7e5; --muted: #98a2a7; --rule: #2e353a;
+  --canvas: #101316; --accent: #f97316; --o2: #22d3ee; --fan: #8da2ff; --open: #5fd08a;
+  --t-conf: #5fd08a; --t-sec: #8da2ff; --t-est: #f2b450; --bad: #ff8a80;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #9a8bc4; color-scheme: dark }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.45; }
+.wrap { display: grid; grid-template-columns: minmax(320px, 440px) 1fr; height: 100%; }
+.wrap.collapsed { grid-template-columns: 1fr; }
+.wrap.collapsed aside { display: none; }
+.sidetoggle { position: absolute; z-index: 3; top: max(12px, env(safe-area-inset-top, 0px)); left: 12px; }
+aside { background: var(--panel); border-right: 1px solid var(--rule); overflow-y: auto; min-width: 0;
+  padding-block: 18px 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 16px; }
+main { position: relative; min-width: 0; background: var(--canvas); overflow: hidden; }
+#view { position: absolute; inset: 0; }
+h1 { font-family: var(--f-head); font-size: 22px; letter-spacing: .01em; margin: 0 0 2px; text-wrap: balance; }
+.sub { color: var(--muted); margin: 0 0 14px; font-size: 13px; }
+.tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; margin-bottom: 14px; }
+.tabs button { font: 500 12px var(--f-body); background: transparent; color: var(--muted); border: 0; border-right: 1px solid var(--rule);
+  padding: 8px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.tabs button:last-child { border-right: 0; }
+.tabs button b { font: 600 11px var(--f-mono); color: var(--muted); }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--panel); }
+.tabs button[aria-selected="true"] b { color: var(--panel); }
+.tabs button:focus-visible, .toggles label:focus-within, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h2 { font: 600 12px var(--f-body); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 6px; }
+p { margin: 0 0 10px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tbl td, .tbl th { padding: 5px 6px 5px 0; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; }
+.tbl th { font-weight: 500; color: var(--muted); font-size: 11.5px; }
+.num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag { font: 500 10px var(--f-mono); padding: 1px 5px; border-radius: 3px; border: 1px solid currentColor; white-space: nowrap; }
+.tag.CONFIRMED { color: var(--t-conf); } .tag.SECONDARY { color: var(--t-sec); } .tag.ESTIMATED { color: var(--t-est); }
+.src { color: var(--muted); font-size: 11.5px; display: block; margin-top: 2px; }
+.files { font: 12px var(--f-mono); padding-left: 16px; margin: 4px 0 10px; }
+.files li { margin: 2px 0; }
+.check { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 10px; font-size: 12.5px; align-items: baseline; }
+.check .ok { color: var(--t-conf); font: 500 11px var(--f-mono); }
+.check .warn { color: var(--t-est); font: 500 11px var(--f-mono); }
+.hud { position: absolute; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+  background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; font-size: 12.5px; max-width: 250px; }
+.toggles { display: grid; gap: 4px; }
+.toggles label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.flowbox { border-top: 1px solid var(--rule); margin-top: 8px; padding-top: 8px; display: grid; gap: 5px; }
+.flowbox .fh { font: 600 11px var(--f-body); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.flowbox select, .flowbox input[type=range] { width: 100%; }
+.flowbox select { font: 12px var(--f-body); background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 3px; }
+.flowbox .row { margin-top: 0; align-items: center; }
+.legend { position: absolute; left: 12px; bottom: max(12px, env(safe-area-inset-bottom, 0px)); font: 11.5px var(--f-mono); color: var(--muted);
+  background: color-mix(in srgb, var(--panel) 85%, transparent); border-radius: 4px; padding: 6px 8px; }
+.btn { font: 500 12px var(--f-body); border: 1px solid var(--rule); background: var(--panel); color: var(--ink); border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.legendrow { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 4px; font-size: 12px; }
+.lg { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.chart { margin: 10px 0 0; position: relative; }
+.chart figcaption { font-size: 12.5px; font-weight: 500; margin-bottom: 2px; }
+.chart figcaption span { color: var(--muted); font-weight: 400; }
+.chart svg { width: 100%; height: auto; display: block; touch-action: none; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart .ref { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .tick { fill: var(--muted); font: 10px var(--f-mono); }
+.chart .xhair { stroke: var(--muted); stroke-width: 1; }
+.tip { position: absolute; top: 22px; background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 8px; font-size: 11.5px; width: 200px; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+.tip .sw { display: inline-block; margin-right: 5px; }
+.tblwrap { overflow-x: auto; }
+.tbl td .sw { display: inline-block; vertical-align: middle; }
+.callout { border-left: 3px solid var(--accent); padding: 6px 10px; background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: 13px; margin: 10px 0; }
+.extbox { border: 1px solid var(--rule); border-radius: 6px; padding: 8px 10px 10px; margin: 10px 0; }
+.extbox h2 { margin-top: 4px; }
+.extbox label { font-size: 12.5px; }
+.extbox select, .extbox input[type=number] { font: 12px var(--f-mono); background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 3px 4px; min-width: 0; }
+.exline { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin-bottom: 6px; }
+.exax { margin: 8px 0 0; }
+.exax .top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.exax .ctl { display: grid; grid-template-columns: 1fr auto 5.5em; gap: 8px; align-items: center; }
+.exax input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); }
+.exvalid { margin: 10px 0 6px; font-weight: 500; }
+.exvalid.ok { color: var(--t-conf); } .exvalid.bad { color: var(--bad); } .exvalid.unk { color: var(--muted); }
+.codebox { width: 100%; box-sizing: border-box; font: 12px var(--f-mono); background: var(--bg); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 6px; resize: none; }
+.codehead { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 12.5px; }
+.extbox input:focus-visible, .extbox select:focus-visible, .extbox textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 760px) {
+  .wrap { grid-template-columns: 1fr; grid-template-rows: 56vh auto; height: auto; }
+  .wrap.collapsed { grid-template-columns: 1fr; grid-template-rows: 100vh; }
+  main { grid-row: 1; height: 56vh; }
+  aside { grid-row: 2; border-right: 0; border-top: 1px solid var(--rule); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .hud { max-width: 190px; font-size: 12px; }
+}
+</style>
+
+<div class="wrap">
+  <aside id="side">
+    <h1>Kvant-1 TGK fire, Feb 1997</h1>
+    <p class="sub">Simplified geometry of Mir's Kvant-1 module for recreating the oxygen-candle fire. x runs along the module from the core hatch toward Soyuz TM-24, z is the crew's up.</p>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-parts" aria-selected="true" data-p="parts"><b>1</b>Parts</button>
+      <button role="tab" id="tab-cad" aria-selected="false" data-p="cad"><b>2</b>CAD / mesh</button>
+      <button role="tab" id="tab-asm" aria-selected="false" data-p="asm"><b>3</b>Assembly</button>
+      <button role="tab" id="tab-bc" aria-selected="false" data-p="bc"><b>4</b>BC / IC</button>
+      <button role="tab" id="tab-res" aria-selected="false" data-p="res"><b>5</b>Results</button>
+    </div>
+    <section id="p-parts"></section>
+    <section id="p-cad" hidden></section>
+    <section id="p-asm" hidden></section>
+    <section id="p-bc" hidden></section>
+    <section id="p-res" hidden></section>
+  </aside>
+  <main>
+    <button class="btn sidetoggle" id="sidetoggle" type="button" aria-controls="side" aria-expanded="true">Hide panel</button>
+    <div id="view" aria-label="3D model of the Kvant-1 fire scene"></div>
+    <div class="hud">
+      <div class="toggles" id="toggles"></div>
+      <div class="flowbox" id="flowbox">
+        <div class="fh">3D results</div>
+        <select id="fsc" aria-label="Scenario for 3D results"></select>
+        <div class="row"><button class="btn" id="fplay" type="button">Play</button><span class="num" id="ftime">–</span></div>
+        <input type="range" id="fslider" min="0" max="0" value="0" aria-label="Time">
+        <div class="toggles" id="ftog"></div>
+        <div class="src" id="fmsg"></div>
+      </div>
+      <div class="row">
+        <button class="btn" id="cut" type="button">Cutaway: on</button>
+        <button class="btn" id="home" type="button">Reset view</button>
+      </div>
+    </div>
+    <div class="legend">drag to orbit · scroll to zoom · 1 grid = 1 m<span id="detail-credit" hidden><br>Soyuz descent-module detail (display only): <a href="https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4" target="_blank" rel="noopener">Ulysse Cambier, Sketchfab</a>, CC-BY 4.0</span></div>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script id="scene-data" type="application/json">__SCENE__</script>
+<script id="param-data" type="application/json">__PARAMS__</script>
+<script id="cond-data" type="application/json">__COND__</script>
+<script id="report-data" type="application/json">__REPORT__</script>
+<script id="grid-data" type="application/json">__GRID__</script>
+<script id="results-data" type="application/json">__RESULTS__</script>
+<script>
+const SCENE = JSON.parse(document.getElementById('scene-data').textContent);
+const PAR = JSON.parse(document.getElementById('param-data').textContent);
+const CON = JSON.parse(document.getElementById('cond-data').textContent);
+const REP = JSON.parse(document.getElementById('report-data').textContent);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const tag = t => `<span class="tag ${t}">${t[0]}${t.slice(1,3).toLowerCase()}</span>`;
+
+/* ---------- side panel ---------- */
+const PART_INFO = {
+  KV_HULL: ['Kvant-1 pressure hull', 'neck, cone, lab compartment LO (Ø3.8 m), flat bulkhead, short transfer chamber PK (Ø2.0 m); hatches on the axis'],
+  CORE_PRK_HULL: ['Core module, aft end', '1 m of the working compartment, cone, hatch, transfer chamber PrK (Ø2.0 × 2.34 m)'],
+  SOYUZ_OM_HULL: ['Soyuz TM-24 orbital + descent module', 'orbital module: two spheroid caps and a 0.3 m belt, Ø2.2 m; descent module behind a 700 mm hatch, open (ROP-19): headlight shape, 4 m³'],
+  PK_AIRLOCK: ['Airlock chamber', 'Ø0.77 m dome on the PK floor, closed'],
+  EQ_FLOOR: ['Equipment bank, floor', 'lumped panels and racks'], EQ_CEIL: ['Equipment bank, ceiling', 'deeper: six gyrodynes'],
+  EQ_LEFT: ['Equipment bank, left wall', 'TGK mounts on its face'], EQ_RIGHT: ['Equipment bank, right wall', 'the jet hits this face'],
+  TGK_HOUSING: ['TGK generator unit', '190 × 190 mm, 400 mm out from the wall (scaled from NASA photos)'], TGK_CARTRIDGE: ['TGK cartridge (candle)', 'Ø160 × 240 mm, at the room end of the unit'],
+  STOW_RIGHT_FWD: ['Stowage, right wall forward', '0.7 × 0.3 × 0.8 m at handrail height (estimated)'],
+  STOW_RIGHT_AFT: ['Stowage, right wall aft', '0.9 × 0.3 × 0.8 m; gap left where the jet reaches the wall'],
+  STOW_LEFT_AFT: ['Stowage, left wall aft', '0.6 × 0.3 × 0.6 m, above the Vozdukh grills'],
+  KV_INTERIOR_EQ: ['Kvant-1 equipment (traced)', 'cone + lab interior minus the walkway and work pit traced from the NASA cutaway'],
+  GYRO_1L: ['Gyrodyne 1, left', 'Ø0.56 m sphere above the ceiling (display only)'], GYRO_1R: ['Gyrodyne 1, right', 'Ø0.56 m sphere above the ceiling (display only)'],
+  GYRO_2L: ['Gyrodyne 2, left', 'Ø0.56 m sphere above the ceiling (display only)'], GYRO_2R: ['Gyrodyne 2, right', 'Ø0.56 m sphere above the ceiling (display only)'],
+  GYRO_3L: ['Gyrodyne 3, left', 'Ø0.56 m sphere above the ceiling (display only)'], GYRO_3R: ['Gyrodyne 3, right', 'Ø0.56 m sphere above the ceiling (display only)'],
+  EXTINGUISHER: ['Extinguisher (display)', 'bottle + nozzle at the active position; the FDS nozzle is a one-cell block written per scenario'],
+  SOYUZ_HOSE_IN: ['Soyuz hose, station end', 'intake in the Kvant-1 transfer chamber (ROP-19 docked ventilation)'],
+  SOYUZ_HOSE_OUT: ['Soyuz hose, ship end', 'outlet in the Soyuz orbital module, blowing toward the descent module'],
+  SOYUZ_DM_UPPER: ['Soyuz descent module: upper equipment', 'parachute containers, panel, wall equipment; 100 mm boxes traced from the Sketchfab model (CFD)'],
+  SOYUZ_DM_COUCHES: ['Soyuz descent module: couches', 'three seat liners; 100 mm boxes traced from the Sketchfab model (CFD)'],
+  SOYUZ_BO_DIVAN: ['Soyuz orbital module: divan', 'sofa unit on the -y wall (ROP-19 names it; size estimated)'],
+  SOYUZ_BO_SERVANT: ['Soyuz orbital module: servant', 'cupboard unit on the +y wall (ROP-19 names it; size estimated)'],
+  IMV_HOSE_END: ['Intermodule hose end', 'one-cell stub in the core hatch; the fan outlet is its aft face'],
+  KV_CONSOLE: ['Kvant control station', 'desk in the lower forward cone (NASA cutaway, re-measured)'],
+  GAS_DOMAIN: ['Gas (fluid) domain', 'all interiors minus equipment, stowage and the housing']
+};
+function panelParts() {
+  const rows = Object.entries(PAR.parameters).map(([k, p]) => {
+    const v = Array.isArray(p.value) ? `[${p.value.join(', ')}]` : p.value;
+    return `<tr><td class="num">${esc(k)}</td><td class="num">${esc(v)}${p.unit ? ' ' + p.unit : (typeof p.value === 'number' ? ' mm' : '')}</td><td>${tag(p.tag)}<span class="src">${esc(p.source)}</span></td></tr>`;
+  }).join('');
+  const n = t => Object.values(PAR.parameters).filter(p => p.tag === t).length;
+  return `<div class="callout">No drawings of the Kvant-1 interior or the TGK unit are public. Overall size and volume come from NASA. The section split, panel depth and candle size are fitted estimates.</div>
+  <p>${n('CONFIRMED')} confirmed, ${n('SECONDARY')} secondary, ${n('ESTIMATED')} estimated values. Change any of them in <span class="num">1_parts/parameters.json</span> and rerun <span class="num">build.py</span>.</p>
+  <table class="tbl"><thead><tr><th>Parameter</th><th>Value</th><th>Source</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function panelCad() {
+  const rows = Object.entries(REP.parts).map(([k, p]) => `<tr><td>${esc((PART_INFO[k] || [k, p.note])[0])}<span class="src">${esc((PART_INFO[k] || [k, p.note])[1])}</span></td><td class="num">${p.volume_m3.toFixed(3)} m³</td></tr>`).join('');
+  return `<p>Each part is a cad-skills <span class="num">cad_program</span> feature program (revolve, pad, sketch), built on OpenCASCADE.</p>
+  <h2>Files per part</h2><ul class="files"><li>2_cad/&lt;PART&gt;.json   feature program (mm)</li><li>2_cad/&lt;PART&gt;.step   CAD solid (mm)</li><li>2_cad/&lt;PART&gt;.stl    surface mesh (m)</li></ul>
+  <h2>Parts</h2><table class="tbl"><thead><tr><th>Part</th><th>Solid volume</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function panelAsm() {
+  const c = REP.checks;
+  const line = (label, model, ref, ok) => `<span>${label}</span><span class="num">${model}</span><span class="${ok ? 'ok' : 'warn'}">${ref}</span>`;
+  return `<p>All parts in one frame. The gas domain is the union of the Kvant-1, core PrK and Soyuz interiors, minus the equipment banks and the TGK housing.</p>
+  <h2>Checks</h2><div class="check">
+  ${line('Kvant-1 sealed volume', c.kvant1_sealed_volume_m3.model + ' m³', 'NASA 40', Math.abs(c.kvant1_sealed_volume_m3.model - 40) < 0.5)}
+  ${line('Kvant-1 length', c.kvant1_length_mm.model + ' mm', 'NASA 5800', c.kvant1_length_mm.model === 5800)}
+  ${line('Max outer diameter', c.kvant1_max_outer_dia_mm.model + ' mm', '≤ 4150', c.kvant1_max_outer_dia_mm.model <= 4150)}
+  ${line('Free / sealed volume', c.kvant1_free_fraction.model, 'core 0.84', false)}
+  ${line('Core-module section', c.core_section_volume_m3.model + ' m³', 'PrK + 1 m RO', true)}
+  ${line('Soyuz OM volume', c.soyuz_om_volume_m3.model + ' m³', '5–6.5 hab.', false)}
+  ${line('Gas domain, B-rep', c.gas_domain_volume_m3 + ' m³', '', true)}
+  ${line('Gas domain, FDS voxels', (c.fds_voxel_gas_volume_m3 ?? '–') + ' m³', 'dx 0.1 m', true)}
+  </div>
+  <p class="src">Amber marks a known gap: the Soyuz ellipsoid is the hull envelope, larger than its habitable volume, and the free fraction is a little below the core module's.</p>
+  <h2>Files</h2><ul class="files"><li>3_assembly/kvant1_scene.step   named bodies</li><li>3_assembly/kvant1_scene.asm.json   cad_program assembly</li><li>3_assembly/gas_domain.step / .stl   fluid volume</li><li>3_assembly/report.json</li></ul>`;
+}
+function extControls() {
+  const EXT = PAR.extinguisher; if (!EXT || !EXT.presets) return '';
+  const opts = Object.keys(EXT.presets).map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('') + '<option value="custom">Custom</option>';
+  const aims = ['auto', 'jet', '+x', '-x', '+y', '-y', '+z', '-z'].map(a => `<option value="${a}">${a}</option>`).join('');
+  const ax = (id, name, lo, hi) => `<div class="exax"><div class="top"><label for="ext-${id}">${name}</label><output id="ext-${id}-out" class="num" for="ext-${id} ext-${id}-n"></output></div>
+    <div class="ctl"><input type="range" id="ext-${id}" min="${lo}" max="${hi}" step="0.05"><label for="ext-${id}-n">exact, m</label><input type="number" id="ext-${id}-n" min="${lo}" max="${hi}" step="0.01"></div></div>`;
+  return `<div class="extbox" id="ext-panel"><h2>Extinguisher position</h2>
+  <div class="exline"><label for="ext-preset">Preset</label><select id="ext-preset">${opts}</select>
+  <label for="ext-aim">Aim</label><select id="ext-aim">${aims}</select></div>
+  ${ax('u', 'u, along the module (+x aft)', -4, 3)}${ax('v', 'v, out from the TGK wall across the aisle', -0.4, 3)}${ax('w', 'w, up (+z)', -1, 1.8)}
+  <p class="exvalid unk" id="ext-valid" role="status" aria-live="polite"></p>
+  <div class="codehead"><label for="ext-json">conditions.json</label><button class="btn" id="ext-copy-json" type="button">Copy</button></div>
+  <textarea class="codebox" id="ext-json" rows="3" readonly spellcheck="false"></textarea>
+  <div class="codehead"><label for="ext-cmd">Build command</label><button class="btn" id="ext-copy-cmd" type="button">Copy</button></div>
+  <textarea class="codebox" id="ext-cmd" rows="3" readonly spellcheck="false"></textarea>
+  <p class="src">Positions are metres from the candle face centre. The FDS nozzle sits in the grid cell containing the point.</p></div>`;
+}
+function panelBc() {
+  const v = d => (d && typeof d === 'object' && 'value' in d) ? d : null;
+  const rows = (obj, prefix) => Object.entries(obj).map(([k, d]) => {
+    const x = v(d); if (!x) return '';
+    const val = Array.isArray(x.value) ? `[${x.value.join(', ')}]` : x.value;
+    return `<tr><td>${esc(prefix + k.replace(/_/g, ' '))}</td><td class="num">${esc(val)}</td><td>${tag(x.tag)}<span class="src">${esc(x.source)}</span></td></tr>`;
+  }).join('');
+  const b = CON.boundaries;
+  const bcRows = Object.entries(b).map(([k, d]) => `<tr><td>${esc(k.replace(/_/g, ' '))}</td><td>${esc(d.type)}${d.where ? '<span class="src">' + esc(d.where) + '</span>' : ''}${d.volume_flow_m3_s !== undefined ? '<span class="src num">' + d.volume_flow_m3_s + ' m³/s</span>' : ''}</td><td>${tag(d.tag)}<span class="src">${esc(d.source)}</span></td></tr>`).join('');
+  const EXT = PAR.extinguisher, extAct = CON.extinguisher && CON.extinguisher.position;
+  const extPara = EXT && EXT.presets ? '<p class="src"><b>Extinguisher presets:</b><br>' + Object.entries(EXT.presets).map(([k, d]) => esc(k) + (k === extAct ? ' (active)' : '') + ': ' + esc(d.note || '') + ' [aim ' + esc(d.aim) + ']').join('<br>') + '</p>' : '';
+  const s = CON.fire_source;
+  const sc = Object.entries(CON.scenarios).map(([k, d]) => `<li>${esc(k)}${Object.keys(d.changes).length ? ': ' + esc(Object.entries(d.changes).map(([a, b]) => a.split('.').pop() + ' = ' + b).join(', ')) : ''}</li>`).join('');
+  return `<div class="callout">${esc(CON.note)}</div>
+  ${extControls()}
+  <h2>Initial conditions</h2><table class="tbl"><tbody>${rows(CON.initial_conditions, '')}</tbody></table>
+  <h2>Boundaries</h2><table class="tbl"><tbody>${bcRows}</tbody></table>${extPara}
+  <h2>Fire source</h2><p class="src">${esc(s.where)}</p>
+  <table class="tbl"><tbody>${rows(s.o2_jet, 'O₂ jet: ')}${rows(s.flame, 'flame: ')}${rows(s.timing, '')}</tbody></table>
+  <h2>Scenarios (one FDS file each)</h2><ul class="files">${sc}</ul>
+  <p class="src">4_conditions/kvant1_&lt;scenario&gt;.fds, generated from the voxelised gas domain. The FDS files have not been run yet.</p>`;
+}
+document.getElementById('p-parts').innerHTML = panelParts();
+document.getElementById('p-cad').innerHTML = panelCad();
+document.getElementById('p-asm').innerHTML = panelAsm();
+document.getElementById('p-bc').innerHTML = panelBc();
+
+/* ---------- results ---------- */
+const RES = JSON.parse(document.getElementById('results-data').textContent || '{}');
+const SC_ORDER = ['baseline', 'fan_off', 'short_90s', 'long_14min', 'hrr_40kw', 'dm_hatch_closed', 'baseline_supp', 'ext_P7_supp'];
+const SC_LABEL = { baseline: 'Baseline (20 kW, 5 min, fan on)', fan_off: 'Fan off', short_90s: '90 s burn', long_14min: '14 min burn', hrr_40kw: '40 kW', dm_hatch_closed: 'Soyuz descent hatch closed', baseline_supp: 'Extinction model on (control)', ext_P7_supp: 'Extinguisher P7, extinction on' };
+const SC_VAR = { baseline: '--s1', fan_off: '--s2', short_90s: '--s3', long_14min: '--s4', hrr_40kw: '--s5', dm_hatch_closed: '--s6', baseline_supp: '--s3', ext_P7_supp: '--s2' };
+const shown = new Set(SC_ORDER);
+function chart(title, unit, getY, yMax, refLine) {
+  const W = 400, H = 150, L = 34, R = 8, T = 8, B = 22, xMax = 600;
+  const sx = t => L + (W - L - R) * t / xMax, sy = y => T + (H - T - B) * (1 - Math.min(y, yMax) / yMax);
+  let g = '';
+  for (let k = 0; k <= 4; k++) { const y = yMax * k / 4; g += `<line x1="${L}" x2="${W - R}" y1="${sy(y)}" y2="${sy(y)}" class="grid"/><text x="${L - 5}" y="${sy(y) + 3.5}" class="tick" text-anchor="end">${+y.toFixed(1)}</text>`; }
+  for (let t = 0; t <= xMax; t += 120) g += `<text x="${sx(t)}" y="${H - 6}" class="tick" text-anchor="middle">${t / 60} min</text>`;
+  if (refLine) g += `<line x1="${L}" x2="${W - R}" y1="${sy(refLine[0])}" y2="${sy(refLine[0])}" class="ref"/><text x="${W - R}" y="${sy(refLine[0]) - 4}" class="tick" text-anchor="end">${refLine[1]}</text>`;
+  let lines = '';
+  SC_ORDER.forEach(k => { const sc = RES.scenarios?.[k]; if (!sc || !shown.has(k)) return;
+    const [ts, ys] = getY(sc); if (!ys) return;
+    lines += `<polyline fill="none" stroke="var(${SC_VAR[k]})" stroke-width="2" stroke-linejoin="round" points="${ts.map((t, i) => sx(t).toFixed(1) + ',' + sy(ys[i]).toFixed(1)).join(' ')}"/>`; });
+  return `<figure class="chart" data-title="${esc(title)}"><figcaption>${esc(title)} <span>${esc(unit)}</span></figcaption>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)} over time, one line per scenario">${g}${lines}<line class="xhair" x1="0" x2="0" y1="${T}" y2="${H - B}" visibility="hidden"/></svg><div class="tip" hidden></div></figure>`;
+}
+const CHARTS = [
+  ['Heat release rate', 'kW', sc => [sc.hrr.map(r => r[0]), sc.hrr.map(r => r[1])], 50, null],
+  ['Visibility at the core-module hatch', 'm', sc => [sc.t, sc.probes.core_hatch_visibility], 30, [3, '3 m']],
+  ['Visibility at the module centre', 'm', sc => [sc.t, sc.probes.module_center_visibility], 30, [3, '3 m']],
+  ['Visibility at the Soyuz hatch', 'm', sc => [sc.t, sc.probes.soyuz_hatch_visibility], 30, [3, '3 m']],
+];
+function valueAt(ts, ys, t) { let i = 0; while (i < ts.length - 1 && ts[i + 1] < t) i++; return ys[i]; }
+function panelRes() {
+  if (!RES.scenarios || !Object.keys(RES.scenarios).length) return '<p>No runs yet. Run <span class="num">run_all.sh</span>, then <span class="num">postprocess.py</span> and <span class="num">make_viewer.py</span>.</p>';
+  const legend = SC_ORDER.filter(k => RES.scenarios[k]).map(k => `<label class="lg"><input type="checkbox" data-sc="${k}" ${shown.has(k) ? 'checked' : ''}><span class="sw" style="background:var(${SC_VAR[k]})"></span>${esc(SC_LABEL[k])}</label>`).join('');
+  const fmt = v => v === null || v === undefined ? '<span class="src">never</span>' : v + ' s';
+  const rows = SC_ORDER.filter(k => RES.scenarios[k]).map(k => { const s = RES.scenarios[k].summary;
+    const ig = 30; const rel = v => v === null || v === undefined ? null : Math.round(v - ig);
+    return `<tr><td><span class="sw" style="background:var(${SC_VAR[k]})"></span> ${esc(SC_LABEL[k])}${s.completed ? '' : ' <span class="tag ESTIMATED">running</span>'}</td><td class="num">${s.peak_hrr_kw}</td><td class="num">${fmt(rel(s.core_hatch_vis_below_3m_s))}</td><td class="num">${fmt(rel(s.module_center_vis_below_3m_s))}</td><td class="num">${fmt(rel(s.soyuz_hatch_vis_below_3m_s))}</td><td class="num">${s.module_center_max_co_ppm ?? '–'}</td></tr>`; }).join('');
+  return `<div class="callout">FDS 6.11.1 on a 0.2 m grid (screening). Ignition at 30 s after the fan has run; times below are after ignition. Compare with the crew report: a ~1 m flame for minutes, dense smoke through the station, the route to the Soyuz cut off.</div>
+  <div class="legendrow">${legend}</div>
+  <div id="charts">${CHARTS.map(c => chart(...c)).join('')}</div>
+  <h2>Time to visibility below 3 m</h2>
+  <div class="tblwrap"><table class="tbl"><thead><tr><th>Scenario</th><th>Peak HRR kW</th><th>Core hatch</th><th>Module centre</th><th>Soyuz hatch</th><th>Max CO ppm, centre</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="src">${(RES.notes || []).map(esc).join(' ')}</p>`;
+}
+function wireRes() {
+  const root = document.getElementById('p-res');
+  root.querySelectorAll('input[data-sc]').forEach(cb => cb.addEventListener('change', () => {
+    cb.checked ? shown.add(cb.dataset.sc) : shown.delete(cb.dataset.sc);
+    root.innerHTML = panelRes(); wireRes(); }));
+  root.querySelectorAll('figure.chart').forEach((fig, ci) => {
+    const svg = fig.querySelector('svg'), tip = fig.querySelector('.tip'), xh = svg.querySelector('.xhair');
+    const [, unit, getY] = CHARTS[ci];
+    const move = e => {
+      const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 400;
+      const t = Math.max(0, Math.min(600, (x - 34) / (400 - 42) * 600));
+      xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('visibility', 'visible');
+      const lines = SC_ORDER.filter(k => RES.scenarios[k] && shown.has(k)).map(k => { const [ts, ys] = getY(RES.scenarios[k]);
+        return ys ? `<div><span class="sw" style="background:var(${SC_VAR[k]})"></span>${esc(SC_LABEL[k])}: <b class="num">${(+valueAt(ts, ys, t)).toFixed(1)} ${unit}</b></div>` : ''; }).join('');
+      tip.innerHTML = `<div class="num">t = ${Math.round(t)} s</div>${lines}`; tip.hidden = false;
+      tip.style.left = Math.min(r.width - 210, Math.max(0, e.clientX - r.left + 12)) + 'px'; };
+    svg.addEventListener('pointermove', move);
+    svg.addEventListener('pointerleave', () => { tip.hidden = true; xh.setAttribute('visibility', 'hidden'); });
+  });
+}
+document.getElementById('p-res').innerHTML = panelRes(); wireRes();
+
+/* ---------- 3D ---------- */
+const el = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.localClippingEnabled = true;
+el.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 200);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+// fit the whole scene (x from -4.3 to 9.1 m) to the current aspect
+const HOME = { dir: new THREE.Vector3(0.08, 0.42, 0.9).normalize(), target: new THREE.Vector3(2.45, -0.2, 0), span: 13.8 };
+function home() {
+  const vh = THREE.MathUtils.degToRad(camera.fov);
+  const hh = 2 * Math.atan(Math.tan(vh / 2) * camera.aspect);
+  const d = Math.max((HOME.span / 2) / Math.tan(hh / 2), 4.5 / Math.tan(vh / 2)) * 1.02;
+  camera.position.copy(HOME.target).addScaledVector(HOME.dir, d);
+  controls.target.copy(HOME.target); controls.update();
+}
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(4, 8, 6); scene.add(sun);
+
+// world (x, y, z) with z up  ->  three (x, z, -y)
+const W = (x, y, z) => new THREE.Vector3(x, z, -y);
+const clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.0);   // keep three z <= 0, i.e. world y >= 0 cut away -> shows left wall? flipped below
+let cutaway = true;
+
+const STYLE = {
+  shell:   { color: '#8f9aa0', opacity: 0.32, clip: true },
+  solid:   { color: '#b9b2a4', opacity: 1.0, clip: true },
+  display: { color: '#c2410c', opacity: 1.0, clip: false },
+  gas:     { color: '#3aa0c8', opacity: 0.22, clip: false },
+};
+const groups = {};
+function addPart(p) {
+  const t = p.tris, n = t.length / 9;
+  const pos = new Float32Array(t.length);
+  for (let i = 0; i < t.length; i += 3) { pos[i] = t[i]; pos[i + 1] = t[i + 2]; pos[i + 2] = -t[i + 1]; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  let st = STYLE[p.role] || STYLE.solid;
+  if (p.name === 'TGK_HOUSING') st = { color: '#5b4636', opacity: 1, clip: false };
+  if (p.name === 'EQ_CEIL') st = { ...st, color: '#a9a596' };
+  if (p.name.startsWith('STOW_')) st = { ...st, color: '#c9a46a' };
+  if (p.name === 'KV_CONSOLE') st = { ...st, color: '#7d8a6a' };
+  if (p.name === 'IMV_HOSE_END') st = { ...st, color: '#3451b2' };
+  if (p.name === 'EXTINGUISHER') st = { ...st, color: '#c92a2a' };
+  if (p.name.startsWith('SOYUZ_HOSE')) st = { ...st, color: '#b0279a' };
+  else if (p.name.startsWith('SOYUZ_')) st = { ...st, color: '#9c6b3c' };
+  if (p.name.startsWith('GYRO_')) st = { color: '#6d5f8f', opacity: 1, clip: false };
+  const m = new THREE.MeshStandardMaterial({ color: st.color, transparent: st.opacity < 1, opacity: st.opacity,
+    side: THREE.DoubleSide, depthWrite: st.opacity >= 1, roughness: 0.8, metalness: 0.05, flatShading: p.role !== 'shell' });
+  if (st.clip) m.clippingPlanes = [clip];
+  const mesh = new THREE.Mesh(g, m);
+  if (p.role === 'shell') {
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: '#56626a', transparent: true, opacity: 0.55, clippingPlanes: [clip] }));
+    mesh.add(e);
+  }
+  scene.add(mesh);
+  return mesh;
+}
+const meshes = {};
+SCENE.parts.forEach(p => { meshes[p.name] = addPart(p); });
+meshes.GAS_DOMAIN.visible = false;
+
+// boundary-condition markers
+const bc = new THREE.Group(); scene.add(bc);
+// display-only detail: the Sketchfab Soyuz descent-module interior (CC-BY 4.0), decimated by
+// make_soyuz_detail.py with the same transform as the v3g CFD parts; never part of the FDS model
+const detail = new THREE.Group(); scene.add(detail);
+(async () => {
+  try {
+    const meta = await (await fetch('detail/soyuz_dm.json')).json();
+    // published artifacts serve text, so the mesh ships as base64; local runs can use the .bin
+    let buf;
+    try {
+      const r = await fetch('detail/soyuz_dm.b64.txt'); if (!r.ok) throw 0;
+      const b = atob((await r.text()).trim()); const u = new Uint8Array(b.length);
+      for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      buf = u.buffer;
+    } catch (e) { buf = await (await fetch('detail/soyuz_dm.bin')).arrayBuffer(); }
+    const pos = new Float32Array(buf, 0, meta.vertices * 3);
+    const idx = new Uint32Array(buf, meta.vertices * 12, meta.faces * 3);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos.length), 3));
+    const P = g.attributes.position.array;
+    for (let i = 0; i < meta.vertices; i++) { const v = W(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]); P[3 * i] = v.x; P[3 * i + 1] = v.y; P[3 * i + 2] = v.z; }
+    g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
+    detail.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#d9c7a3', roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide, flatShading: true })));
+    document.getElementById('detail-credit').hidden = false;
+    const t = document.getElementById('tg-detail'); if (t) t.closest('label').hidden = false;
+    // show the detail instead of the CFD blocks by default (both toggles stay available)
+    ['SOYUZ_DM_UPPER', 'SOYUZ_DM_COUCHES', 'SOYUZ_BO_DIVAN', 'SOYUZ_BO_SERVANT'].forEach(n => { if (meshes[n]) meshes[n].visible = false; });
+    document.querySelectorAll('#toggles label').forEach(l => { if (l.textContent.includes('Soyuz CFD blocks')) l.querySelector('input').checked = false; });
+  } catch (e) { /* no detail file in this version */ }
+})();
+const P = PAR.parameters, mm = v => v / 1000;
+const sgn = P.tgk_side.value === 'left' ? 1 : -1;
+const jetFace = mm(sgn * (P.eq_side_d.value - P.tgk_box_out.value));
+const jetO = W(mm(P.tgk_x.value), jetFace, mm(P.tgk_z.value));
+const jetD = W(...P.jet_dir.value).normalize();
+// flame cone, ~1 m
+const flame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 1.0, 24, 1, true),
+  new THREE.MeshBasicMaterial({ color: '#ff7a1a', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+flame.position.copy(jetO.clone().add(jetD.clone().multiplyScalar(0.5)));
+flame.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), jetD);
+bc.add(flame);
+const core = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.55, 18, 1, true),
+  new THREE.MeshBasicMaterial({ color: '#ffd38a', transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+core.position.copy(jetO.clone().add(jetD.clone().multiplyScalar(0.275)));
+core.quaternion.copy(flame.quaternion); bc.add(core);
+const o2 = new THREE.ArrowHelper(jetD, jetO, 1.25, 0x22d3ee, 0.14, 0.08); bc.add(o2);
+// fan supply on the ceiling face
+const fanZ = mm(P.fan_z.value) + mm(P.fan_size.value) / 2, fanS = mm(P.fan_size.value);
+const fan = new THREE.Mesh(new THREE.PlaneGeometry(fanS, fanS), new THREE.MeshBasicMaterial({ color: '#3451b2', side: THREE.DoubleSide }));
+fan.position.copy(W(mm(P.fan_x.value) + 0.01, 0, fanZ)); fan.rotation.y = Math.PI / 2; bc.add(fan);
+bc.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), W(mm(P.fan_x.value) + 0.02, 0, fanZ), 0.7, 0x3451b2, 0.12, 0.07));
+// v3 panel-face BCs: Vozdukh grill pair and Elektron heat patch (model y-normal = three Z)
+const sideY = s => (s === 'left' ? 1 : -1) * (mm(P.eq_side_d.value) - 0.02);
+function wallPatch(xc, zc, wx, wz, side, color) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(wx, wz), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+  m.position.copy(W(xc, sideY(side), zc)); bc.add(m); return m;
+}
+const VZ = CON.boundaries.vozdukh_loop, EL = CON.boundaries.elektron_heat;
+if (VZ) {
+  [VZ.intake_xz_m, VZ.return_xz_m].forEach(([x, z]) => wallPatch(x, z, VZ.grill_m, VZ.grill_m, VZ.side, '#2f9e5a'));
+  const ys = sideY(VZ.side), inward = new THREE.Vector3(0, 0, VZ.side === 'left' ? 1 : -1);
+  bc.add(new THREE.ArrowHelper(inward.clone().negate(), W(VZ.intake_xz_m[0], ys * 0.75, VZ.intake_xz_m[1]), 0.35, 0x2f9e5a, 0.09, 0.06));
+  bc.add(new THREE.ArrowHelper(inward, W(VZ.return_xz_m[0], ys, VZ.return_xz_m[1]), 0.35, 0x2f9e5a, 0.09, 0.06));
+}
+if (EL) wallPatch(EL.center_xz_m[0], EL.center_xz_m[1], EL.size_xz_m[0], EL.size_xz_m[1], EL.side, '#e0a030');
+// open boundary disk at the core end
+const rOpen = mm(P.core_gas_profile.value[0][1]), xOpen = mm(P.core_gas_profile.value[0][0]);
+const open = new THREE.Mesh(new THREE.CircleGeometry(rOpen, 48), new THREE.MeshBasicMaterial({ color: '#2f7d4a', transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
+open.position.copy(W(xOpen, 0, 0)); open.rotation.y = Math.PI / 2; bc.add(open);
+// probes
+const probes = new THREE.Group(); scene.add(probes);
+CON.outputs.devices.forEach(d => {
+  const s = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), new THREE.MeshBasicMaterial({ color: '#d4d4d4' }));
+  s.position.copy(W(...d.xyz)); probes.add(s);
+});
+// grid + axis
+const grid = new THREE.GridHelper(16, 16, 0x7c878d, 0x7c878d);
+grid.material.transparent = true; grid.material.opacity = 0.22; grid.position.set(3.3, -2.0, 0); scene.add(grid);
+
+// labels
+const labels = [];
+function label(text, pos, cls) {
+  const d = document.createElement('div'); d.textContent = text;
+  d.style.cssText = 'position:absolute;pointer-events:none;font:500 11px var(--f-mono);color:var(--ink);background:color-mix(in srgb,var(--panel) 80%,transparent);padding:1px 5px;border-radius:3px;white-space:nowrap;transform:translate(-50%,-130%)';
+  el.parentElement.appendChild(d); labels.push({ d, pos, grp: cls }); return d;
+}
+label('TGK candle', jetO.clone(), bc);
+// extinguisher preset positions (display markers)
+const extMarks = new THREE.Group(); scene.add(extMarks);
+const extSph = {};
+if (PAR.extinguisher && PAR.extinguisher.presets) {
+  const actId = CON.extinguisher && CON.extinguisher.position;
+  const C = [mm(P.tgk_x.value), sgn * mm(P.eq_side_d.value - P.tgk_box_out.value), mm(P.tgk_z.value)];
+  Object.entries(PAR.extinguisher.presets).forEach(([id, d]) => {
+    const pos = d.abs ? d.abs.slice() : [C[0] + d.uvw[0], C[1] - sgn * d.uvw[1], C[2] + d.uvw[2]];
+    let a = d.aim, dir;
+    if (a === 'jet') dir = [0, -sgn, 0];
+    else if (a === 'auto') {
+      const dv = [C[0] - pos[0], C[1] - pos[1], C[2] - pos[2]], k = dv.map(Math.abs).indexOf(Math.max(...dv.map(Math.abs)));
+      dir = [0, 0, 0]; dir[k] = Math.sign(dv[k]) || 1;
+    } else { dir = [0, 0, 0]; dir['xyz'.indexOf(a[1])] = a[0] === '-' ? -1 : 1; }
+    const act = id === actId, p3 = W(...pos);
+    const sph = new THREE.Mesh(new THREE.SphereGeometry(act ? 0.09 : 0.06, 16, 12), new THREE.MeshBasicMaterial({ color: '#e8590c' }));
+    sph.position.copy(p3); extMarks.add(sph); extSph[id] = sph;
+    extMarks.add(new THREE.ArrowHelper(W(...dir).normalize(), p3, 0.4, 0xe8590c, 0.1, 0.06));
+    label(act ? id + ' (active)' : id, W(pos[0], pos[1], pos[2] + 0.14), extMarks);
+  });
+}
+
+/* ---------- parametric extinguisher panel ---------- */
+const GRID = (() => {
+  try {
+    const g = JSON.parse(document.getElementById('grid-data').textContent);
+    if (!g || !g.fluid_b64) return null;
+    const bin = atob(g.fluid_b64), mask = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) mask[i] = bin.charCodeAt(i);
+    return { nz: g.shape[0], ny: g.shape[1], nx: g.shape[2], x0: g.origin[0], y0: g.origin[1], z0: g.origin[2], dx: g.dx, mask };
+  } catch (e) { return null; }
+})();
+// bit n = (k * ny + j) * nx + i, least significant bit first
+function isGas(i, j, k) {
+  const G = GRID;
+  if (!G || i < 0 || j < 0 || k < 0 || i >= G.nx || j >= G.ny || k >= G.nz) return false;
+  const n = (k * G.ny + j) * G.nx + i;
+  return ((G.mask[n >> 3] >> (n & 7)) & 1) === 1;
+}
+// Python's a // b for floats (build.py's cell_index uses it, so cell edges match exactly)
+function pyFloorDiv(a, b) {
+  let m = a % b, d = (a - m) / b;
+  if (m !== 0 && (b < 0) !== (m < 0)) { m += b; d -= 1; }
+  if (!d) return 0;
+  const f = Math.floor(d);
+  return d - f > 0.5 ? f + 1 : f;
+}
+const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5 && r % 2 ? r - 1 : r; };
+(function extPanel() {
+  const $ = id => document.getElementById(id);
+  const EXTP = PAR.extinguisher;
+  if (!EXTP || !EXTP.presets || !$('ext-preset')) return;
+  const C0 = [mm(P.tgk_x.value), sgn * mm(P.eq_side_d.value - P.tgk_box_out.value), mm(P.tgk_z.value)];
+  const r2 = x => Math.round(x * 100) / 100 || 0;
+  const f2 = x => { const s = r2(x).toFixed(2); return s === '-0.00' ? '0.00' : s; };
+  const fm = x => (r2(x) < 0 ? '−' : '') + Math.abs(r2(x)).toFixed(2);
+  const rng = (a, b) => (r2(a) < 0 || r2(b) < 0) ? fm(a) + '…' + fm(b) : fm(a) + '–' + fm(b);
+  function specToState(d) {
+    const uvw = d.uvw ? d.uvw.map(r2) : [d.abs[0] - C0[0], -sgn * (d.abs[1] - C0[1]), d.abs[2] - C0[2]].map(r2);
+    return { uvw, aim: d.aim || 'auto' };
+  }
+  const presetState = id => specToState(EXTP.presets[id]);
+  const ap = CON.extinguisher && CON.extinguisher.position;
+  let activeSt = null;
+  try { activeSt = typeof ap === 'string' ? presetState(ap) : ap ? specToState(ap) : null; } catch (e) { activeSt = null; }
+  const ids = Object.keys(EXTP.presets);
+  const st = { preset: 'custom', uvw: [0, 0, 0], aim: 'auto' };
+  if (typeof ap === 'string' && EXTP.presets[ap]) { st.preset = ap; Object.assign(st, presetState(ap)); }
+  else if (activeSt) { Object.assign(st, activeSt); }
+  else if (ids.length) { st.preset = ids[0]; Object.assign(st, presetState(ids[0])); }
+
+  const AX = ['x', 'y', 'z'];
+  function resolveAim(pos, aim) {
+    if (aim === 'jet') return [1, -sgn];
+    if (aim === 'auto') {
+      const d = C0.map((c, n) => c - pos[n]), a = d.map(Math.abs);
+      const k = a.indexOf(Math.max(...a));
+      return [k, d[k] > 0 ? 1 : -1];
+    }
+    return [AX.indexOf(aim[1]), aim[0] === '-' ? -1 : 1];
+  }
+  const BOX = REP && REP.checks && REP.checks.fds_tgk_unit_box_m;
+  function candleCell() {
+    if (!GRID || !BOX) return null;
+    const dx = GRID.dx, xc = (BOX[0] + BOX[1]) / 2, zc = (BOX[4] + BOX[5]) / 2;
+    const face = sgn > 0 ? BOX[2] : BOX[3];
+    return [roundEven((xc - dx / 2 - GRID.x0) / dx), roundEven((face - GRID.y0) / dx) - (sgn > 0 ? 1 : 0), roundEven((zc - dx / 2 - GRID.z0) / dx)];
+  }
+  function evaluate(uvw, aim) {
+    const pos = [C0[0] + uvw[0], C0[1] - sgn * uvw[1], C0[2] + uvw[2]];
+    const ax = resolveAim(pos, aim);
+    const res = { pos, ax, ok: false, unknown: false, why: '', cell: null, lo: null };
+    if (!GRID) { res.unknown = true; res.why = 'Grid not embedded, so validity is not checked'; return res; }
+    const G = GRID, dx = G.dx;
+    const i = pyFloorDiv(pos[0] - G.x0, dx), j = pyFloorDiv(pos[1] - G.y0, dx), k = pyFloorDiv(pos[2] - G.z0, dx);
+    res.cell = [i, j, k]; res.lo = [G.x0 + i * dx, G.y0 + j * dx, G.z0 + k * dx];
+    if (!isGas(i, j, k)) { res.why = 'Inside a wall or equipment'; return res; }
+    const n = [i, j, k]; n[ax[0]] += ax[1];
+    if (!isGas(n[0], n[1], n[2])) { res.why = 'Blows straight into a wall'; return res; }
+    if (BOX) {
+      const l = res.lo;
+      if (l[0] < BOX[1] && l[0] + dx > BOX[0] && l[1] < BOX[3] && l[1] + dx > BOX[2] && l[2] < BOX[5] && l[2] + dx > BOX[4]) { res.why = 'Overlaps the TGK unit'; return res; }
+    }
+    const cc = candleCell();
+    if (cc && cc[0] === i && cc[1] === j && cc[2] === k) { res.why = 'On the candle cell'; return res; }
+    res.ok = true; return res;
+  }
+
+  // 3D marker: group origin at the nozzle tip, local +Y = aim
+  const red = new THREE.MeshStandardMaterial({ color: '#c92a2a', roughness: 0.6, metalness: 0.1 });
+  const marker = new THREE.Group(); scene.add(marker);
+  const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.45, 28), red); bottle.position.y = -(0.12 + 0.225);
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 20), red); nozzle.position.y = -0.06;
+  marker.add(bottle, nozzle, new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0), 0.5, 0xe8590c, 0.1, 0.06));
+  const dxc = GRID ? GRID.dx : 0.2;
+  const wire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(dxc, dxc, dxc)), new THREE.LineBasicMaterial({ color: '#2f9e5a' }));
+  wire.visible = false; scene.add(wire);
+
+  const same = (a, b) => a && a.aim === b.aim && a.uvw.every((x, n) => Math.abs(x - b.uvw[n]) < 1e-6);
+  function render(skip) {
+    const [u, v, w] = st.uvw;
+    $('ext-preset').value = st.preset; $('ext-aim').value = st.aim;
+    [['u', u], ['v', v], ['w', w]].forEach(([n, x]) => {
+      $('ext-' + n + '-out').textContent = f2(x) + ' m';
+      if (skip !== n + '-n') $('ext-' + n + '-n').value = f2(x);
+      if (skip !== n) $('ext-' + n).value = x;
+    });
+    const r = evaluate(st.uvw, st.aim);
+    marker.position.copy(W(...r.pos));
+    marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), W(...[0, 1, 2].map(n => n === r.ax[0] ? r.ax[1] : 0)).normalize());
+    if (r.cell) {
+      wire.visible = true; wire.material.color.set(r.ok ? '#2f9e5a' : '#d63939');
+      wire.position.copy(W(r.lo[0] + dxc / 2, r.lo[1] + dxc / 2, r.lo[2] + dxc / 2));
+    } else wire.visible = false;
+    const aimTxt = (r.ax[1] > 0 ? '+' : '−') + AX[r.ax[0]];
+    const vl = $('ext-valid');
+    if (r.unknown) { vl.className = 'exvalid unk'; vl.textContent = r.why; }
+    else if (r.ok) { vl.className = 'exvalid ok'; vl.textContent = `Valid: nozzle cell x ${rng(r.lo[0], r.lo[0] + dxc)}, y ${rng(r.lo[1], r.lo[1] + dxc)}, z ${rng(r.lo[2], r.lo[2] + dxc)} m, blows ${aimTxt}`; }
+    else { vl.className = 'exvalid bad'; vl.textContent = r.why; }
+    const uvwTxt = `${f2(u)}, ${f2(v)}, ${f2(w)}`;
+    $('ext-json').value = st.preset !== 'custom' && same(presetState(st.preset), st)
+      ? `"position": "${st.preset}"`
+      : `"position": {"name": "custom", "uvw": [${uvwTxt}], "aim": "${st.aim}"}`;
+    $('ext-cmd').value = `python build.py --scenario none --ext-uvw=${uvwTxt.replace(/ /g, '')} --aim=${st.aim}`;
+    ids.forEach(id => { const s = extSph[id]; if (!s) return; const sel = id === st.preset; s.scale.setScalar(sel ? 1.8 : 1); s.material.color.set(sel ? '#2b8a3e' : '#e8590c'); });
+    if (meshes.EXTINGUISHER) meshes.EXTINGUISHER.visible = same(activeSt, st);
+  }
+  function setAxis(n, x, skip) {
+    if (!isFinite(x)) return;
+    const lim = { u: [-4, 3], v: [-0.4, 3], w: [-1, 1.8] }[n];
+    st.uvw[{ u: 0, v: 1, w: 2 }[n]] = r2(Math.min(lim[1], Math.max(lim[0], x)));
+    st.preset = 'custom'; render(skip);
+  }
+  ['u', 'v', 'w'].forEach(n => {
+    $('ext-' + n).addEventListener('input', e => setAxis(n, parseFloat(e.target.value), n));
+    $('ext-' + n + '-n').addEventListener('input', e => { if (e.target.value !== '') setAxis(n, parseFloat(e.target.value), n + '-n'); });
+    $('ext-' + n + '-n').addEventListener('change', () => render());
+  });
+  $('ext-preset').addEventListener('change', e => {
+    if (e.target.value === 'custom') { st.preset = 'custom'; render(); return; }
+    st.preset = e.target.value; Object.assign(st, presetState(st.preset)); st.uvw = st.uvw.slice(); render();
+  });
+  $('ext-aim').addEventListener('change', e => { st.aim = e.target.value; st.preset = 'custom'; render(); });
+  [['ext-copy-json', 'ext-json'], ['ext-copy-cmd', 'ext-cmd']].forEach(([b, t]) => {
+    const btn = $(b), ta = $(t);
+    const flash = msg => { btn.textContent = msg; setTimeout(() => { btn.textContent = 'Copy'; }, 1600); };
+    btn.addEventListener('click', () => {
+      const fallback = () => { ta.focus(); ta.select(); try { flash(document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C'); } catch (e) { flash('Press Ctrl+C'); } };
+      try { navigator.clipboard.writeText(ta.value).then(() => flash('Copied'), fallback); } catch (e) { fallback(); }
+    });
+  });
+  window.__ext = { evaluate, state: st, set: (uvw, aim) => { st.uvw = uvw.slice(); st.aim = aim; st.preset = 'custom'; render(); } };
+  render();
+})();
+label('vent duct', W(mm(P.fan_x.value), 0, fanZ + 0.15), bc);
+label('OPEN → core module', W(xOpen, 0, rOpen), bc);
+if (VZ) label('Vozdukh grills', W((VZ.intake_xz_m[0] + VZ.return_xz_m[0]) / 2, sideY(VZ.side), VZ.intake_xz_m[1] - 0.2), bc);
+if (EL) label('Elektron heat', W(EL.center_xz_m[0], sideY(EL.side), EL.center_xz_m[1] - 0.35), bc);
+if (PAR.interior_items && PAR.interior_items.some(i => i.name.startsWith('STOW_'))) label('stowage', W(2.15, -1.35, 0.6), null);
+if (PAR.gyrodynes) label('gyrodynes', W(2.35, 0, 1.85), null);
+if (PAR.parameters.kv_interior_mode && PAR.parameters.kv_interior_mode.value === 'traced') label('control station', W(1.4, 0, -1.0), null);
+if (PAR.parameters.kv_pit_half_width && PAR.parameters.kv_pit_half_width.value > 0) label('work pit', W(2.9, 0, -1.55), null);
+label('Soyuz TM-24', W(7.9, 0, 1.25), null);
+if (CON.boundaries.soyuz_hose) { label('hose in', W(5.1, 0, 0.75), bc); label('hose out', W(6.9, 0, 0.35), bc); }
+if (CON.boundaries.soyuz_dm_hatch) label('descent module (hatch ' + CON.boundaries.soyuz_dm_hatch.state + ')', W(10.0, 0, 1.15), null);
+label('Kvant-1 LO', W(3.0, 0, 2.0), null);
+label('PK', W(4.85, 0, 1.1), null);
+label('Mir core', W(-3.3, 0, 2.2), null);
+
+// toggles
+const TOG = [
+  ['Hulls', ['KV_HULL', 'CORE_PRK_HULL', 'SOYUZ_OM_HULL'], '#8f9aa0', true],
+  ['Equipment', ['EQ_FLOOR', 'EQ_CEIL', 'EQ_LEFT', 'EQ_RIGHT', 'KV_INTERIOR_EQ', 'PK_AIRLOCK'], '#b9b2a4', true],
+  ['TGK unit', ['TGK_HOUSING', 'TGK_CARTRIDGE'], '#5b4636', true],
+  ['Interior items (v3)', ['STOW_RIGHT_FWD', 'STOW_RIGHT_AFT', 'STOW_LEFT_AFT', 'KV_CONSOLE', 'IMV_HOSE_END', 'SOYUZ_HOSE_IN', 'SOYUZ_HOSE_OUT'], '#c9a46a', true],
+  ['Gyrodynes (see-through ceiling)', 'gyro', '#6d5f8f', true],
+  ['Soyuz CFD blocks', ['SOYUZ_DM_UPPER', 'SOYUZ_DM_COUCHES', 'SOYUZ_BO_DIVAN', 'SOYUZ_BO_SERVANT'], '#9c6b3c', true],
+  ['Soyuz detail (display, CC-BY)', 'detail', '#d9c7a3', true],
+  ['Gas domain', ['GAS_DOMAIN'], '#3aa0c8', false],
+  ['BC / source', 'bc', '#ff7a1a', true],
+  ['Extinguisher positions', 'ext', '#e8590c', true],
+  ['Probes', 'probes', '#d4d4d4', true],
+];
+// gyrodynes sit above the ceiling panels, inside the equipment solid: showing them makes the
+// equipment see-through so they can be seen (display only; FDS never sees them)
+const GYROS = Object.keys(meshes).filter(n => n.startsWith('GYRO_'));
+const EQ_SOLIDS = ['KV_INTERIOR_EQ', 'EQ_CEIL'].filter(n => meshes[n]);
+function setGyroView(v) {
+  GYROS.forEach(n => meshes[n].visible = v);
+  EQ_SOLIDS.forEach(n => { const m = meshes[n].material; m.transparent = v; m.opacity = v ? 0.38 : 1; m.depthWrite = !v; m.needsUpdate = true; });
+}
+const tg = document.getElementById('toggles');
+TOG.forEach(([name, what, col, on], i) => {
+  if (what === 'gyro' && !GYROS.length) return;
+  if (what === 'ext' && !PAR.extinguisher) return;
+  if (Array.isArray(what) && !what.some(n => meshes[n])) return;
+  const id = 'tg' + i;
+  const lab = document.createElement('label');
+  if (what === 'detail') lab.hidden = true;
+  lab.innerHTML = `<input type="checkbox" id="${what === 'detail' ? 'tg-detail' : id}" ${on ? 'checked' : ''}><span class="sw" style="background:${col}"></span>${name}`;
+  tg.appendChild(lab);
+  lab.querySelector('input').addEventListener('change', e => {
+    const v = e.target.checked;
+    if (what === 'bc') bc.visible = v; else if (what === 'probes') probes.visible = v;
+    else if (what === 'ext') extMarks.visible = v;
+    else if (what === 'gyro') setGyroView(v);
+    else if (what === 'detail') detail.visible = v;
+    else what.forEach(n => { if (meshes[n]) meshes[n].visible = v; });
+  });
+});
+if (GYROS.length) setGyroView(true);
+document.getElementById('cut').addEventListener('click', e => {
+  cutaway = !cutaway; clip.constant = cutaway ? 0.0 : 100;
+  e.target.textContent = 'Cutaway: ' + (cutaway ? 'on' : 'off');
+});
+document.getElementById('home').addEventListener('click', home);
+// collapsible side panel, remembered per viewer
+const wrapEl = document.querySelector('.wrap'), sideBtn = document.getElementById('sidetoggle');
+function setSide(open) {
+  wrapEl.classList.toggle('collapsed', !open);
+  sideBtn.textContent = open ? 'Hide panel' : 'Show panel';
+  sideBtn.setAttribute('aria-expanded', String(open));
+  try { localStorage.setItem('kv1-side', open ? '1' : '0'); } catch (e) {}
+}
+sideBtn.addEventListener('click', () => setSide(wrapEl.classList.contains('collapsed')));
+try { if (localStorage.getItem('kv1-side') === '0') setSide(false); } catch (e) {}
+
+// tabs
+document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b ? 'true' : 'false'));
+  ['parts', 'cad', 'asm', 'bc', 'res'].forEach(k => document.getElementById('p-' + k).hidden = (k !== b.dataset.p));
+  if (b.dataset.p === 'asm') { document.getElementById('tg3').checked = true; meshes.GAS_DOMAIN.visible = true; }
+}));
+
+function resize() {
+  const w = el.clientWidth, h = el.clientHeight;
+  renderer.setSize(w, h, false); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px';
+  camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
+}
+let homed = false;
+new ResizeObserver(() => { resize(); if (!homed && el.clientWidth > 0) { home(); homed = true; } }).observe(el);
+resize(); home();
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const v3 = new THREE.Vector3();
+let frameErr = false;
+function frame(t) {
+  requestAnimationFrame(frame);
+  try { drawFrame(t); } catch (e) { if (!frameErr) { frameErr = true; console.warn('frame error', e && e.stack); } }
+}
+function drawFrame(t) {
+  controls.update();
+  if (!reduce) { const f = 1 + 0.06 * Math.sin(t / 90) + 0.04 * Math.sin(t / 37); flame.scale.set(1, f, 1); core.scale.set(1, 2 - f, 1); }
+  renderer.render(scene, camera);
+  const w = el.clientWidth, h = el.clientHeight;
+  labels.forEach(l => {
+    const vis = !l.grp || l.grp.visible;
+    v3.copy(l.pos).project(camera);
+    l.d.style.display = vis && v3.z < 1 ? 'block' : 'none';
+    l.d.style.left = ((v3.x + 1) / 2 * w) + 'px'; l.d.style.top = ((1 - v3.y) / 2 * h) + 'px';
+  });
+}
+requestAnimationFrame(frame);
+
+/* ---------- 3D flow results (FDS Plot3D, fetched per scenario) ---------- */
+const FLOW = { data: null, frame: 0, playing: false, meshes: {}, cache: {}, last: 0 };
+const ISO_STYLE = {
+  smoke_dense: { label: 'Dense smoke (visibility < 3 m)', color: '#3b3f44', opacity: 0.62, on: true },
+  smoke_haze:  { label: 'Haze (visibility < 10 m)', color: '#9aa3a8', opacity: 0.16, on: true },
+  hot_200c:    { label: 'Hot gas > 200 °C', color: '#e0451f', opacity: 0.75, on: true },
+  warm_60c:    { label: 'Warm gas > 60 °C', color: '#f2a33a', opacity: 0.22, on: false },
+  tracers:     { label: 'Flow tracers', color: '#58b4e6', on: true },
+};
+const fsc = document.getElementById('fsc'), fsl = document.getElementById('fslider'), fmsg = document.getElementById('fmsg');
+const flowGroup = new THREE.Group(); scene.add(flowGroup);
+Object.entries(ISO_STYLE).forEach(([k, st], i) => {
+  const lab = document.createElement('label');
+  lab.innerHTML = `<input type="checkbox" id="ft${i}" ${st.on ? 'checked' : ''}><span class="sw" style="background:${st.color}"></span>${st.label}`;
+  document.getElementById('ftog').appendChild(lab);
+  lab.querySelector('input').addEventListener('change', e => { st.on = e.target.checked; showFrame(FLOW.frame); });
+});
+const SC_NAMES = { baseline: 'Baseline (20 kW, 5 min, fan on)', fan_off: 'Fan off', short_90s: '90 s burn', long_14min: '14 min burn', hrr_40kw: '40 kW', dm_hatch_closed: 'Soyuz descent hatch closed', baseline_supp: 'Extinction model on (control)', ext_P7_supp: 'Extinguisher P7, extinction on' };
+async function loadIndex() {
+  try {
+    const idx = await (await fetch('flow/index.json')).json();
+    // every scenario that has 3D data: known ones in the usual order, then any others
+    const names = [...SC_ORDER.filter(k => idx[k]), ...Object.keys(idx).filter(k => !SC_ORDER.includes(k))];
+    if (!names.length) throw new Error('empty');
+    fsc.innerHTML = names.map(k => `<option value="${k}">${SC_NAMES[k] || k}</option>`).join('');
+    fsc.addEventListener('change', () => loadScenario(fsc.value));
+    loadScenario(names[0]);
+  } catch (e) { fmsg.textContent = '3D results are not in this version yet.'; document.getElementById('fplay').disabled = true; }
+}
+async function loadScenario(name) {
+  fmsg.textContent = 'Loading ' + (SC_NAMES[name] || name) + '…';
+  const b64 = await (await fetch(`flow/flow_${name}.b64.txt`)).text();
+  const bin = atob(b64.trim()), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const buf = bytes.buffer;
+  const hl = new DataView(buf).getUint32(0, true);
+  const H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
+  const base = 4 + hl;
+  const gas = new Uint32Array(buf, base + H.gas_nodes.off, H.gas_nodes.n);
+  const [nx, ny, nz] = H.nodes;
+  const mask = new Uint8Array(nx * ny * nz); gas.forEach(g => mask[g] = 1);
+  Object.values(FLOW.meshes).forEach(m => { flowGroup.remove(m); m.geometry.dispose(); });
+  FLOW.meshes = {}; FLOW.cache = {};
+  FLOW.data = { H, buf, base, gas, mask, vel: new Float32Array(nx * ny * nz * 3) };
+  fsl.max = H.frames.length - 1;
+  initTracers();
+  showFrame(Math.min(FLOW.frame, H.frames.length - 1));
+  fmsg.textContent = `${H.frames.length} snapshots, every ${H.frames[1] ? Math.round(H.frames[1].t - H.frames[0].t) : 0} s. Ignition at 30 s.`;
+}
+function isoGeometry(fi, ii) {
+  const key = fi + ':' + ii; if (FLOW.cache[key] !== undefined) return FLOW.cache[key];
+  const { H, buf, base } = FLOW.data, iso = H.frames[fi].iso[ii];
+  if (!iso) return (FLOW.cache[key] = null);
+  const q = new Uint16Array(buf, base + iso.v, iso.nv * 3), f = new Uint32Array(buf, base + iso.f, iso.nf * 3);
+  const pos = new Float32Array(iso.nv * 3), [ox, oy, oz] = H.origin, [ex, ey, ez] = H.extent;
+  for (let i = 0; i < iso.nv; i++) {
+    const x = ox + q[3 * i] / 65535 * ex, y = oy + q[3 * i + 1] / 65535 * ey, z = oz + q[3 * i + 2] / 65535 * ez;
+    pos[3 * i] = x; pos[3 * i + 1] = z; pos[3 * i + 2] = -y;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(new THREE.BufferAttribute(f.slice(), 1));
+  g.computeVertexNormals();
+  return (FLOW.cache[key] = g);
+}
+function showFrame(fi) {
+  if (!FLOW.data) return;
+  const { H } = FLOW.data; FLOW.frame = fi; fsl.value = fi;
+  document.getElementById('ftime').textContent = `t = ${H.frames[fi].t.toFixed(0)} s`;
+  H.isos.forEach((iso, ii) => {
+    const st = ISO_STYLE[iso.name]; let m = FLOW.meshes[iso.name];
+    const g = st.on ? isoGeometry(fi, ii) : null;
+    if (!m) {
+      m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: st.color, transparent: true,
+        opacity: st.opacity, side: THREE.DoubleSide, depthWrite: false, roughness: 0.9 }));
+      m.renderOrder = 2; flowGroup.add(m); FLOW.meshes[iso.name] = m;
+    }
+    m.visible = !!g; if (g) m.geometry = g;
+  });
+  // velocity field of this frame on gas nodes
+  const fr = H.frames[fi], v8 = new Int8Array(FLOW.data.buf, FLOW.data.base + fr.vel, FLOW.data.gas.length * 3);
+  const vel = FLOW.data.vel, sc = H.vel_scale / 127; vel.fill(0);
+  FLOW.data.gas.forEach((g, n) => { vel[3 * g] = v8[3 * n] * sc; vel[3 * g + 1] = v8[3 * n + 1] * sc; vel[3 * g + 2] = v8[3 * n + 2] * sc; });
+  trail.visible = ISO_STYLE.tracers.on;
+}
+// tracers
+const NT = 2500, tPos = new Float32Array(NT * 3), tAge = new Float32Array(NT), tLife = new Float32Array(NT);
+const trailGeo = new THREE.BufferGeometry();
+const trailPos = new Float32Array(NT * 6), trailCol = new Float32Array(NT * 6);
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
+trailGeo.setAttribute('color', new THREE.BufferAttribute(trailCol, 3));
+const trail = new THREE.LineSegments(trailGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }));
+trail.frustumCulled = false; trail.visible = false; flowGroup.add(trail);
+function nodeOf(x, y, z) {
+  const { H } = FLOW.data, [nx, ny, nz] = H.nodes, d = H.dx;
+  const i = Math.round((x - H.origin[0]) / d), j = Math.round((y - H.origin[1]) / d), k = Math.round((z - H.origin[2]) / d);
+  if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return -1;
+  return (i * ny + j) * nz + k;
+}
+function spawn(n) {
+  const { H, gas } = FLOW.data, [, ny, nz] = H.nodes, d = H.dx;
+  const g = gas[(Math.random() * gas.length) | 0];
+  const i = Math.floor(g / (ny * nz)), j = Math.floor(g / nz) % ny, k = g % nz;
+  tPos[3 * n] = H.origin[0] + (i + Math.random() - 0.5) * d;
+  tPos[3 * n + 1] = H.origin[1] + (j + Math.random() - 0.5) * d;
+  tPos[3 * n + 2] = H.origin[2] + (k + Math.random() - 0.5) * d;
+  tAge[n] = 0; tLife[n] = 3 + Math.random() * 6;
+}
+function initTracers() { for (let n = 0; n < NT; n++) { spawn(n); tAge[n] = Math.random() * tLife[n]; } }
+const SPEED = 3;   // playback: 3 s of flow per second
+function stepTracers(dt) {
+  if (!FLOW.data || !trail.visible) return;
+  const { vel, mask } = FLOW.data;
+  for (let n = 0; n < NT; n++) {
+    let x = tPos[3 * n], y = tPos[3 * n + 1], z = tPos[3 * n + 2];
+    const g = nodeOf(x, y, z);
+    tAge[n] += dt;
+    if (g < 0 || !mask[g] || tAge[n] > tLife[n]) { spawn(n); continue; }
+    const u = vel[3 * g], v = vel[3 * g + 1], w = vel[3 * g + 2], s = Math.hypot(u, v, w);
+    x += u * dt * SPEED; y += v * dt * SPEED; z += w * dt * SPEED;
+    tPos[3 * n] = x; tPos[3 * n + 1] = y; tPos[3 * n + 2] = z;
+    const L = 0.35 / Math.max(s, 0.05) * Math.min(s, 1.5);   // trail ~ speed, capped
+    const o = 6 * n;
+    trailPos[o] = x; trailPos[o + 1] = z; trailPos[o + 2] = -y;
+    trailPos[o + 3] = x - u * L; trailPos[o + 4] = z - w * L; trailPos[o + 5] = -(y - v * L);
+    const c = Math.min(1, s / 1.0), fade = Math.min(1, tAge[n], tLife[n] - tAge[n]);
+    const r = (0.35 + 0.65 * c) * fade, gg = (0.7 + 0.3 * c) * fade, b = 0.95 * fade;
+    trailCol[o] = r; trailCol[o + 1] = gg; trailCol[o + 2] = b; trailCol[o + 3] = r * 0.2; trailCol[o + 4] = gg * 0.2; trailCol[o + 5] = b * 0.2;
+  }
+  trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
+}
+let tPrev = performance.now();
+function flowTick(now) {
+  requestAnimationFrame(flowTick);
+  const dt = Math.min(0.05, (now - tPrev) / 1000); tPrev = now;
+  if (!reduce) stepTracers(dt);
+  // whole run in about 20 s whatever the snapshot count (30 frames: 700 ms each; 120 frames: ~170 ms)
+  const frameMs = FLOW.data ? Math.max(120, Math.min(700, 20000 / FLOW.data.H.frames.length)) : 700;
+  if (FLOW.playing && FLOW.data && now - FLOW.last > frameMs) {
+    FLOW.last = now; showFrame((FLOW.frame + 1) % FLOW.data.H.frames.length);
+  }
+}
+requestAnimationFrame(flowTick);
+fsl.addEventListener('input', () => showFrame(+fsl.value));
+document.getElementById('fplay').addEventListener('click', e => { FLOW.playing = !FLOW.playing; e.target.textContent = FLOW.playing ? 'Pause' : 'Play'; });
+loadIndex();
+</script>

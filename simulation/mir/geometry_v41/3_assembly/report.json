@@ -1,0 +1,304 @@
+{
+ "parts": {
+  "KV_HULL": {
+   "volume_m3": 2.1928,
+   "bbox_mm": [
+    -20.6,
+    -1950.6,
+    -1950.6,
+    5820.6,
+    1950.6,
+    1950.6
+   ],
+   "role": "shell",
+   "note": "pressure hull (display/CAD; CFD uses its inner surface)"
+  },
+  "CORE_PRK_HULL": {
+   "volume_m3": 1.4772,
+   "bbox_mm": [
+    -4300.1,
+    -2119.2,
+    -2124.1,
+    19.1,
+    2119.2,
+    2124.1
+   ],
+   "role": "shell",
+   "note": "pressure hull (display/CAD; CFD uses its inner surface)"
+  },
+  "SOYUZ_OM_HULL": {
+   "volume_m3": 0.9755,
+   "bbox_mm": [
+    5790.6,
+    -1139.4,
+    -1139.4,
+    11042.2,
+    1139.4,
+    1139.4
+   ],
+   "role": "shell",
+   "note": "pressure hull (display/CAD; CFD uses its inner surface)"
+  },
+  "EQ_FLOOR": {
+   "volume_m3": 6.3827,
+   "bbox_mm": [
+    1705.6,
+    -1692.0,
+    -1904.4,
+    4294.4,
+    1692.0,
+    -868.6
+   ],
+   "role": "solid",
+   "note": "equipment panels and racks (lumped solid)"
+  },
+  "EQ_CEIL": {
+   "volume_m3": 4.6678,
+   "bbox_mm": [
+    1705.3,
+    -1504.7,
+    1070.3,
+    4294.7,
+    1504.7,
+    1900.0
+   ],
+   "role": "solid",
+   "note": "equipment panels and racks (lumped solid); includes the six gyrodynes"
+  },
+  "EQ_LEFT": {
+   "volume_m3": 1.6418,
+   "bbox_mm": [
+    1705.9,
+    1495.9,
+    -1170.3,
+    4294.1,
+    1904.1,
+    1170.3
+   ],
+   "role": "solid",
+   "note": "equipment panels and racks (lumped solid)"
+  },
+  "EQ_RIGHT": {
+   "volume_m3": 1.6418,
+   "bbox_mm": [
+    1705.9,
+    -1904.1,
+    -1170.3,
+    4294.1,
+    -1495.9,
+    1170.3
+   ],
+   "role": "solid",
+   "note": "equipment panels and racks (lumped solid)"
+  },
+  "PK_AIRLOCK": {
+   "volume_m3": 0.1863,
+   "bbox_mm": [
+    4413.5,
+    -386.5,
+    -1051.5,
+    5186.5,
+    386.5,
+    -648.5
+   ],
+   "role": "solid",
+   "note": "airlock chamber, closed; starts 50 mm inside the hull so no sliver of gas is left under it"
+  },
+  "TGK_HOUSING": {
+   "volume_m3": 0.0155,
+   "bbox_mm": [
+    2705.0,
+    1100.0,
+    -795.0,
+    2895.0,
+    1530.0,
+    -605.0
+   ],
+   "role": "solid",
+   "note": "TGK unit envelope; starts 30 mm inside the panel so it is fused to it"
+  },
+  "TGK_CARTRIDGE": {
+   "volume_m3": 0.0048,
+   "bbox_mm": [
+    2719.7,
+    1099.7,
+    -780.3,
+    2880.3,
+    1340.3,
+    -619.7
+   ],
+   "role": "display",
+   "note": "inside the unit envelope (interferes with it by design)"
+  },
+  "IMV_HOSE_END": {
+   "volume_m3": 0.016,
+   "bbox_mm": [
+    -200.0,
+    -200.0,
+    200.0,
+    0.0,
+    200.0,
+    400.0
+   ],
+   "role": "solid",
+   "note": "interior item (v3): v3b: end of the flexible intermodule hose in the core hatch tunnel (x -0.311..0, R400), a one-cell solid so FDS has a face to put the supply vent on; the outlet is its +x face. Hose length and route into the core are not modelled"
+  },
+  "SOYUZ_DM_UPPER": {
+   "volume_m3": 0.7446,
+   "bbox_mm": [
+    9176.7,
+    -903.1,
+    -914.0,
+    10087.3,
+    880.3,
+    880.3
+   ],
+   "role": "solid",
+   "note": "interior item (v3g): descent module, hatch half (x 9.08-10.1 m): main and reserve parachute containers, instrument panel on its arm, wall equipment. Sketchfab 'Interior of a Soyuz Capsule / Descent Module' by Ulysse Cambier, CC-BY 4.0, https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4 (SECONDARY: hobby model, not a survey). Traced at 25 mm by flood-filling the cabin air, coarsened to 100 mm boxes (soyuz_interior/scan_pipeline). Placement ESTIMATED: model scaled 0.92 (inches -> mm x 0.92 so its outer skin fits the v3f inner envelope), axis toward the hatch -> station -x, model x -> station y, model z -> station z (roll about x unknown); its closed hatch lid and hull skins dropped, 700 mm hatch tunnel kept clear; clipped to the v3f descent-module gas body. Result: free DM air about 2.7 m3 against 2.5 m3 usable (Wikipedia, SECONDARY) and 4 m3 full (ROP-19, CONFIRMED)"
+  },
+  "SOYUZ_DM_COUCHES": {
+   "volume_m3": 0.6573,
+   "bbox_mm": [
+    10077.4,
+    -829.6,
+    -829.6,
+    10986.6,
+    879.6,
+    979.6
+   ],
+   "role": "solid",
+   "note": "interior item (v3g): descent module, heat-shield half (x 10.1-11.0 m): three Kazbek couches in their seat liners and the equipment under them. Sketchfab 'Interior of a Soyuz Capsule / Descent Module' by Ulysse Cambier, CC-BY 4.0, https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4 (SECONDARY: hobby model, not a survey). Traced at 25 mm by flood-filling the cabin air, coarsened to 100 mm boxes (soyuz_interior/scan_pipeline). Placement ESTIMATED: model scaled 0.92 (inches -> mm x 0.92 so its outer skin fits the v3f inner envelope), axis toward the hatch -> station -x, model x -> station y, model z -> station z (roll about x unknown); its closed hatch lid and hull skins dropped, 700 mm hatch tunnel kept clear; clipped to the v3f descent-module gas body. Result: free DM air about 2.7 m3 against 2.5 m3 usable (Wikipedia, SECONDARY) and 4 m3 full (ROP-19, CONFIRMED)"
+  },
+  "SOYUZ_BO_DIVAN": {
+   "volume_m3": 0.6975,
+   "bbox_mm": [
+    7196.2,
+    -1103.1,
+    -803.8,
+    8503.8,
+    -496.2,
+    303.8
+   ],
+   "role": "solid",
+   "note": "interior item (v3): orbital module 'divan' (ROP-19 sec. 3.1, CONFIRMED existence, no dimensions): a 1.3 m long bench on the -y wall, clipped to the hull. Side, size and height ESTIMATED; sized with the servant so the BO free volume lands between about 4 m3 (russianspaceweb) and 5 m3 (Wikipedia) of the 6 m3 full volume (ROP-19, CONFIRMED). Clear of the hose outlet (x 6.8-7.0 m, on axis) and the 700 mm CA hatch"
+  },
+  "SOYUZ_BO_SERVANT": {
+   "volume_m3": 0.8914,
+   "bbox_mm": [
+    7195.8,
+    495.8,
+    -704.2,
+    8504.2,
+    1104.2,
+    704.2
+   ],
+   "role": "solid",
+   "note": "interior item (v3): orbital module 'servant' cupboard opposite the divan (ROP-19 sec. 3.1, CONFIRMED existence; russianspaceweb: systems and stowage, SECONDARY). Side and size ESTIMATED as for SOYUZ_BO_DIVAN"
+  },
+  "EXTINGUISHER": {
+   "volume_m3": 0.0083,
+   "bbox_mm": [
+    1129.7,
+    -75.3,
+    -475.3,
+    1700.3,
+    75.3,
+    -324.7
+   ],
+   "role": "display",
+   "note": "extinguisher at P7 (display only; FDS nozzle is per scenario)"
+  }
+ },
+ "checks": {
+  "kvant1_sealed_volume_m3": {
+   "model": 40.06,
+   "published": 40.0,
+   "source": "NASA RP-1357 p.162"
+  },
+  "kvant1_free_fraction": {
+   "model": 0.638,
+   "banks_only": 0.642,
+   "other_solids_m3": 0.176,
+   "reference": "Mir core free/sealed 76/90 = 0.84 (TsPK)"
+  },
+  "core_section_volume_m3": {
+   "model": 25.69,
+   "published": "PrK 7.0 (TsPK) + 1 m of RO + cone, not comparable"
+  },
+  "soyuz_om_volume_m3": {
+   "model": 11.5,
+   "published": "5-6.5 habitable (connected_volumes.md)"
+  },
+  "gas_domain_volume_m3": 59.74,
+  "soyuz_free_volume_m3": {
+   "orbital_module": 5.75,
+   "descent_module": 2.77,
+   "published": "OM about 4 free (russianspaceweb) to 5 (Wikipedia) of 6 full (ROP-19); DM 2.5 usable of 4 full (ROP-19 4 m3 CONFIRMED; 2.5 SECONDARY)"
+  },
+  "kvant1_length_mm": {
+   "model": 5800,
+   "published": 5800
+  },
+  "kvant1_max_outer_dia_mm": {
+   "model": 3860,
+   "published_envelope": 4150
+  },
+  "stations_mm": {
+   "x_kv0": 0,
+   "x_end": 5800,
+   "x_core0": -4281,
+   "x_soy1": 11020,
+   "r_max": 2075,
+   "x_lo0": 1710,
+   "x_lo1": 4290
+  },
+  "uv_grid_fallback_faces": [],
+  "fds_tgk_unit_box_m": [
+   2.6000000000000005,
+   2.8,
+   1.0,
+   1.6,
+   -0.8,
+   -0.6000000000000001
+  ],
+  "fds_interior_item_boxes_m": {
+   "IMV_HOSE_END": [
+    -0.20000000000000018,
+    0.0,
+    -0.20000000000000018,
+    0.20000000000000018,
+    0.20000000000000018,
+    0.3999999999999999
+   ],
+   "SOYUZ_BO_DIVAN": [
+    7.2,
+    8.400000000000002,
+    -1.2000000000000002,
+    -0.6000000000000001,
+    -0.8,
+    0.20000000000000018
+   ],
+   "SOYUZ_BO_SERVANT": [
+    7.2,
+    8.400000000000002,
+    0.6000000000000001,
+    1.2000000000000002,
+    -0.6000000000000001,
+    0.7999999999999998
+   ]
+  },
+  "fds_sealed_pockets_filled": {
+   "cells": 3,
+   "regions": 2,
+   "volume_m3": 0.024
+  },
+  "fds_soyuz_om_gas_m3": 5.66,
+  "fds_soyuz_dm_gas_m3": 2.81,
+  "fds_voxel_gas_volume_m3": 56.22,
+  "fds_mesh": [
+   77,
+   22,
+   22
+  ]
+ }
+}

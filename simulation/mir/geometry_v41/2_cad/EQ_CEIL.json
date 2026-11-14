@@ -1,0 +1,85 @@
+{
+ "schema": "feature_program/0.1",
+ "dialect": "parametric/2",
+ "id": "eq_ceil",
+ "units": "mm",
+ "intent": "EQ_CEIL: equipment bank, circle segment beyond a chord at 1075 mm, padded along the lab compartment",
+ "parameters": {},
+ "formulas": {},
+ "features": [
+  {
+   "id": "YZ",
+   "op": "frame",
+   "origin": [
+    1710,
+    0,
+    0
+   ],
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "x_dir": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "id": "Section",
+   "op": "sketch",
+   "frame": "YZ",
+   "loops": [
+    {
+     "path": {
+      "start": [
+       -1500,
+       1075
+      ],
+      "segments": [
+       {
+        "line": {
+         "to": [
+          1500,
+          1075
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          1500,
+          1166.19
+         ]
+        }
+       },
+       {
+        "arc": {
+         "to": [
+          -1500,
+          1166.19
+         ],
+         "radius": 1900,
+         "turn": "ccw"
+        }
+       },
+       {
+        "line": {
+         "to": "start"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "Bank",
+   "op": "pad",
+   "profile": "Section",
+   "direction": "+n",
+   "length": 2580
+  }
+ ]
+}

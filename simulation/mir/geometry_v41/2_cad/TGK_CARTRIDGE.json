@@ -1,0 +1,53 @@
+{
+ "schema": "feature_program/0.1",
+ "dialect": "parametric/2",
+ "id": "tgk_cartridge",
+ "units": "mm",
+ "intent": "TGK cartridge (candle), room-facing end of the unit",
+ "parameters": {},
+ "formulas": {},
+ "features": [
+  {
+   "id": "W",
+   "op": "frame",
+   "origin": [
+    2800,
+    1340,
+    -700
+   ],
+   "normal": [
+    0,
+    -1,
+    0
+   ],
+   "x_dir": [
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "S",
+   "op": "sketch",
+   "frame": "W",
+   "loops": [
+    {
+     "circle": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 80.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Can",
+   "op": "pad",
+   "profile": "S",
+   "direction": "+n",
+   "length": 240
+  }
+ ]
+}

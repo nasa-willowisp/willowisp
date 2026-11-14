@@ -1,0 +1,69 @@
+{
+ "schema": "feature_program/0.1",
+ "dialect": "parametric/2",
+ "id": "eq_right",
+ "units": "mm",
+ "intent": "EQ_RIGHT: equipment bank, circle segment beyond a chord at 1500 mm, padded along the lab compartment",
+ "parameters": {},
+ "formulas": {},
+ "features": [
+  {
+   "id": "YZ",
+   "op": "frame",
+   "origin": [
+    1710,
+    0,
+    0
+   ],
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "x_dir": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "id": "Section",
+   "op": "sketch",
+   "frame": "YZ",
+   "loops": [
+    {
+     "path": {
+      "start": [
+       -1500,
+       -1166.19
+      ],
+      "segments": [
+       {
+        "line": {
+         "to": [
+          -1500,
+          1166.19
+         ]
+        }
+       },
+       {
+        "arc": {
+         "to": "start",
+         "radius": 1900,
+         "turn": "ccw"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "Bank",
+   "op": "pad",
+   "profile": "Section",
+   "direction": "+n",
+   "length": 2580
+  }
+ ]
+}

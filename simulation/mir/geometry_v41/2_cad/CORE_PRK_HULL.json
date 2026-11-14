@@ -1,0 +1,195 @@
+{
+ "schema": "feature_program/0.1",
+ "dialect": "parametric/2",
+ "id": "core_prk_hull",
+ "units": "mm",
+ "intent": "CORE_PRK_HULL: thin shell, revolve of an (x, r) profile about world X",
+ "parameters": {},
+ "formulas": {},
+ "features": [
+  {
+   "id": "XZ",
+   "op": "frame",
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "normal": [
+    0,
+    -1,
+    0
+   ],
+   "x_dir": [
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "Section",
+   "op": "sketch",
+   "frame": "XZ",
+   "loops": [
+    {
+     "path": {
+      "start": [
+       -4281,
+       2075
+      ],
+      "segments": [
+       {
+        "line": {
+         "to": [
+          -3281,
+          2075
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -2681,
+          1000
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -2681,
+          400
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -2651,
+          400
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -2651,
+          1000
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -311,
+          1000
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -311,
+          400
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          0,
+          400
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          0,
+          430.0
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -281.0,
+          430.0
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -281.0,
+          1030.0
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -2681.0,
+          1030.0
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -2681.0,
+          430.0
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -2651.0,
+          430.0
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -2651.0,
+          1007.805
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -3263.388,
+          2105.0
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": [
+          -4281,
+          2105.0
+         ]
+        }
+       },
+       {
+        "line": {
+         "to": "start"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "Body",
+   "op": "revolve",
+   "profile": "Section",
+   "axis": "x",
+   "angle": 360
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "schema": "feature_program/0.1",
+ "dialect": "parametric/2",
+ "id": "pk_airlock",
+ "units": "mm",
+ "intent": "PK_AIRLOCK: closed airlock chamber on the transfer-chamber floor",
+ "parameters": {},
+ "formulas": {},
+ "features": [
+  {
+   "id": "F",
+   "op": "frame",
+   "origin": [
+    4800,
+    0,
+    -1050
+   ],
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "x_dir": [
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "S",
+   "op": "sketch",
+   "frame": "F",
+   "loops": [
+    {
+     "circle": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 385.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Dome",
+   "op": "pad",
+   "profile": "S",
+   "direction": "+n",
+   "length": 400
+  }
+ ]
+}

@@ -1,0 +1,95 @@
+{
+ "schema": "feature_program/0.1",
+ "dialect": "parametric/2",
+ "id": "extinguisher",
+ "units": "mm",
+ "intent": "EXTINGUISHER: display-only bottle and nozzle at the active position",
+ "parameters": {},
+ "formulas": {},
+ "features": [
+  {
+   "id": "Ft",
+   "op": "frame",
+   "origin": [
+    1699.9999999999998,
+    0.0,
+    -399.99999999999994
+   ],
+   "normal": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "x_dir": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "id": "Sn",
+   "op": "sketch",
+   "frame": "Ft",
+   "loops": [
+    {
+     "circle": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 30
+     }
+    }
+   ]
+  },
+  {
+   "id": "Nozzle",
+   "op": "pad",
+   "profile": "Sn",
+   "direction": "+n",
+   "length": 120
+  },
+  {
+   "id": "Fb",
+   "op": "frame",
+   "origin": [
+    1579.9999999999998,
+    0.0,
+    -399.99999999999994
+   ],
+   "normal": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "x_dir": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "id": "Sb",
+   "op": "sketch",
+   "frame": "Fb",
+   "loops": [
+    {
+     "circle": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 75.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "Bottle",
+   "op": "pad",
+   "profile": "Sb",
+   "direction": "+n",
+   "length": 450
+  }
+ ]
+}

@@ -1,0 +1,617 @@
+{
+ "format": "mir_geometry.parameters/2",
+ "title": "Kvant-1 TGK fire scene (Feb 1997), simplified geometry parameters, v2",
+ "units": "mm",
+ "frame": "x = Kvant-1 axis, x = 0 at the forward docking plane (mates to the Mir core aft port), +x aft toward Soyuz TM-24. z = crew 'up' (floor is -z). y = left when looking aft (right-handed).",
+ "tags": {
+  "CONFIRMED": "NASA or Energia/TsPK primary document",
+  "SECONDARY": "encyclopedia, hobby or translated page",
+  "ESTIMATED": "our choice or a measurement from an unscaled drawing/photo, reasoning given"
+ },
+ "changes_from_v1": "Kvant-1 hull from the NASA SP-4225 cutaway (neck + cone + LO + short PK), Soyuz OM spheroid-belt profile, core RO cone and stub, deeper panels, airlock dome, TGK resized from photos and turned axis-normal to the wall, intermodule fan at the core hatch. v1 table: parameters_v1.json",
+ "research_notes": "../../../agent_notes/mir_geometry/research/ (v2_*.md for this version)",
+ "parameters": {
+  "kv_length": {
+   "value": 5800,
+   "tag": "CONFIRMED",
+   "source": "NASA RP-1357 Mir Hardware Heritage p.162 (5.8 m); kvant1.md"
+  },
+  "kv_max_dia": {
+   "value": 4150,
+   "tag": "CONFIRMED",
+   "source": "NASA RP-1357 p.162 (4.15 m); 4.35 m elsewhere includes the gyro bay (v2_kvant1_shape.md)"
+  },
+  "kv_sealed_vol": {
+   "value": 40.0,
+   "unit": "m3",
+   "tag": "CONFIRMED",
+   "source": "NASA RP-1357 p.162"
+  },
+  "hatch_r": {
+   "value": 400,
+   "tag": "SECONDARY",
+   "source": "SSVP transfer tunnel 800 mm ID (Wikipedia SSVP); both Kvant-1 hatches on the axis (SP-4225 cutaway)"
+  },
+  "wall_t": {
+   "value": 30,
+   "tag": "ESTIMATED",
+   "source": "display/CAD wall only; CFD uses the inner surface"
+  },
+  "kv_gas_profile": {
+   "value": [
+    [
+     0,
+     400
+    ],
+    [
+     30,
+     400
+    ],
+    [
+     30,
+     750
+    ],
+    [
+     650,
+     750
+    ],
+    [
+     1710,
+     1900
+    ],
+    [
+     4290,
+     1900
+    ],
+    [
+     4290,
+     400
+    ],
+    [
+     4320,
+     400
+    ],
+    [
+     4320,
+     1000
+    ],
+    [
+     5350,
+     1000
+    ],
+    [
+     5350,
+     400
+    ],
+    [
+     5800,
+     400
+    ]
+   ],
+   "unit": "(x, r) mm",
+   "tag": "ESTIMATED",
+   "source": "NASA SP-4225 labelled Kvant cutaway, scaled to the 5.8 m length at 5.9 mm/px (v2_kvant1_shape.md): forward neck R750 x 650 with the hatch on its face, cone 1060 mm to the lab compartment LO (R1950 measured, R1900 used; 2580 long), flat bulkhead with an 800 mm passage, transfer chamber PK (R1000 x 1030), aft collar 450 mm"
+  },
+  "lo_x0": {
+   "value": 1710,
+   "tag": "ESTIMATED",
+   "source": "start of the LO cylinder (from kv_gas_profile)"
+  },
+  "lo_x1": {
+   "value": 4290,
+   "tag": "ESTIMATED",
+   "source": "end of the LO cylinder (from kv_gas_profile)"
+  },
+  "lo_r": {
+   "value": 1900,
+   "tag": "ESTIMATED",
+   "source": "SP-4225 gives ~1950 (outer R 2100-2150 minus hull and liner, v2_kvant1_shape.md); trimmed 2.5% (inside the drawing's +-4% scale error) so the sealed volume matches NASA's 40 m3"
+  },
+  "eq_floor_d": {
+   "value": 873,
+   "tag": "ESTIMATED",
+   "source": "v4: floor bank face raised from z -1450 (v2) to the deck traced from the NASA cutaway, z -873 (1_parts/trace/trace_kvant1.py; v3c/v3d). Ceiling (1075) and sides (1500) stay as in v2"
+  },
+  "eq_side_d": {
+   "value": 1500,
+   "tag": "ESTIMATED",
+   "source": "side panel depth 0.45 m (v2_ventilation_layout.md, ESA usable width 1.5-2.5 m)"
+  },
+  "eq_ceil_d": {
+   "value": 1075,
+   "tag": "ESTIMATED",
+   "source": "SP-4225: ceiling bank lower face about z +1.05; six gyrodynes (990 kg) on the LO ceiling (TsPK)"
+  },
+  "airlock_x": {
+   "value": 4800,
+   "tag": "ESTIMATED",
+   "source": "SP-4225 'Airlock Chamber' on the PK floor (v2_kvant1_shape.md)"
+  },
+  "airlock_d": {
+   "value": 770,
+   "tag": "ESTIMATED",
+   "source": "SP-4225, measured"
+  },
+  "airlock_top_z": {
+   "value": -650,
+   "tag": "ESTIMATED",
+   "source": "SP-4225, dome z -650 to -1100; closed chamber treated as solid"
+  },
+  "core_gas_profile": {
+   "value": [
+    [
+     -4281,
+     2075
+    ],
+    [
+     -3281,
+     2075
+    ],
+    [
+     -2681,
+     1000
+    ],
+    [
+     -2681,
+     400
+    ],
+    [
+     -2651,
+     400
+    ],
+    [
+     -2651,
+     1000
+    ],
+    [
+     -311,
+     1000
+    ],
+    [
+     -311,
+     400
+    ],
+    [
+     0,
+     400
+    ]
+   ],
+   "unit": "(x, r) mm",
+   "tag": "ESTIMATED",
+   "source": "Mir core (v2_soyuz_core.md): 1.0 m stub of the working compartment RO (4.15 m, CONFIRMED), aft cone 600 mm (ESTIMATED), 800 mm hatch (ESTIMATED), transfer chamber PrK 2.0 x 2.34 m (TsPK), aft docking unit 311 mm (13.13 - 12.82 m)"
+  },
+  "soyuz_gas_profile": {
+   "value": [
+    [
+     5800,
+     400
+    ],
+    [
+     6640,
+     400
+    ],
+    [
+     6700,
+     524
+    ],
+    [
+     6800,
+     671
+    ],
+    [
+     6900,
+     780
+    ],
+    [
+     7000,
+     865
+    ],
+    [
+     7100,
+     932
+    ],
+    [
+     7200,
+     985
+    ],
+    [
+     7300,
+     1027
+    ],
+    [
+     7400,
+     1059
+    ],
+    [
+     7500,
+     1081
+    ],
+    [
+     7600,
+     1095
+    ],
+    [
+     7700,
+     1100
+    ],
+    [
+     7711,
+     1100
+    ],
+    [
+     8011,
+     1100
+    ],
+    [
+     8100,
+     1097
+    ],
+    [
+     8200,
+     1085
+    ],
+    [
+     8300,
+     1065
+    ],
+    [
+     8400,
+     1035
+    ],
+    [
+     8500,
+     996
+    ],
+    [
+     8600,
+     945
+    ],
+    [
+     8700,
+     881
+    ],
+    [
+     8800,
+     800
+    ],
+    [
+     8900,
+     698
+    ],
+    [
+     9000,
+     561
+    ],
+    [
+     9082,
+     400
+    ],
+    [
+     9082,
+     350
+    ],
+    [
+     9182,
+     350
+    ],
+    [
+     9242,
+     467
+    ],
+    [
+     9318,
+     574
+    ],
+    [
+     9410,
+     669
+    ],
+    [
+     9514,
+     750
+    ],
+    [
+     9628,
+     815
+    ],
+    [
+     9751,
+     862
+    ],
+    [
+     9880,
+     890
+    ],
+    [
+     10011,
+     900
+    ],
+    [
+     10826,
+     1000
+    ],
+    [
+     10886,
+     840
+    ],
+    [
+     10936,
+     676
+    ],
+    [
+     10975,
+     510
+    ],
+    [
+     11003,
+     341
+    ],
+    [
+     11020,
+     171
+    ]
+   ],
+   "unit": "(x, r) mm",
+   "tag": "SECONDARY",
+   "source": "Soyuz TM orbital module (v2_soyuz_core.md): two spheroid caps and a 0.3 m belt, 2.2 m dia, 2.6 m body (russianspaceweb), probe unit 840 mm (ESTIMATED); descent-module hatch closed at the far end. Inner volume ~6.5 m3 | v3f: + Soyuz TM descent module (CA), hatch OPEN: 700 mm CA/BO hatch (ROP-19 Fig. 2-1, CONFIRMED) with a 100 mm hatch ring (ESTIMATED); 'headlight' shape (ROP-19 sec. 2.3, CONFIRMED) as a hemisphere R900, a 7 deg cone to R1000 (Wikipedia Soyuz, SECONDARY) and a spherical heat-shield segment with 200 mm sag (ESTIMATED); inner envelope 4.13 m3 against 'CA full volume 4 m3' (ROP-19 sec. 2, CONFIRMED); outer 2.24 m long x 2.17 m dia (Wikipedia Soyuz-TM table, SECONDARY). Couches, panel and equipment (4 -> 2.5 m3 usable) are left to the Soyuz-interior work"
+  },
+  "tgk_x": {
+   "value": 2800,
+   "tag": "ESTIMATED",
+   "source": "mid-module (fire_scene.md); middle of the LO cylinder"
+  },
+  "tgk_side": {
+   "value": "left",
+   "tag": "CONFIRMED",
+   "source": "NASA 25 Years Ago: SFOG at lower left of Kvant-1 in the pre-fire photo"
+  },
+  "tgk_z": {
+   "value": -700,
+   "tag": "ESTIMATED",
+   "source": "v4: -700 so the unit sits on the lower wall just above the raised floor at -873 (v2 had -900, which would be inside the floor); NASA: 'lower left'"
+  },
+  "tgk_box_x": {
+   "value": 190,
+   "tag": "ESTIMATED",
+   "source": "unit width ~190 mm and mounting plate ~195 mm, scaled from NASA photos (v2_tgk_scaled.md)"
+  },
+  "tgk_box_z": {
+   "value": 190,
+   "tag": "ESTIMATED",
+   "source": "v2_tgk_scaled.md"
+  },
+  "tgk_box_out": {
+   "value": 400,
+   "tag": "ESTIMATED",
+   "source": "unit ~400 mm along the cartridge axis (photo scaling, +-25%); on Mir the axis is normal to the panel, dial end facing the room (v2_tgk_scaled.md)"
+  },
+  "cart_d": {
+   "value": 160,
+   "tag": "ESTIMATED",
+   "source": "ribbed cartridge shell ~160 mm (137-200 in three photos) (v2_tgk_scaled.md)"
+  },
+  "cart_len": {
+   "value": 240,
+   "tag": "ESTIMATED",
+   "source": "v2_tgk_scaled.md (190-290)"
+  },
+  "jet_dir": {
+   "value": [
+    0,
+    -1,
+    0
+   ],
+   "tag": "ESTIMATED",
+   "source": "out of the unit's room-facing end, across the module toward the opposite wall; ASK: molten metal splattered the opposite bulkhead"
+  },
+  "fan_x": {
+   "value": 0,
+   "tag": "ESTIMATED",
+   "source": "v3b: outlet of the intermodule hose at the Kvant-1 end of the core hatch tunnel (x = 0), blowing +x. Russian practice is a quick-release flexible duct laid through the open hatch (TsPK Zarya, CONFIRMED translated; ISS PMA-1 duct through the hatch, CONFIRMED for ISS); STS-84 photo of Kvant-1 shows a loose corrugated hose (v3_kvant1_interior.md sec. 3). v2 had it on the bulkhead face above the hatch"
+  },
+  "fan_z": {
+   "value": 200,
+   "tag": "ESTIMATED",
+   "source": "lower edge of the hose end, upper half of the R400 hatch; whether the hose ran high or low in the hatch is unknown"
+  },
+  "fan_size": {
+   "value": 200,
+   "tag": "ESTIMATED",
+   "source": "hose 150-250 mm (STS-84 photo, ESTIMATED); the 0.2 m grid makes the outlet 0.4 x 0.2 m"
+  },
+  "kv_interior_mode": {
+   "value": "banks",
+   "tag": "ESTIMATED",
+   "source": "v3c: 'traced' = equipment is the Kvant-1 interior (cone + LO) minus a walkway traced from the NASA cutaway; 'banks' = the v2 lumped circle-segment banks (eq_floor_d, eq_ceil_d, eq_side_d) | v4 (2026-11-15, Eric): back to the v2 banks (the model first pushed to GitHub, willowisp 4bb565a) with only the floor raised"
+  },
+  "kv_walkway_xz": {
+   "value": [
+    [
+     600,
+     -613
+    ],
+    [
+     1029,
+     -910
+    ],
+    [
+     1937,
+     -873
+    ],
+    [
+     4380,
+     -873
+    ],
+    [
+     4380,
+     1076
+    ],
+    [
+     1709,
+     1065
+    ],
+    [
+     600,
+     714
+    ]
+   ],
+   "unit": "(x, z) mm",
+   "tag": "ESTIMATED",
+   "source": "centre-plane walkway outline traced from the NASA 'Kvant 1 Astrophysics Module' cutaway (1_parts/trace/trace_kvant1.py, overlay trace_overlay.svg; 17.0 mm/px along x from the cone start and LO aft bulkhead, 16.2 mm/px in z from the hull, +-7 %). Ceiling panel line +1065..+1076 (gyrodyne bay above), deck -873, desk top of the Kvant Control Station -910 in the lower cone, ceiling panels following the upper cone to +714 at the neck. End points pushed to x 600 and 4380 so the cut runs through the envelope ends"
+  },
+  "kv_walkway_half_width": {
+   "value": 1500,
+   "tag": "ESTIMATED",
+   "source": "not in the side-view drawing; kept at the v2 side-panel face (eq_side_d, 3.0 m between the side panels; ESA 1.5-2.5 m lived-in width is handled by the stowage items)"
+  },
+  "kv_pit_xz": {
+   "value": [
+    2220,
+    -1800,
+    3525,
+    -850
+   ],
+   "unit": "[x0, z0, x1, z1] mm",
+   "tag": "ESTIMATED",
+   "source": "work pit under the deck with the photo-measuring system and the seated cosmonaut (trace: x 2220-3525, floor -1940); floor raised to -1800 to stay 100 mm off the R1900 hull; top -850 overlaps the deck by 23 mm so no face is coplanar"
+  },
+  "kv_pit_half_width": {
+   "value": 0,
+   "tag": "ESTIMATED",
+   "source": "v3d: pit covered, deck flat at -873 everywhere (Eric's call 2026-11-14): the pit width is not in the drawing and it may have been closed or full of stowage in 1997. Set to 500 to open the 1.0 m wide pit of v3c again"
+  }
+ },
+ "interior_items_note": "v4: v2 banks with the floor raised; kept the core-hatch vent stub (IMV_HOSE_END) and the v3g Soyuz interior; removed the stowage boxes, the Soyuz air hose (SOYUZ_HOSE_IN/OUT). Earlier notes: see versions/.",
+ "interior_items": [
+  {
+   "name": "IMV_HOSE_END",
+   "box": [
+    -200,
+    -200,
+    200,
+    0,
+    200,
+    400
+   ],
+   "tag": "ESTIMATED",
+   "source": "v3b: end of the flexible intermodule hose in the core hatch tunnel (x -0.311..0, R400), a one-cell solid so FDS has a face to put the supply vent on; the outlet is its +x face. Hose length and route into the core are not modelled"
+  },
+  {
+   "name": "SOYUZ_DM_UPPER",
+   "program": "parts/SOYUZ_DM_UPPER.json",
+   "clip_to_gas": true,
+   "tag": "SECONDARY",
+   "source": "descent module, hatch half (x 9.08-10.1 m): main and reserve parachute containers, instrument panel on its arm, wall equipment. Sketchfab 'Interior of a Soyuz Capsule / Descent Module' by Ulysse Cambier, CC-BY 4.0, https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4 (SECONDARY: hobby model, not a survey). Traced at 25 mm by flood-filling the cabin air, coarsened to 100 mm boxes (soyuz_interior/scan_pipeline). Placement ESTIMATED: model scaled 0.92 (inches -> mm x 0.92 so its outer skin fits the v3f inner envelope), axis toward the hatch -> station -x, model x -> station y, model z -> station z (roll about x unknown); its closed hatch lid and hull skins dropped, 700 mm hatch tunnel kept clear; clipped to the v3f descent-module gas body. Result: free DM air about 2.7 m3 against 2.5 m3 usable (Wikipedia, SECONDARY) and 4 m3 full (ROP-19, CONFIRMED)"
+  },
+  {
+   "name": "SOYUZ_DM_COUCHES",
+   "program": "parts/SOYUZ_DM_COUCHES.json",
+   "clip_to_gas": true,
+   "tag": "SECONDARY",
+   "source": "descent module, heat-shield half (x 10.1-11.0 m): three Kazbek couches in their seat liners and the equipment under them. Sketchfab 'Interior of a Soyuz Capsule / Descent Module' by Ulysse Cambier, CC-BY 4.0, https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4 (SECONDARY: hobby model, not a survey). Traced at 25 mm by flood-filling the cabin air, coarsened to 100 mm boxes (soyuz_interior/scan_pipeline). Placement ESTIMATED: model scaled 0.92 (inches -> mm x 0.92 so its outer skin fits the v3f inner envelope), axis toward the hatch -> station -x, model x -> station y, model z -> station z (roll about x unknown); its closed hatch lid and hull skins dropped, 700 mm hatch tunnel kept clear; clipped to the v3f descent-module gas body. Result: free DM air about 2.7 m3 against 2.5 m3 usable (Wikipedia, SECONDARY) and 4 m3 full (ROP-19, CONFIRMED)"
+  },
+  {
+   "name": "SOYUZ_BO_DIVAN",
+   "box": [
+    7200,
+    -1150,
+    -800,
+    8500,
+    -500,
+    300
+   ],
+   "clip_to_gas": true,
+   "tag": "ESTIMATED",
+   "source": "orbital module 'divan' (ROP-19 sec. 3.1, CONFIRMED existence, no dimensions): a 1.3 m long bench on the -y wall, clipped to the hull. Side, size and height ESTIMATED; sized with the servant so the BO free volume lands between about 4 m3 (russianspaceweb) and 5 m3 (Wikipedia) of the 6 m3 full volume (ROP-19, CONFIRMED). Clear of the hose outlet (x 6.8-7.0 m, on axis) and the 700 mm CA hatch"
+  },
+  {
+   "name": "SOYUZ_BO_SERVANT",
+   "box": [
+    7200,
+    500,
+    -700,
+    8500,
+    1150,
+    700
+   ],
+   "clip_to_gas": true,
+   "tag": "ESTIMATED",
+   "source": "orbital module 'servant' cupboard opposite the divan (ROP-19 sec. 3.1, CONFIRMED existence; russianspaceweb: systems and stowage, SECONDARY). Side and size ESTIMATED as for SOYUZ_BO_DIVAN"
+  }
+ ],
+ "extinguisher": {
+  "note": "Parametric extinguisher (v4, 2026-11-15). A position is (u, v, w) in m from the centre of the TGK candle face (x = tgk_x, y = front of the unit, z = tgk_z): u along +x (aft), v along the flame jet (out from the TGK wall across the aisle; -y for a left-wall unit), w along +z (crew up). Or 'abs': world (x, y, z) in m. aim: 'jet' (along the jet, co-flow), 'auto' (toward the candle face, snapped to the nearest grid axis: FDS vents face +-x/y/z only), or an axis '+x', '-y', ... The nozzle is a one-cell solid block in FDS with the discharge vent on its aimed face; it is written per scenario (build.py --ext), so the base geometry and the other inputs do not change. The CAD part EXTINGUISHER (bottle + nozzle) is display only.",
+  "presets": {
+   "P1": {
+    "uvw": [
+     -0.3,
+     -0.2,
+     0.0
+    ],
+    "aim": "jet",
+    "note": "on the TGK panel just forward of the unit, blowing along the jet (co-flow; willowisp sweep P1, SPICE/SLICE co-flow burners)"
+   },
+   "P2": {
+    "uvw": [
+     -0.5,
+     0.0,
+     0.0
+    ],
+    "aim": "+x",
+    "note": "bracket 0.5 m forward, level with the unit's face, blowing aft with the fan (willowisp P2; BASS concurrent spread)"
+   },
+   "P3": {
+    "uvw": [
+     0.0,
+     -0.2,
+     0.4
+    ],
+    "aim": "-z",
+    "note": "on the panel 0.4 m above the unit, blowing down across the candle face (replaces willowisp P3 'floor in front': the v4 floor is one cell under the candle)"
+   },
+   "P4": {
+    "uvw": [
+     0.0,
+     2.6,
+     0.0
+    ],
+    "aim": "+y",
+    "note": "opposite (right) panel, blowing back into the jet (counterflow; willowisp P4, PSI-142)"
+   },
+   "P5": {
+    "uvw": [
+     0.5,
+     0.0,
+     0.0
+    ],
+    "aim": "-x",
+    "note": "bracket 0.5 m aft, blowing forward against the fan (willowisp P5; BASS opposed spread)"
+   },
+   "P6": {
+    "abs": [
+     0.1,
+     0.3,
+     0.3
+    ],
+    "aim": "+x",
+    "note": "beside the intermodule vent at the core hatch, flooding with the fan (willowisp P6)"
+   },
+   "P7": {
+    "uvw": [
+     -1.1,
+     1.1,
+     0.3
+    ],
+    "aim": "auto",
+    "note": "crew position: aisle centre 1.1 m forward of the unit, chest height, aimed at the candle; the crew fought the fire from the core side (NASA 25 Years Ago: the flame blocked the aft route)"
+   }
+  },
+  "bottle": {
+   "dia_mm": 150,
+   "len_mm": 450,
+   "nozzle_len_mm": 120,
+   "tag": "ESTIMATED",
+   "source": "display only. Mir carried OKP-1 foam extinguishers (Korzun used foam: NASA 25 Years Ago); their size is not in any source found, so a 0.15 x 0.45 m bottle is drawn"
+  }
+ }
+}
