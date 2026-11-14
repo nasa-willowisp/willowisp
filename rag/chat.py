@@ -60,6 +60,8 @@ PATH_TOOL = {
                    "Links between the investigations (data reuse, series, same phenomenon) are added by the server.",
     "input_schema": {"type": "object", "additionalProperties": False, "required": ["bottom_line", "studies"], "properties": {
         "bottom_line": {"type": "string", "description": "The answer in one sentence, at most 28 words"},
+        "asked": {"type": "object", "additionalProperties": False, "description": "The condition asked about, if the question gives one; marked on the graph beside the diagram",
+                  "properties": {"o2_pct": {"type": ["number", "null"]}, "pressure_kpa": {"type": ["number", "null"]}, "label": {"type": "string"}}},
         "studies": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": False,
             "required": ["investigation", "role", "takeaway"], "properties": {
                 "investigation": {"type": "string", "description": "Accession or acronym, e.g. 'PSI-159', 'BASS-II', 'FLEX'"},
@@ -103,7 +105,7 @@ def common_outcome(r: dict) -> str:
     return "other"
 
 
-def evidence_map(con, args: dict):
+def evidence_map(con, args: dict, cap: int = 70):
     asked = args.get("asked") if isinstance(args.get("asked"), dict) else {}
     pts, groups, skipped_inverse, seen = [], [], 0, set()
     for sel in (args.get("selectors") or [])[:10]:
@@ -121,7 +123,7 @@ def evidence_map(con, args: dict):
             if r["o2_pct"] is None or key in seen:
                 continue
             seen.add(key); kept.append(r)
-        kept = kept[:70]
+        kept = kept[:cap]
         for r in kept:
             pts.append({"inv": r["investigation"], "acronym": r["acronym"], "test": r["test_id"], "fuel": r["fuel"], "phase": r["fuel_phase"] or "unknown",
                         "o2": r["o2_pct"], "p": r["pressure_kpa"], "out": common_outcome(r), "outcome": r["outcome"] or "", "verified": bool(r["verified"]),
@@ -415,6 +417,15 @@ def run_tool(con, name: str, args: dict, question: str = ""):
                     out[common_outcome(r)] = out.get(common_outcome(r), 0) + 1
             return out
         result, spec = tower.path_spec(args, question, tally)
+        # One graph for the whole answer: every test (with a recorded O2) of every study used, on the oxygen-pressure
+        # axes they share; the tests the answer relied on are flagged so the page can ring them.
+        _, ev = evidence_map(con, {"title": "", "asked": args.get("asked"), "selectors": [{"investigation": u["id"]} for u in spec["studies"]]}, cap=400)
+        used = {(u["id"], re.sub(r"\W", "", t).upper()) for u in spec["studies"] for t in u.get("test_ids") or []}
+        for p in ev["points"]:
+            p["used"] = (p["inv"], re.sub(r"\W", "", str(p["test"])).upper()) in used
+        spec["evidence"] = ev if ev["points"] else None
+        result["graph_beside_it"] = (f"{len(ev['points'])} tests from {len(ev['groups'])} of these studies on one oxygen-pressure graph"
+                                     if ev["points"] else "none of these studies records oxygen per test, so no shared graph")
         return json.dumps(result, ensure_ascii=False), ([("chart", spec)] if spec["studies"] else [])
     if name == "show_evidence_map":
         result, spec = evidence_map(con, args)

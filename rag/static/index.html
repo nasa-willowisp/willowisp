@@ -58,8 +58,18 @@ body.side-folded .side { display: none; }
 .thread { flex: 1; width: 100%; max-width: 1560px; margin: 0 auto; padding: 28px 28px 24px; }
 /* reading width for everything except turns that carry a chart (those use the full width, chart on the right) */
 .thread > .hero, .thread > .turn:not(.has-charts) { max-width: 920px; margin-left: auto; margin-right: auto; }
-.thread > .turn.has-path:not(.has-charts) { max-width: 1320px; }
-.turn.has-path:not(.has-charts) .turn-h, .turn.has-path:not(.has-charts) .turn-body { max-width: 920px; margin-left: auto; margin-right: auto; }
+.thread > .turn.has-path { max-width: none; scroll-margin-top: 58px; margin-top: 0; }
+.turn.has-path:not(.has-charts) .turn-body { max-width: 920px; margin-left: auto; margin-right: auto; }
+.turn.has-path .q { font-size: 18px; margin: 2px 0 8px; }
+body:has(.turn.has-path) .thread { padding-top: 10px; }
+/* first screen: diagram left, one graph right, together exactly as tall as the window; the written answer starts below */
+.pathcard.split { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 14px; height: calc(100vh - 150px); min-height: 500px; margin-bottom: 18px; }
+.pathcard.split > .panel { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pathcard.split .path-side .panel-b { overflow-y: auto; flex: 1; scrollbar-width: thin; padding: 12px 14px 14px; }
+.pathcard.split .path-graph .panel-b { flex: 1; min-height: 0; padding: 4px 8px 0; }
+.path-graph .panel-f { display: flex; flex-wrap: wrap; gap: 3px 16px; font-size: 12px; }
+.path-graph .panel-f span:not(.faint) { color: var(--ink-2); font-weight: 500; }
+.path-graph .panel-f .faint { flex-basis: 100%; }
 
 .hero { padding: 12px 0 8px; }
 .hero .kpis { margin: 22px 0 26px; }
@@ -478,13 +488,26 @@ async function ask() {
 
 function addChart(turn, spec, testRefs) {
   const box = $(".charts", turn);
-  if (spec.type === "answer_path") {   // how the answer was built: question -> studies used -> bottom line, across the full width above the answer
+  if (spec.type === "answer_path") {   // the first screen of an answer: how it was built (left) and one graph of all the tests behind it (right)
     if (!window.WWPath) return;
-    const card = document.createElement("div"); card.className = "panel pathcard";
-    card.innerHTML = `<div class="panel-h"><h3>How this answer was built</h3><span class="meta">click a study for its card</span></div><div class="panel-b"><div></div><div class="path-databox" hidden></div></div>`;
-    turn.classList.add("has-path");   // the diagram uses the full width, with or without charts below it
+    const ev = spec.evidence && spec.evidence.points.length ? spec.evidence : null;
+    const card = document.createElement("div"); card.className = "pathcard" + (ev ? " split" : "");
+    card.innerHTML = `<div class="panel path-side"><div class="panel-h"><h3>How this answer was built</h3><span class="meta">click a study for its card</span></div><div class="panel-b"><div></div></div></div>` +
+      (ev ? `<div class="panel path-graph"><div class="panel-h"><h3>The tests behind it</h3><span class="meta"></span></div><div class="panel-b"><div></div></div><div class="panel-f"></div></div>` : "");
+    turn.classList.add("has-path");
     $(".turn-body", turn).before(card);
-    WWPath.answerPath($(".panel-b > div", card), spec, { dataBox: $(".path-databox", card), onCite: (n) => { const s = (turn._sources || []).find((x) => x.n === n); if (s) openSource(s); } });
+    WWPath.answerPath($(".path-side .panel-b > div", card), spec, { vertical: !!ev, onCite: (n) => { const s = (turn._sources || []).find((x) => x.n === n); if (s) openSource(s); } });
+    if (ev && window.WW && window.Plotly) {
+      $(".path-graph .meta", card).textContent = `${ev.groups.length} experiment${ev.groups.length > 1 ? "s" : ""} · ${ev.points.length} tests · oxygen against pressure`;
+      const f = $(".path-graph .panel-f", card);
+      ev.groups.forEach((g, i) => { const s = document.createElement("span"); s.textContent = `${WW.EV_SYMBOLS[i % WW.EV_SYMBOLS.length][1]} ${g.acronym} (${g.tests})`; f.append(s); });
+      const note = document.createElement("span"); note.className = "faint"; note.textContent = "Color = what the flame did. Ringed = used in the answer. Scroll down for the full answer and its sources."; f.append(note);
+      for (const t of ev.points) if (t.path) testRefs.set(t.test, { id: t.test, test: t.test, acronym: t.acronym, sample: t.fuel || "", path: t.path, page: t.page });
+      const plot = $(".path-graph .panel-b > div", card);
+      const fit = () => { const hgt = Math.max(320, card.getBoundingClientRect().height - 46 - f.getBoundingClientRect().height - 20); WW.evidenceMap(plot, ev, { height: hgt, onPick: (t) => openTestRef(testRefs.get(t.test)) }); };
+      requestAnimationFrame(fit); addEventListener("resize", fit);
+    }
+    turn.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
   turn.classList.add("has-charts");  // wide screens: answer left, chart right

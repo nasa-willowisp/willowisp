@@ -487,6 +487,10 @@
                   line: { color: hollow ? c : css("--panel"), width: hollow ? 1.8 : 1 } }, _points: g });
     }
     const warn = css("--warn");
+    const ringed = pts.filter((t) => t.used);   // tests the answer relied on
+    if (ringed.length) traces.push({ type: "scatter", mode: "markers", name: `Used in the answer (${ringed.length})`, hoverinfo: "skip",
+      x: ringed.map((t) => t.o2 + ((hash(t.test + t.inv) % 9) - 4) * 0.035), y: ringed.map((t) => (t.p > 0 ? t.p * (1 + ((hash(t.inv + t.test) % 9) - 4) * 0.006) : rail)),
+      marker: { size: 17, symbol: "circle-open", color: css("--ink"), line: { color: css("--ink"), width: 1.8 } } });
     if (asked.o2 != null && asked.p > 0) traces.push({ type: "scatter", mode: "markers+text", name: asked.label || "Your question", x: [asked.o2], y: [asked.p],
       text: [asked.label || "Your question"], textposition: "top center", textfont: { color: css("--ink"), size: 12 }, hoverinfo: "skip",
       marker: { symbol: "star", size: 18, color: warn, line: { color: css("--panel"), width: 1.5 } } });

@@ -14,7 +14,7 @@
 
   function answerPath(root, spec, opts = {}) {
     const lanes = Object.fromEntries(spec.lanes), used = new Map(spec.studies.map((u) => [u.id, u]));
-    root.className = "path"; root.replaceChildren();
+    root.className = "path" + (opts.vertical ? " vertical" : ""); root.replaceChildren();
     const wires = s("svg", { class: "path-wires", "aria-hidden": "true" });
     const defs = s("defs", {}), mk = s("marker", { id: "path-arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" });
     mk.append(s("path", { d: "M1 1.5L9 5L1 8.5", fill: "none", stroke: "context-stroke", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }));
@@ -86,6 +86,21 @@
       for (const p of paths) p.el.remove(); paths.length = 0;
       wires.setAttribute("viewBox", `0 0 ${R.width} ${R.height}`); wires.setAttribute("width", R.width); wires.setAttribute("height", R.height);
       const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left - R.left, r: r.right - R.left, t: r.top - R.top, b: r.bottom - R.top, cy: (r.top + r.bottom) / 2 - R.top }; };
+      if (opts.vertical) {   // top to bottom: a trunk runs from the question down the left of the cards to the bottom line, with a branch into each card
+        const Q = box(q), A = box(a), M = box(mid), x = M.l + 15;   // the trunk runs in the cards' left padding
+        const trunk = s("path", { d: `M${x} ${Q.b + 2} L${x} ${A.t - 4}`, class: "wire role-direct", "marker-end": "url(#path-arrow)" });
+        wires.append(trunk); paths.push({ el: trunk, ids: spec.studies.map((u) => u.id) });
+        for (const u of spec.studies) {
+          const C = box(cards.get(u.id)), el = s("path", { d: `M${x} ${C.cy} L${C.l - 3} ${C.cy}`, class: "wire role-" + u.role, "marker-end": "url(#path-arrow)" });
+          wires.append(el); paths.push({ el, ids: [u.id] });
+        }
+        for (const l of spec.links) {
+          const c1 = box(cards.get(l.from)), c2 = box(cards.get(l.to)), xr = c1.r + 3, y1 = c1.cy, y2 = c2.cy, bulge = 16 + Math.min(14, Math.abs(y2 - y1) * 0.08);
+          const el = s("path", { d: `M${xr} ${y1} C${xr + bulge} ${y1} ${xr + bulge} ${y2} ${xr} ${y2}`, class: "wire rel " + l.status, "marker-end": "url(#path-arrow)" });
+          const t = s("title", {}); t.textContent = l.claim; el.append(t); wires.append(el); paths.push({ el, ids: [l.from, l.to], rel: true });
+        }
+        return;
+      }
       const stacked = box(mid).t > box(q).b - 4;   // narrow layout: the columns sit under each other, so no arrows
       root.classList.toggle("stacked", stacked);
       if (stacked) return;
@@ -111,23 +126,6 @@
       for (const d of grid.querySelectorAll(".path-dot.on")) d.classList.toggle("hot", d.dataset.id === id);
     }
     for (const d of grid.querySelectorAll(".path-dot.on")) { d.onmouseenter = () => focus(d.dataset.id); d.onmouseleave = () => focus(null); }
-    // Below the diagram: the real test data of each study used, one small chart per study, with pickers for the axes.
-    // Tests the answer relied on are ringed. Only studies whose data table has enough numeric columns get a chart.
-    if (opts.dataBox && window.WW && window.Plotly) fetch("/api/db/exp-tables").then((r) => (r.ok ? r.json() : null)).then((d) => {
-      const ok = new Set(((d && d.tables) || []).filter((t) => t.chartable).map((t) => t.investigation));
-      const list = spec.studies.filter((u) => ok.has(u.id)).slice(0, 3);
-      if (!list.length) return;
-      const box = opts.dataBox; box.hidden = false;
-      box.append(h("span", "path-k", "The data behind it · every dot is one test · change the axes to explore"));
-      const row = h("div", "path-data"); row.style.gridTemplateColumns = `repeat(${list.length}, minmax(0, 1fr))`; box.append(row);
-      for (const u of list) {
-        const cell = h("div", "path-plot"), head = h("div", "path-plot-h"), plot = h("div");
-        cell.style.setProperty("--lane", `var(--lane-${u.lane})`);
-        head.append(h("b", "", u.acr), h("span", "", u.test_ids && u.test_ids.length ? `${u.test_ids.length} tests used in the answer are ringed` : "all its tests"));
-        cell.append(head, plot); row.append(cell);
-        WW.experimentChart(plot, null, { investigation: u.id, start3d: false, height: 330, compact: true, ring: u.test_ids || [], ringLabel: "Used in the answer" });
-      }
-    }).catch(() => {});
     new ResizeObserver(draw).observe(root);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
     draw();
