@@ -294,6 +294,36 @@ body.side-folded .app, .app { max-width: none; }
 .faq-q b::after { content: " →"; color: var(--accent); opacity: 0; transition: opacity .15s; }
 .faq-q:hover b::after { opacity: 1; }
 .faq-t { flex: none; width: 128px; font: 500 11px var(--mono); letter-spacing: .04em; color: rgba(255,255,255,.5); }
+/* ---------- "?" tour on the start screen ---------- */
+#home-help { position: fixed; top: 22px; right: 26px; z-index: 6; width: 42px; height: 42px; border-radius: 50%; cursor: pointer; font: 600 19px/1 var(--sans);
+  color: var(--accent); background: rgba(24, 20, 17, .75); border: 1.5px solid var(--accent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(0,0,0,.5); animation: help-pulse-h 2.6s ease-out 3; transition: background .16s, color .16s, transform .16s; }
+#home-help:hover, #home-help.on { background: var(--accent); color: #1a0d05; transform: scale(1.06); }
+@keyframes help-pulse-h { 0% { box-shadow: 0 8px 22px rgba(0,0,0,.5), 0 0 0 0 rgba(255,154,77,.5); } 70%, 100% { box-shadow: 0 8px 22px rgba(0,0,0,.5), 0 0 0 12px rgba(255,154,77,0); } }
+.home-tip { position: fixed; top: 29px; right: 82px; z-index: 6; padding: 6px 12px; border-radius: 999px; cursor: pointer; font: 500 12.5px var(--sans); color: rgba(255,255,255,.72);
+  background: rgba(24, 20, 17, .7); border: 1px solid rgba(255,154,77,.35); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); white-space: nowrap; }
+.home-tip:hover { color: #fff; border-color: var(--accent); }
+.home-tip[hidden] { display: none; }
+#home-layer { position: fixed; inset: 0; z-index: 5; background: rgba(0, 0, 0, .6); cursor: pointer; animation: faq-fade .18s ease-out; }
+@keyframes faq-fade { from { opacity: 0; } }
+#home-top { position: fixed; inset: 0; z-index: 8; pointer-events: none; }
+.hh-open .composer, .hh-open .dock { z-index: 7 !important; }
+.hh-open .dock .tile:not([href="/simulation"]) { opacity: .45; }
+.hh-open .composer form { opacity: .8; }
+#home-top svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+#home-top svg path { fill: none; stroke: rgba(255,255,255,.5); stroke-width: 1.4; stroke-dasharray: 4 4; }
+#home-top svg path.hot { stroke: #ff9a4d; stroke-width: 2.4; stroke-dasharray: none; filter: drop-shadow(0 0 6px rgba(255,154,77,.6)); }
+.hh-ring { position: absolute; border: 1.5px dashed rgba(255,255,255,.4); pointer-events: none; }
+.hh-ring.hot { border: 2.5px solid #ff9a4d; box-shadow: 0 0 0 4px rgba(255,154,77,.18), 0 0 28px rgba(255,154,77,.55); animation: hh-glow 1.6s ease-in-out infinite; }
+@keyframes hh-glow { 50% { box-shadow: 0 0 0 9px rgba(255,154,77,0), 0 0 36px rgba(255,154,77,.8); } }
+.hh-card { position: absolute; max-width: 210px; padding: 9px 12px 10px; border-radius: 12px; background: rgba(22, 20, 19, .92); border: 1px solid rgba(255,255,255,.16);
+  color: rgba(255,255,255,.62); font: 450 12.5px/1.45 var(--sans); }
+.hh-card b { display: block; color: rgba(255,255,255,.85); font-size: 13.5px; font-weight: 600; margin-bottom: 2px; }
+.hh-card p { margin: 0; }
+.hh-card.hot { max-width: 260px; padding: 12px 15px 13px; background: linear-gradient(160deg, #2c1a0e, #1a120c); border: 1.5px solid #ff9a4d; color: rgba(255,255,255,.85);
+  box-shadow: 0 14px 36px rgba(0,0,0,.6), 0 0 26px rgba(255,154,77,.35); font-size: 13.5px; }
+.hh-card.hot b { font-size: 17px; color: #fff; }
+.hh-star { display: inline-block; margin-bottom: 5px; padding: 1px 8px; border-radius: 999px; background: #ff9a4d; color: #1a0d05; font: 700 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
 </style>
 </head>
 <body>
@@ -334,6 +364,8 @@ body.side-folded .app, .app { max-width: none; }
     <main class="thread" id="thread">
       <section id="empty">
         <canvas id="wall" aria-hidden="true"></canvas>
+        <button type="button" id="home-help" title="What is on this screen?" aria-expanded="false">?</button>
+        <span class="home-tip" id="home-tip">New here? Click ? for a quick tour</span>
         <div class="faq" id="faq-list" hidden>
           <div class="faq-h">Try one of these</div>
           <button type="button" class="faq-q" data-q="How low can oxygen go before an ethylene flame goes out in orbit?"><span class="faq-t">Gas flame · Orbit</span><b>How low can oxygen go before an ethylene flame goes out in orbit?</b></button>
@@ -442,6 +474,59 @@ let busy = false, model = "", models = [], nTurn = 0;
   list.addEventListener("click", (e) => { const q = e.target.closest(".faq-q"); if (!q) return; set(false); $("#q").value = q.dataset.q; ask(); });
   document.addEventListener("click", (e) => { if (!list.hidden && !e.target.closest("#faq-list, #faq")) set(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") set(false); });
+})();
+
+// "?" on the start screen: notes with arrows over the search bar, FAQ and the four apps. FAQ and Simulation stand out.
+(function homeHelp() {
+  const btn = $("#home-help"), tip = $("#home-tip");
+  if (!btn) return;
+  let layer = null;
+  const NOTES = [
+    ["#faq", "Not sure what to ask?", "Click FAQ for three questions that show off the charts.", true, "above-right"],
+    ['.tile[href="/simulation"]', "Simulation", "Walk through the 1997 Mir fire, rebuilt in 3D.", true, "row"],
+    [".composer form", "Ask", "Type a question about fire in space and press Enter. Every answer cites NASA's papers and flight tests.", false, "above-left"],
+    ['.tile[href="/lab"]', "Lab", "Every flight test as a dot. Click one to replay its flame.", false, "row"],
+    ['.tile[href="/investigations"]', "Paper", "The papers and reports, ranked for your mission.", false, "row"],
+    ['.tile[href="/gaps"]', "Knowledge gaps", "What no test has covered yet.", false, "row"],
+  ];
+  let top = null;
+  function close() { layer?.remove(); top?.remove(); layer = top = null; document.body.classList.remove("hh-open"); btn.textContent = "?"; btn.classList.remove("on"); btn.setAttribute("aria-expanded", "false"); if (tip) tip.hidden = false; }
+  function open() {
+    close();
+    layer = document.createElement("div"); layer.id = "home-layer";
+    top = document.createElement("div"); top.id = "home-top"; document.body.classList.add("hh-open");
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("width", innerWidth); svg.setAttribute("height", innerHeight);
+    svg.innerHTML = `<defs><marker id="hh-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff9a4d"/></marker>
+      <marker id="hh-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="rgba(255,255,255,.55)"/></marker></defs>`;
+    top.append(svg); document.body.append(layer, top);
+    const dock = $(".dock").getBoundingClientRect(), row = NOTES.filter((n) => n[4] === "row"), rowW = Math.min(1100, innerWidth - 80), slot = rowW / row.length;
+    NOTES.forEach(([sel, title, text, hot, where]) => {
+      const el = document.querySelector(sel); if (!el) return;
+      const r = el.getBoundingClientRect();
+      const ring = document.createElement("div"); ring.className = "hh-ring" + (hot ? " hot" : "");
+      Object.assign(ring.style, { left: r.left - 6 + "px", top: r.top - 6 + "px", width: r.width + 12 + "px", height: r.height + 12 + "px", borderRadius: sel === ".composer form" || sel === "#faq" ? "999px" : "20px" });
+      const card = document.createElement("div"); card.className = "hh-card" + (hot ? " hot" : "");
+      card.innerHTML = `${hot ? '<span class="hh-star">Try this</span>' : ""}<b></b><p></p>`; card.querySelector("b").textContent = title; card.querySelector("p").textContent = text;
+      top.append(ring, card);
+      const w = card.offsetWidth, h = card.offsetHeight;
+      let x, y, tx, ty;
+      if (where === "row") { const i = row.findIndex((n) => n[0] === sel); x = (innerWidth - rowW) / 2 + slot * i + (slot - w) / 2; y = dock.top - 70 - h - (hot ? 12 : 0); tx = r.left + r.width / 2; ty = r.top - 8; }
+      else if (where === "above-right") { x = Math.min(innerWidth - w - 20, r.right - w * .35); y = r.top - h - 70; tx = r.left + r.width / 2; ty = r.top - 8; }
+      else { x = r.left + 10; y = r.top - h - 54; tx = r.left + 90; ty = r.top - 8; }
+      card.style.left = x + "px"; card.style.top = y + "px";
+      const sx = x + w / 2, sy = y + h + 4, path = document.createElementNS(NS, "path");
+      path.setAttribute("d", `M${sx},${sy} C${sx},${(sy + ty) / 2} ${tx},${(sy + ty) / 2} ${tx},${ty}`);
+      path.setAttribute("class", hot ? "hot" : ""); path.setAttribute("marker-end", hot ? "url(#hh-a)" : "url(#hh-b)"); svg.append(path);
+    });
+    layer.onclick = close;
+    btn.textContent = "×"; btn.classList.add("on"); btn.setAttribute("aria-expanded", "true"); if (tip) tip.hidden = true;
+  }
+  btn.onclick = (e) => { e.stopPropagation(); layer ? close() : open(); };
+  tip?.addEventListener("click", open);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  addEventListener("resize", () => { if (layer) open(); });
+  new MutationObserver(() => { if (!document.getElementById("empty")) close(); }).observe(document.body, { childList: true, subtree: true });
 })();
 
 async function init() {
