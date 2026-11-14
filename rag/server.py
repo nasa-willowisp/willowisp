@@ -82,7 +82,7 @@ def _cache_version() -> str:
     """Changes whenever the instructions, tools, embedder, search index or test database change:
     answers saved before such a change are not replayed (their files stay on disk, unused)."""
     from . import answer, chat
-    parts = [CHART_SPEC_VERSION, answer.SYSTEM, chat.SYSTEM, json.dumps(chat.TOOLS, sort_keys=True), config.EMBEDDER, config.RETRIEVAL_MODE]
+    parts = [CHART_SPEC_VERSION, answer.SYSTEM, chat.SYSTEM, chat.SEARCH_GUIDE, chat.catalog(), json.dumps(chat.SEARCH_TOOL), json.dumps(chat.TOOLS, sort_keys=True), config.EMBEDDER, config.RETRIEVAL_MODE]
     for f in (config.CHUNKS, testdb.DB_PATH):
         parts.append(str(int(f.stat().st_mtime)) if f.exists() else "-")
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:12]
@@ -295,13 +295,19 @@ def _live_events(req, inv):
     con = testdb.connect() if state["db"] else None
     try:
         if con:
-            gen = stream_with_tools(state["client"], con, req.question, hits, model=req.model)
+            def search(query, acc):   # the model's own follow-up searches; a scope chosen by the visitor stays in force
+                with _search_lock:
+                    return state["retriever"].search(query, accession=inv or acc, k_docs=6,
+                                                     k_tests=2 if req.include_tests else 0)
+            gen = stream_with_tools(state["client"], con, req.question, hits, model=req.model, search=search)
         elif hits:
             gen = (("delta", t) for t in stream_answer(state["client"], req.question, hits, model=req.model))
         else:
             yield ("error", "No matching excerpts found.")
             return
         for event, data in gen:
+            if event == "more_sources":   # the full, renumbered source list after a follow-up search
+                data = [_source_card(n, h) for n, h in enumerate(data, 1)]
             yield (event, data)
     except anthropic.AuthenticationError:
         yield ("error", "No valid Anthropic credentials on the server (ANTHROPIC_API_KEY).")

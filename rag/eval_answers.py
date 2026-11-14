@@ -85,7 +85,7 @@ def ask(url, q):
                 raw, buf = buf.split("\n\n", 1)
                 ev = re.search(r"^event: (.*)$", raw, re.M).group(1)
                 data = json.loads(re.search(r"^data: (.*)$", raw, re.M).group(1))
-                if ev == "sources": sources = data
+                if ev in ("sources", "more_sources"): sources = data
                 elif ev == "delta": text += data
                 elif ev == "chart": charts += 1
                 elif ev == "tests": tests += len(data)

@@ -25,9 +25,9 @@ Never tell the reader that the excerpts, sources or data "do not cover", "do not
 The readers are aerospace researchers, engineers and students. Be precise about test conditions (oxygen concentration, pressure, flow velocity, fuel and sample geometry, gravity level) and about which investigation a result comes from. When results from different investigations differ, point out the differing conditions. Per-test data sheets are often fragmentary tables; interpret them cautiously."""
 
 
-def format_context(hits: list[Hit]) -> str:
+def format_context(hits: list[Hit], start: int = 1) -> str:
     blocks = []
-    for n, h in enumerate(hits, 1):
+    for n, h in enumerate(hits, start):
         m = h.meta
         where = ("PSI metadata record" if m["doc_type"] == "profile"
                  else f"official PSI experimental table {m['filename']}, part {m['page']}" if m["doc_type"] in TABLE_TYPES

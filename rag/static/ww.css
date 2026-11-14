@@ -190,7 +190,8 @@ html, body { overflow-x: clip; }
 @media (max-width: 700px) { .sides { grid-template-columns: 1fr; } }
 
 /* stop-motion frames of nearby tests */
-.flame-clips { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 10px 12px 12px; }
+.flame-clips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 8px 12px 10px; }
+@media (max-width: 560px) { .flame-clips { grid-template-columns: 1fr; } }
 .flame-clips figure { margin: 0; display: grid; gap: 6px; align-content: start; min-width: 0; }
 .stopmo { position: relative; background: #000; border-radius: 6px; overflow: hidden; line-height: 0; }
 .stopmo img, .clip-wait { width: 100%; aspect-ratio: 1360 / 1024; display: block; background: #000; cursor: pointer; }

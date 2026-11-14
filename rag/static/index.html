@@ -71,11 +71,15 @@ body.side-folded .side { display: none; }
 @media (min-width: 1280px) {
   .turn.has-charts .turn-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(540px, 1.1fr); gap: 20px; align-items: start; }
   .turn.has-charts .turn-main { grid-column: 1; grid-row: 1; }
-  /* the chart stays in view while the answer on the left scrolls */
-  .turn.has-charts .charts { grid-column: 2; grid-row: 1; position: sticky; top: 16px; margin-bottom: 0;
-    max-height: calc(100vh - 140px); overflow: auto; }  /* leaves room for the question box pinned at the bottom */
-}
+  /* Right side stays in view while the answer scrolls, split in two: the chart on top (it scrolls inside itself if it
+     is taller than its share) and the frames of nearby tests below, so both are visible together. */
+  .turn.has-charts .charts { grid-column: 2; grid-row: 1; position: sticky; top: 64px; margin-bottom: 0;
+    max-height: calc(100vh - 188px); display: flex; flex-direction: column; gap: 12px; }
+  .turn.has-charts .charts > .chartcard { flex: 0 1 auto; min-height: 180px; overflow: auto; }
+  .turn.has-charts .charts > .clip-panel { flex: none; }
 .chartcard .panel-b { padding: 6px 10px 2px; }
+.chartcard details.panel-f summary { cursor: pointer; color: var(--muted); }
+.chartcard details.panel-f[open] summary { margin-bottom: 4px; }
 
 .answer .panel-b { padding: 4px 22px 8px; font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
 .answer .panel-b h1, .answer .panel-b h2, .answer .panel-b h3 { font-size: 15px; letter-spacing: -.01em; margin: 18px 0 6px; }
@@ -419,6 +423,10 @@ async function ask() {
           metaEl.textContent = `reading ${sources.length} excerpts · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
           ansEl.innerHTML = `<div class="status"><span class="spin"></span>${esc(modelLabel())} is reading ${sources.length} excerpts…</div>
             <div class="lines"><div class="skeleton" style="width:92%"></div><div class="skeleton" style="width:78%"></div><div class="skeleton" style="width:85%"></div></div>`;
+        } else if (ev === "more_sources") {   // Claude searched again: the list grew, earlier numbers are unchanged
+          sources = data;
+          showSources(turn, sources);
+          metaEl.textContent = `searched again · ${sources.length} excerpts`;
         } else if (ev === "delta") {
           text += data;
           metaEl.textContent = "writing…";
@@ -470,21 +478,28 @@ function addChart(turn, spec, testRefs) {
   if (spec.type === "conditions_3d") {
     const flt = (spec.filters || []).map((x) => `${x.column} ${x.op} ${x.value ?? ""}`.trim()).join(" · ");
     $(".meta", card).textContent = `${spec.acronym} · ${spec.points.length} tests`;
-    $(".panel-f", card).textContent = `Each dot is one test from ${spec.acronym} (${spec.investigation})` + (flt ? `, ${flt}` : "") +
+    const note = document.createElement("details");
+    note.className = "panel-f";
+    note.innerHTML = "<summary>How to read this chart</summary>";
+    note.append(`Each dot is one test from ${spec.acronym} (${spec.investigation})` + (flt ? `, ${flt}` : "") +
       ". ◆ is the condition you asked about (a dashed line where the question leaves an axis open). Ringed dots and the shaded region are " +
       "the tests within 30% of each axis's tested range. Hover a dot for the test, click it for its full record. " +
-      "Use the pickers to change the axes or add a third one for a 3D view.";
+      "Use the pickers to change the axes or add a third one for a 3D view.");
+    $(".panel-f", card).replaceWith(note);
   }
   box.append(card);
   const plot = $(".panel-b > div", card);
   if (!window.WW || !window.Plotly) { $(".panel-f", card).textContent += " (chart library failed to load)"; return; }
   if (spec.type === "conditions_3d") {
-    WW.experimentChart(plot, spec, { height: 400 });
+    // Chart height follows the window, leaving room for the frames panel below it (wide screens show both at once).
+    const hasNear = (spec.nearest || []).length > 0, wide = innerWidth >= 1280;
+    const h = wide ? Math.max(200, Math.min(400, innerHeight - 188 - (hasNear ? 300 : 0) - 250)) : 400;
+    WW.experimentChart(plot, spec, { height: h });
     const vid = document.createElement("div");   // stop-motion of the ringed tests, under the chart
-    vid.className = "panel"; vid.hidden = true;
-    vid.innerHTML = `<div class="panel-h"><h3>What the nearby tests looked like</h3><span class="meta">NASA science-camera frames</span></div>
-      <div class="flame-clips"></div><div class="panel-f">Real images of the tests nearest your condition that had a flame: 16 frames from ignition
-      to flame-out, played in a loop. The small sphere is the burner. Click a picture to pause; drag the bar to step through.</div>`;
+    vid.className = "panel clip-panel"; vid.hidden = true;
+    vid.innerHTML = `<div class="panel-h"><h3>What the nearby tests looked like</h3>
+      <span class="meta" title="Real images from NASA's science camera for the tests nearest your condition that had a flame: 16 frames from ignition to flame-out, in a loop. The small sphere is the burner.">NASA science-camera frames · click to pause</span></div>
+      <div class="flame-clips"></div>`;
     box.append(vid);
     WW.nearbyClips(vid, spec);
     return;

@@ -40,6 +40,38 @@ How to answer a condition question. The asked-about condition is almost never te
 4. End with a single sentence (not a list) on what the expectation rests on and what would change it, for example "This rests on ethane and butane at 0.51 bar; propane at 0.70 bar was not run." No caveats section.
 Keep the expectation grounded in the tests you cite; present it as what the neighbouring data suggest, not as a measured result. Write O2 and fuel mole fractions as percentages in the text and table (0.332 -> 33.2%), and pressures in bar with psi in brackets where the question used psi. If you filtered to one fuel or flame type, also check (with query_experiment_table) whether other fuels in the same experiment were tested closer to the asked-about pressure and O2, and mention them: they are often the only data near reduced-pressure, elevated-O2 conditions."""
 
+def catalog() -> str:
+    """One line per investigation (from data/summaries.json, rag.summarize), so the model can choose where to search."""
+    f = config.DATA / "summaries.json"
+    if not f.exists():
+        return ""
+    lines = []
+    invs = json.loads(f.read_text())["investigations"]
+    for acc in sorted(invs, key=lambda a: int(a.split("-")[1])):
+        v = invs[acc]
+        cov = v.get("coverage") or {}
+        bits = [", ".join(cov.get("fuel") or []) and "fuel: " + ", ".join(cov["fuel"]),
+                v.get("o2_min_pct") not in (None, "") and f"O2 {v['o2_min_pct']}-{v['o2_max_pct']}%",
+                ", ".join(cov.get("topic") or [])[:90]]
+        lines.append(f"- {acc} {v.get('acronym') or ''}: {v.get('one_liner', '').strip()} ({'; '.join(b for b in bits if b)})")
+    return "\n".join(lines)
+
+
+SEARCH_GUIDE = """
+
+Searching the documents yourself. The excerpts you start with come from one automatic search across all 24 investigations, so they can miss the point or come from an experiment that only sounds similar. You can search again with search_documents: write a focused query in the documents' own vocabulary and, when you know which investigation should hold the answer, restrict it to that investigation (use the catalog below to choose). Search when the starting excerpts do not contain what the question needs, when they are from the wrong experiment, or when the question names or implies a specific investigation. One or two searches are usually enough; do not search for things the starting excerpts already answer. New excerpts continue the numbering; cite them like the others.
+
+Catalog of the investigations (summaries written earlier from their documents; use them to decide where to look, not as a source to cite):
+"""
+
+SEARCH_TOOL = {
+    "name": "search_documents",
+    "description": "Search the PSI documents (papers, reports, requirements, data guides, test sheets, NASA tables) again with your "
+                   "own query, optionally inside one investigation. Returns new numbered excerpts to read and cite.",
+    "input_schema": {"type": "object", "additionalProperties": False, "required": ["query"], "properties": {
+        "query": {"type": "string", "description": "What to look for, in the documents' vocabulary, e.g. 'radiative extinction of spherical diffusion flames'"},
+        "investigation": {"type": "string", "description": "Optional accession to search within, e.g. 'PSI-159'"}}}}
+
 FILTER_PROPS = {
     "sample_group": {"type": "string", "description": "Sample class",
                      "enum": ["Thin PMMA sheet (<1 mm)", "Thick PMMA slab (1-5 mm)", "PMMA rod", "PMMA spherical section",
@@ -342,13 +374,20 @@ def run_tool(con, name: str, args: dict):
 
 
 def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: list[Hit], model: str,
-                      max_rounds: int = 5):
+                      max_rounds: int = 7, search=None):
+    """search(query, accession or None) -> [Hit]: when given, the model can search the documents again
+    (search_documents). Yields ("more_sources", all hits so far) after each search that found something new."""
+    hits = list(hits)
     user = (f"<excerpts>\n{format_context(hits)}\n</excerpts>\n\nQuestion: {question}" if hits
             else f"(No document excerpts matched.)\n\nQuestion: {question}")
     messages = [{"role": "user", "content": user}]
+    cat = catalog() if search else ""
+    system = SYSTEM + (SEARCH_GUIDE + cat if cat else "")
+    tools = TOOLS + ([SEARCH_TOOL] if cat else [])
+    known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
     for _ in range(max_rounds):
         with client.beta.messages.stream(
-            model=model, max_tokens=config.LLM_MAX_TOKENS, system=SYSTEM, tools=TOOLS, messages=messages,
+            model=model, max_tokens=config.LLM_MAX_TOKENS, system=system, tools=tools, messages=messages,
             output_config={"effort": config.LLM_EFFORT},
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         ) as stream:
@@ -367,10 +406,25 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
         messages.append({"role": "assistant", "content": final.content})
         results = []
         for u in uses:
+            args = u.input if isinstance(u.input, dict) else {}
             try:
-                text, events = run_tool(con, u.name, u.input if isinstance(u.input, dict) else {})
-                for ev in events:
-                    yield ev
+                if u.name == "search_documents" and search:
+                    acc = known.get(str(args.get("investigation") or "").strip().lower())
+                    seen = {h.id for h in hits}
+                    new = [h for h in search(str(args.get("query") or question)[:300], acc) if h.id not in seen][:8]
+                    if new:
+                        first = len(hits) + 1
+                        hits += new
+                        yield "more_sources", list(hits)
+                        text = f"<excerpts>\n{format_context(new, first)}\n</excerpts>"
+                    else:
+                        text = "No new excerpts: the best matches for that query are already among the excerpts you have."
+                    if args.get("investigation") and not acc:
+                        text = f"(Unknown investigation {args['investigation']!r}; searched all investigations.)\n" + text
+                else:
+                    text, events = run_tool(con, u.name, args)
+                    for ev in events:
+                        yield ev
                 results.append({"type": "tool_result", "tool_use_id": u.id, "content": text})
             except Exception as e:  # noqa: BLE001 - report the tool failure to the model, keep going
                 results.append({"type": "tool_result", "tool_use_id": u.id, "content": f"Error: {e}", "is_error": True})
