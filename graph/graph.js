@@ -181,7 +181,7 @@
   function buildControls() {
     // page chrome that depends on the dataset, and the switch between datasets (a plain link: each dataset is its own page load)
     document.title = `Willowisp · Lab · ${DS.name}`;
-    $(".intro h1").textContent = DS.title; $("#lede").textContent = DS.lede; $(".src").textContent = DS.where; $(".foot").textContent = DS.foot + (DS.clips ? " Camera frames: NASA's archive, fetched on request." : "") + (MODEL ? " Predictions: random forests fitted to these tests (graph/build_model.py), scored on tests they had not seen." : "");
+    $("#ds-title").textContent = DS.title; $("#lede").textContent = DS.lede; $(".src").textContent = DS.where; $(".foot").textContent = DS.foot + (DS.clips ? " Camera frames: NASA's archive, fetched on request." : "") + (MODEL ? " Predictions: random forests fitted to these tests (graph/build_model.py), scored on tests they had not seen." : "");
     $("#type-l").textContent = DS.typeLabel; $("#group-l").textContent = DS.groupLabel || "";
     $("#type").closest(".ctl").hidden = TYPE_KEYS.length < 2; $("#fuels").closest(".ctl").hidden = !FUELS.length; $("#addpoint").hidden = !!DS.noUser;
     $("#legend").previousElementSibling.textContent = DS.outLabel || "Outcome"; $("#tour .lbl").textContent = `Tour all ${IN.length}`;
@@ -338,9 +338,7 @@
       ctx.globalAlpha = A; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
       ctx.drawImage(f.canvas, pl.l, pl.t, pl.r - pl.l, pl.b - pl.t);
       const held = SET.filter((j) => j !== ax.j && j !== ay.j).map((j) => `${spec(j, S.type).label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} ${withUnit(j, f.sl.val[j])}`).join(", ");
-      ctx.font = SANS(11.5); ctx.fillStyle = COL.muted; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      ctx.fillText(pl.r - pl.l > 860 ? `Shading: the model's predicted outcome for ${f.sl.base}, ${held}` + (f.sl.from ? ` (from ${f.sl.from})` : "") + ". Stronger color = more sure."
-        : `Shading: the model's predicted outcome for ${f.sl.base}` + (f.sl.from ? ` at ${f.sl.from}'s burner settings` : ""), pl.l, pl.t - 5);
+      S.shadeNote = `Blue-to-orange shading is the model's predicted outcome for ${f.sl.base}, with ${held}` + (f.sl.from ? ` (from ${f.sl.from})` : "") + ". Stronger color means the model is more sure.";
       S.fieldOn = true;
     }
 
@@ -463,8 +461,7 @@
 
     if (A > 0.5 && pts.some((t) => Math.hypot(t.ox || 0, t.oy || 0) > 6)) {
       ctx.globalAlpha = A; ctx.font = SANS(11.5); ctx.fillStyle = COL.faint; ctx.textAlign = "left";
-      // bottom-left, beside the centred x-axis title
-      ctx.fillText(pl.r - pl.l > 640 ? `${NOUN === "setting" ? "Repeated settings" : "Same-setting " + NOUNS} are spread apart.` : "", 16, pl.b + 42);
+      S.spread = true;   // said in Help, not on the chart
     }
 
     G = { cx, cy, kx, ky, ax, ay, A, pl };
@@ -950,6 +947,53 @@
   new ResizeObserver(() => { resize(); buildPC(); }).observe($("#stage"));
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { S.dirty = true; buildPC(); });
   if (asked) { setUser(true); const U = S.user; U.base = asked.fuel; U.val[0] = qn("xa"); U.val[1] = qn("p"); if (qn("xb") != null) U.val[2] = qn("xb"); if (qn("m") != null) U.val[3] = qn("m"); buildUserBox(); updateUser(); }
+  // ---- Help: the page carries almost no explanatory text; the round "?" button lays the explanations over each part ----
+  const helpBtn = document.createElement("button");
+  helpBtn.id = "help"; helpBtn.type = "button"; helpBtn.textContent = "?"; helpBtn.title = "What is on this page?"; helpBtn.setAttribute("aria-expanded", "false");
+  document.body.append(helpBtn);
+  let helpLayer = null;
+  const shown = (el) => el && !el.hidden && el.getClientRects().length > 0;
+  // [target, title, text, where the note sits on its target]
+  function helpItems() {
+    const tools = [shown($("#tour")) && "Tour slowly rotates through every measurement at once.", shown($("#addpoint")) && "Try your own point drops a point at any setting; the nearest real tests show what would likely happen there.",
+      shown($("#predict")) && "Prediction shading colors the chart with the outcome a model fitted to these tests expects at each setting."].filter(Boolean).join(" ");
+    return [
+      [$(".controls"), "Choose what to look at", `Pick the experiment in the list (now: ${DS.title}). The chips filter the tests, and each color is one outcome: click a chip to hide or show it.`, "right"],
+      [$(".views"), "Views and tools", `Each tab puts a different pair of measurements on the two axes. ${tools}`, "right"],
+      [$("#stage"), "The chart", `${DS.lede} Drag to rotate. Click a dot to pin it and replay that test.` + (S.spread ? " Tests at the same setting are nudged apart so each one shows." : "") + (S.fieldOn && S.shadeNote ? " " + S.shadeNote : ""), "center"],
+      [$("#diagram"), "The experiment, drawn", "A schematic of the selected test, drawn from its recorded values. Click a dot on the chart and the test replays here; click the picture to pause. Flame size and color are illustrative.", "center"],
+      [$("#detail"), "Test details", "Every recorded value of the pinned test, plus camera frames when NASA's archive has them.", "center"],
+      [$("#sel"), "Summary", "How the tests now on the chart ended, counted.", "center"],
+      [$("#pc"), "Every measurement, side by side", "Each vertical line is one measurement; each test is a line crossing them all. Drag along any axis to keep only the tests in that range.", "center"],
+      [$("#tablebox"), "Table and sources", `The same data as a table. ${$(".foot").textContent}`, "below"],
+    ].filter(([el]) => shown(el));
+  }
+  function closeHelp() { if (helpLayer) { helpLayer.remove(); helpLayer = null; } helpBtn.textContent = "?"; helpBtn.classList.remove("on"); helpBtn.setAttribute("aria-expanded", "false"); }
+  function openHelp() {
+    closeHelp();
+    const page = $(".page").getBoundingClientRect(), sx = scrollX, sy = scrollY;
+    helpLayer = h("div", ""); helpLayer.id = "helplayer"; helpLayer.style.width = (page.right + sx + 8) + "px";
+    document.body.append(helpLayer);
+    let bottom = document.documentElement.scrollHeight;
+    helpItems().forEach(([el, title, text, where], i) => {
+      const r = el.getBoundingClientRect(), R = { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
+      const ring = h("div", "help-ring"); Object.assign(ring.style, { left: R.x - 5 + "px", top: R.y - 5 + "px", width: R.w + 10 + "px", height: R.h + 10 + "px" });
+      const card = h("div", "help-card"); card.innerHTML = "<b><i></i></b><p></p>"; card.querySelector("i").textContent = i + 1; card.querySelector("b").append(title); card.querySelector("p").textContent = text;
+      card.style.maxWidth = (where === "right" ? Math.min(470, R.w * .46) : where === "below" ? Math.min(620, R.w) : Math.max(230, Math.min(380, R.w - 28))) + "px";
+      helpLayer.append(ring, card);
+      const w = card.offsetWidth, hh = card.offsetHeight;
+      const x = where === "right" ? R.x + R.w - w - 6 : where === "below" ? R.x : R.x + (R.w - w) / 2;
+      const y = where === "right" ? R.y + Math.max(2, (R.h - hh) / 2) : where === "below" ? R.y + R.h + 12 : R.y + Math.max(10, Math.min(R.h * .3, (R.h - hh) / 2));
+      card.style.left = Math.max(8, x) + "px"; card.style.top = y + "px"; bottom = Math.max(bottom, y + hh + 24);
+    });
+    helpLayer.style.height = bottom + "px";
+    helpLayer.onclick = closeHelp;
+    helpBtn.textContent = "×"; helpBtn.classList.add("on"); helpBtn.setAttribute("aria-expanded", "true");
+  }
+  helpBtn.onclick = () => (helpLayer ? closeHelp() : openHelp());
+  addEventListener("keydown", (e) => { if (e.key === "Escape") closeHelp(); });
+  addEventListener("resize", () => { if (helpLayer) openHelp(); });
+
   window.WWGraph = { S, TESTS, setView, setTour, setType, pin, byId, setUser };
   requestAnimationFrame(frame);
 })();

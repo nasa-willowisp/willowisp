@@ -241,3 +241,22 @@ body.embed .d-h button { display: none; }
   border: 1px solid var(--accent); border-radius: 8px; padding: 7px 34px 7px 12px; font-weight: 550; color: var(--ink); cursor: pointer; min-width: 300px; }
 .pick:hover { background-color: var(--raise); }
 .pick option { background: var(--panel); color: var(--ink); }
+
+/* ---------- Laboratory: a title, one line, and a Help button that lays the explanations over the page ---------- */
+.intro h1 { font-size: 30px; }
+.intro .lab-sub { margin-top: 6px; font-size: 15px; color: var(--ink-2); max-width: none; }
+#caption, #hint, #pc-note, .foot, .dg-foot > span:last-child { display: none !important; }
+#help { position: fixed; top: 16px; right: calc(var(--rail-w, 0px) + 20px); z-index: 60; width: 40px; height: 40px; border-radius: 50%; cursor: pointer;
+  font: 600 19px/1 var(--sans); color: var(--accent); background: rgba(24, 20, 17, .9); border: 1.5px solid var(--accent);
+  box-shadow: 0 8px 22px rgba(0,0,0,.45), 0 0 0 0 rgba(255,154,77,.5); transition: transform .16s, background .16s, color .16s; animation: help-pulse 2.6s ease-out 3; }
+#help:hover, #help.on { background: var(--accent); color: #1a0d05; transform: scale(1.06); }
+@keyframes help-pulse { 0% { box-shadow: 0 8px 22px rgba(0,0,0,.45), 0 0 0 0 rgba(255,154,77,.5); } 70%, 100% { box-shadow: 0 8px 22px rgba(0,0,0,.45), 0 0 0 12px rgba(255,154,77,0); } }
+body.embed #help { display: none; }
+#helplayer { position: absolute; left: 0; top: 0; z-index: 55; background: rgba(5, 5, 7, .62); cursor: pointer; animation: help-in .18s ease-out; }
+@keyframes help-in { from { opacity: 0; } }
+.help-ring { position: absolute; border: 1.5px dashed rgba(255, 154, 77, .6); border-radius: 16px; pointer-events: none; }
+.help-card { position: absolute; max-width: 270px; padding: 10px 13px 11px; border-radius: 12px; background: #1b1714; border: 1px solid rgba(255, 154, 77, .55);
+  box-shadow: 0 12px 30px rgba(0,0,0,.55); font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.help-card b { display: flex; align-items: center; gap: 7px; color: var(--ink); font-weight: 600; font-size: 13.5px; margin-bottom: 3px; }
+.help-card b i { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font: 600 10.5px var(--mono); font-style: normal; color: #1a0d05; background: var(--accent); }
+.help-card p { margin: 0; }
