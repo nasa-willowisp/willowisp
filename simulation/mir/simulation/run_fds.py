@@ -37,6 +37,7 @@ def find_fds():
     home = os.path.expanduser("~")
     cands += sorted(glob.glob(os.path.join(home, "FDS", "*", "bin", "fds")), reverse=True)
     cands += sorted(glob.glob("/Applications/FDS/*/bin/fds"), reverse=True)
+    cands += sorted(glob.glob(os.path.join(home, "firemodels", "FDS*", "bin", "fds.exe")), reverse=True)
     cands += sorted(glob.glob(r"C:\Program Files\firemodels\FDS*\bin\fds.exe"), reverse=True)
     for c in cands:
         if c and os.path.isfile(c):
@@ -52,6 +53,11 @@ def mpi_env_and_launcher(fds):
     if os.path.isdir(ompi):                       # macOS / Linux bundle: Open MPI
         env["OPAL_PREFIX"] = ompi
         env["PATH"] = os.path.join(ompi, "bin") + os.pathsep + env.get("PATH", "")
+    impi = os.path.join(bindir, "mpi")
+    if os.path.isfile(os.path.join(impi, "mpiexec.exe")):  # Windows bundle: Intel MPI (as fdsinit.bat sets it up)
+        env["I_MPI_ROOT"] = impi
+        env["PATH"] = impi + os.pathsep + bindir + os.pathsep + env.get("PATH", "")
+        return env, os.path.join(impi, "mpiexec.exe")
     for name in ("mpiexec", "mpirun"):
         for d in (os.path.join(ompi, "bin"), bindir):
             p = os.path.join(d, name + (".exe" if platform.system() == "Windows" else ""))
@@ -70,7 +76,9 @@ def run_one(fds, env, mpi, n, scenario):
     shutil.copy(src, d)
     cmd = [fds, os.path.basename(src)]
     if mpi and n > 1:
-        cmd = [mpi, "-n", str(n)] + (["--oversubscribe"] if "openmpi" in mpi or "mpirun" in mpi else []) + cmd
+        extra = (["--oversubscribe"] if "openmpi" in mpi or "mpirun" in mpi
+                 else ["-localonly"] if "I_MPI_ROOT" in env and platform.system() == "Windows" else [])
+        cmd = [mpi] + extra + ["-n", str(n)] + cmd
     t0 = time.time()
     with open(os.path.join(d, "run.log"), "w") as log:
         rc = subprocess.call(cmd, cwd=d, env=env, stdout=log, stderr=subprocess.STDOUT)
