@@ -260,7 +260,7 @@
 
   // ---- stage --------------------------------------------------------------------------------------------------
   const cv = $("#cv"), ctx = cv.getContext("2d");
-  const M = { l: 62, r: 28, t: 44, b: 48 };
+  const M = { l: 80, r: 28, t: 44, b: 62 };
   let W = 0, H = 0, dpr = 1;
   const SANS = (px, w = 450) => `${w} ${px}px Inter, system-ui, sans-serif`;
   const MONO = (px) => `${px}px "JetBrains Mono", ui-monospace, monospace`;
@@ -305,6 +305,21 @@
     for (const n of nodes) { n.t.ox = n.x - n.x0; n.t.oy = n.y - n.y0; }
   }
 
+  // An axis title centred on its axis: the quantity in bold, its unit and any caveat quieter, an arrow for the
+  // direction values grow. The y title runs up the left edge, read bottom to top.
+  function axisTitle(s, x, y, vertical, sign) {
+    const parts = [[s.label, SANS(14.5, 600), COL.ink]];
+    if (s.unit) parts.push([` (${s.unit})`, SANS(13.5, 450), COL.ink2]);
+    if (s.note) parts.push([`  · ${s.note}`, SANS(12, 450), COL.muted]);
+    if (sign < 0) parts.unshift(["←  ", SANS(13.5, 500), COL.muted]); else parts.push(["  →", SANS(13.5, 500), COL.muted]);
+    ctx.save(); ctx.translate(x, y); if (vertical) ctx.rotate(-Math.PI / 2);
+    ctx.textBaseline = "middle"; ctx.textAlign = "left";
+    const ws = parts.map(([t, f]) => { ctx.font = f; return ctx.measureText(t).width; });
+    let at = -ws.reduce((a, b) => a + b, 0) / 2;
+    parts.forEach(([t, f, c], i) => { ctx.font = f; ctx.fillStyle = c; ctx.fillText(t, at, 0); at += ws[i]; });
+    ctx.restore();
+  }
+
   function draw(now, dt) {
     const F = S.F, ax = aligned(F[0]), ay = aligned(F[1]);
     const ox = smooth(0.97, 0.9995, ax.a), oy = smooth(0.97, 0.9995, ay.a), A = ox * oy, cue = 1 - A;
@@ -334,27 +349,25 @@
     ctx.lineWidth = 1; ctx.textBaseline = "middle";
     if (ox > 0.01) {
       const s = spec(ax.j, S.type);
-      ctx.globalAlpha = ox; ctx.font = MONO(11); ctx.textAlign = "center";
+      ctx.globalAlpha = ox; ctx.font = MONO(11.5); ctx.textAlign = "center";
       for (const v of tickList(ax.j)) {
         const x = Math.round(X(ax.sign * sc[ax.j](v))) + 0.5;
         if (x < pl.l - 1 || x > pl.r + 1) continue;
         ctx.strokeStyle = "rgba(255,255,255,.055)"; ctx.beginPath(); ctx.moveTo(x, pl.t); ctx.lineTo(x, pl.b); ctx.stroke();
         ctx.fillStyle = COL.muted; ctx.fillText(String(v), x, pl.b + 14);
       }
-      ctx.font = SANS(12.5, 500); ctx.fillStyle = COL.ink2; ctx.textAlign = "right";
-      ctx.fillText(s.label + (s.unit ? `, ${s.unit}` : "") + (s.note ? `  (${s.note})` : "") + "  →", pl.r, pl.b + 34);
+      axisTitle(s, (pl.l + pl.r) / 2, pl.b + 42, false, ax.sign);
     }
     if (oy > 0.01) {
       const s = spec(ay.j, S.type);
-      ctx.globalAlpha = oy; ctx.font = MONO(11); ctx.textAlign = "right";
+      ctx.globalAlpha = oy; ctx.font = MONO(11.5); ctx.textAlign = "right";
       for (const v of tickList(ay.j)) {
         const y = Math.round(Y(ay.sign * sc[ay.j](v))) + 0.5;
         if (y < pl.t - 1 || y > pl.b + 1) continue;
         ctx.strokeStyle = "rgba(255,255,255,.055)"; ctx.beginPath(); ctx.moveTo(pl.l, y); ctx.lineTo(pl.r, y); ctx.stroke();
         ctx.fillStyle = COL.muted; ctx.fillText(String(v), pl.l - 10, y);
       }
-      ctx.font = SANS(12.5, 500); ctx.fillStyle = COL.ink2; ctx.textAlign = "left";
-      ctx.fillText("↑  " + s.label + (s.unit ? `, ${s.unit}` : "") + (s.note ? `  (${s.note})` : ""), pl.l - 44, pl.t - 22);
+      axisTitle(s, pl.l - 60, (pl.t + pl.b) / 2, true, ay.sign);
     }
 
     // reference lines and the exploration-atmosphere corner (normal flames, where the chamber gas is an atmosphere)
@@ -450,7 +463,8 @@
 
     if (A > 0.5 && pts.some((t) => Math.hypot(t.ox || 0, t.oy || 0) > 6)) {
       ctx.globalAlpha = A; ctx.font = SANS(11.5); ctx.fillStyle = COL.faint; ctx.textAlign = "left";
-      ctx.fillText(pl.r - pl.l > 780 ? `${NOUN === "setting" ? "Repeated settings" : cap(NOUNS) + " at the same setting"} are spread apart so each one shows. Point at a dot for its exact values.` : pl.r - pl.l > 420 ? `Same-setting ${NOUNS} are spread apart.` : "", pl.l - 44, pl.b + 34);
+      // bottom-left, beside the centred x-axis title
+      ctx.fillText(pl.r - pl.l > 640 ? `${NOUN === "setting" ? "Repeated settings" : "Same-setting " + NOUNS} are spread apart.` : "", 16, pl.b + 42);
     }
 
     G = { cx, cy, kx, ky, ax, ay, A, pl };

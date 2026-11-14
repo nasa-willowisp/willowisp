@@ -366,6 +366,7 @@ def graph_page():
         f = GRAPH / m.group(1)
         return f"{m.group(0)}?v={int(f.stat().st_mtime)}" if f.is_file() else m.group(0)
     html = (GRAPH / "index.html").read_text(encoding="utf-8")
+    html = _ASSET.sub(lambda m: f"{m.group(1)}?v={int((STATIC / m.group(1).rsplit('/', 1)[1]).stat().st_mtime)}", html)
     return Response(_GRAPH_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
@@ -389,7 +390,8 @@ def simulation_page():
         f = SIM / rel
         html = html.replace(key, json.dumps(json.loads(f.read_text()), separators=(",", ":")).replace("</", "<\\/") if f.is_file() else "{}")
     page = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            "<title>Willowisp · Simulation</title><style>body{margin:0}[hidden]{display:none!important}</style></head><body>" + html + "</body></html>")
+            "<title>Willowisp · Simulation</title><style>body{margin:0}[hidden]{display:none!important}</style></head><body>" + html +
+            f'<script src="/static/back.js?v={int((STATIC / "back.js").stat().st_mtime)}" defer></script></body></html>')
     return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 

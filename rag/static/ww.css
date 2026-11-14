@@ -1,11 +1,11 @@
 /* Willowisp shared design system: quiet, dense, instrument-panel style.
-   One accent (the blue of a microgravity flame), neutral surfaces, mono for data. */
+   One accent (ember orange), neutral surfaces, mono for data. */
 /* One dark palette for every page, shared with /graph (graph/graph.css): the subject is flames photographed in the dark. */
 :root {
   color-scheme: dark;
   --bg: #0b0c10; --panel: #111319; --sunk: #171a22; --ink: #eceef2; --ink-2: #b9bcc6;
   --muted: #868a96; --faint: #5d616d; --line: #20232c; --line-2: #2c303b;
-  --accent: #7ea4ff; --accent-soft: #17203a; --accent-line: #2d3d66; --warn: #ff8a75; --ok: #4cc79a;
+  --accent: #ff9a4d; --accent-soft: #2a170c; --accent-line: #6b3a1c; --warn: #ff8a75; --ok: #4cc79a;
   --grid: #262932; --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --neutral: #8f8e88;
   --shadow: none;
   --radius: 10px;
@@ -184,7 +184,7 @@ html, body { overflow-x: clip; }
 .stopmo img, .clip-wait { width: 100%; aspect-ratio: 1360 / 1024; max-height: min(22vh, 185px); object-fit: contain; display: block; background: #000; cursor: pointer; }
 .stopmo .t { position: absolute; left: 6px; top: 6px; font: 500 11px/1.4 var(--mono); color: #fff; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 4px; }
 .stopmo.paused .t::after { content: " · paused"; }
-.stopmo input[type=range] { width: 100%; margin: 0; height: 14px; accent-color: #9fb6ff; background: #000; display: block; }
+.stopmo input[type=range] { width: 100%; margin: 0; height: 14px; accent-color: #ffb27a; background: #000; display: block; }
 .clip-wait { display: grid; place-items: center; text-align: center; color: #b9bcc6; font-size: 12px; line-height: 1.4; padding: 10px; border-radius: 6px; cursor: default; }
 .flame-clips figcaption { display: grid; gap: 1px; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
 .flame-clips figcaption b { font-family: var(--mono); font-size: 12px; color: var(--ink); }

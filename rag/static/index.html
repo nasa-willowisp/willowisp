@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Willowisp · Ask</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%232457d6' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%232457d6' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%232457d6'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23ff7a2e' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%23ff7a2e' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%23ff7a2e'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -231,6 +231,7 @@ body:has(#empty) header.top { display: none; }
 <body>
 <header class="top" data-page="ask"></header>
 <script src="/static/ww.js"></script>
+<script src="/static/back.js" defer></script>
 
 <div class="app">
   <aside class="side" id="side">
@@ -395,6 +396,9 @@ async function init() {
     $("#model").append(b);
   }
   syncScope();
+  // /?ask=... (the "Back to your question" button on the other pages): ask it again; a saved answer replays at once
+  const again = new URLSearchParams(location.search).get("ask");
+  if (again) { history.replaceState(null, "", location.pathname); $("#q").value = again; ask(); }
   fetch("/api/answer-eval").then(r => r.json()).then(q => {
     const cells = [];
     if (q.answers) cells.push([q.answers.supported_pct + "%", `claims fully supported by their cited source`],
@@ -506,6 +510,8 @@ async function ask() {
   $("#empty")?.remove();
 
   const inv = $("#inv").value, tests = $("#tests").checked, t0 = performance.now();
+  try { localStorage.setItem("ww-last-q", JSON.stringify({ q: question, inv: inv || "", at: Date.now() })); } catch {}
+  document.getElementById("ww-back")?.remove();
   const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const turn = document.createElement("section");
   turn.className = "turn";
