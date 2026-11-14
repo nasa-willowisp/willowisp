@@ -506,7 +506,8 @@
     if (asked.o2 != null) layout.shapes.push({ type: "line", yref: "paper", y0: 0, y1: 1, x0: asked.o2, x1: asked.o2, line });
     if (asked.p > 0) layout.shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, y0: asked.p, y1: asked.p, line });
     layout.legend.font.size = 11.5;
-    Plotly.react(el, traces, layout, CONFIG);
+    if (opts.compact) { layout.margin = { l: 48, r: 8, t: 4, b: 40 }; layout.legend = { orientation: "h", x: 0, y: 1.01, yanchor: "bottom", font: { color: css("--muted"), size: 10.5 } }; layout.xaxis.title.font = layout.yaxis.title.font = { size: 11.5, color: css("--muted") }; }
+    Plotly.react(el, traces, layout, opts.compact ? { ...CONFIG, displayModeBar: false } : CONFIG);
     if (opts.onPick && !el._wwPick) { el._wwPick = true; el.on("plotly_click", (ev) => { const pt = ev.points && ev.points[0]; const t = pt && pt.data._points && pt.data._points[pt.pointIndex]; if (t) opts.onPick(t); }); }
   }
 

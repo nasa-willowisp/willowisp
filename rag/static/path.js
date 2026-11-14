@@ -76,7 +76,10 @@
     // 3. the bottom line
     const right = h("div", "path-col path-right"), a = h("div", "path-a");
     a.append(h("span", "path-k", "Bottom line"), h("p", "", spec.bottom_line));
+    const slot = opts.graph ? h("div", "path-slot") : null;   // the graph sits in the top right, above the bottom line, inside the same diagram
+    if (slot) right.append(slot);
     right.append(a);
+    root.classList.toggle("with-graph", !!slot);
     root.append(wires, left, mid, right);
 
     const paths = [];
@@ -156,7 +159,7 @@
       if (u.teardown && u.url) { const p = h("p"), al = h("a", "", "NASA PSI page ↗"); al.href = u.url; al.target = "_blank"; al.rel = "noopener"; p.append(al); body.append(p); }
       $("dlg").showModal();
     }
-    return { draw };
+    return { draw, slot };
   }
 
   window.WWPath = { answerPath };
