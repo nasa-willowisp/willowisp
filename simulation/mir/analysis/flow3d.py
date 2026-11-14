@@ -57,6 +57,31 @@ def plot3d_files(smv):
     return out
 
 
+def mesh_boxes(run):
+    """[(IJK, XB)] of every &MESH, in input order (the PL3D mesh numbers in the .smv follow it)."""
+    fds = glob.glob(os.path.join(run, "*.fds"))
+    out = []
+    for line in open(fds[0]) if fds else []:
+        if line.lstrip().startswith("&MESH"):
+            ijk = [int(v) for v in re.search(r"IJK\s*=\s*([\d,\s]+)", line).group(1).replace(",", " ").split()]
+            xb = [float(v) for v in re.search(r"XB\s*=\s*([-\d.,\s]+)", line).group(1).replace(",", " ").split()[:6]]
+            out.append((ijk, xb))
+    return out
+
+
+def assemble(parts, boxes, origin, dx, shape):
+    """Place each mesh's nodes on the screening-grid nodes. Finer meshes (the extinguisher runs' fire
+    zone) are subsampled to the screening spacing; shared faces get the same values from both sides."""
+    q = np.full((5,) + tuple(shape), np.nan, np.float32)
+    for part, (ijk, xb) in zip(parts, boxes):
+        s = max(1, round(dx / ((xb[1] - xb[0]) / ijk[0])))
+        sub = part[:, ::s, ::s, ::s]
+        i0, j0, k0 = (round((xb[2 * a] - origin[a]) / dx) for a in range(3))
+        q[:, i0:i0 + sub.shape[1], j0:j0 + sub.shape[2], k0:k0 + sub.shape[3]] = sub
+    assert not np.isnan(q).any(), "meshes do not cover the screening grid"
+    return q
+
+
 def main():
     g = np.load(os.path.join(MIR, "simulation", "inputs", "fds_grid.npz"))
     fluid = g["fluid"].transpose(2, 1, 0)        # stored [k, j, i] -> [i, j, k] cells
@@ -98,11 +123,12 @@ def main():
             return o
 
         gas_off = put(gidx)
+        boxes = mesh_boxes(run)
         for t in sorted(files):
             meshes = files[t]
             parts = [read_q(os.path.join(run, meshes[m])) for m in sorted(meshes)]
-            q = np.concatenate([parts[0]] + [p[:, 1:] for p in parts[1:]], axis=1)  # shared x faces
-            assert q.shape[1:] == gas_node.shape, (q.shape, gas_node.shape)
+            base = 0 if 0 in meshes else 1                   # .smv mesh numbers are 1-based
+            q = assemble(parts, [boxes[m - base] for m in sorted(meshes)], origin, dx, gas_node.shape)
             fr = {"t": t, "iso": []}
             for iname, qi, level, unit, amb in ISOS:
                 f = q[qi].copy()

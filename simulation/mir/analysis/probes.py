@@ -11,9 +11,45 @@ import csv
 import glob
 import json
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIR = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(MIR, "simulation"))
+from scenarios import agent_mass_flow, apply_scenario, load, value  # noqa: E402
+
+CREW = ("core_hatch", "module_center", "soyuz_hatch")
+C_ALL = load()
+
+
+def extinguisher_summary(C, t_hrr, hrr, t, series):
+    """Numbers for one extinguisher run (scenarios with extinguisher.enabled). Times are s after the
+    discharge starts; 'out' means HRR below 10 % of the design HRR, 'reignited' back above 50 %."""
+    E, S = C["extinguisher"], C["fire_source"]
+    q_fire = value(S["flame"]["hrr_kw"])
+    t_fire_end = value(S["timing"]["fan_spinup_s"]) + value(S["timing"]["burn_s"])
+    D = E["discharge"]
+    t0, t1 = value(D["start_s"]), value(D["start_s"]) + value(D["duration_s"])
+    out = {"position": E.get("position"), "agent": E.get("agent"), "flow": E.get("flow")}
+    if E.get("agent"):
+        out["agent_kg"] = round(agent_mass_flow(C) * value(D["duration_s"]), 3)
+    t_out = next((round(a - t0, 1) for a, h in zip(t_hrr, hrr) if t0 <= a < t_fire_end and h < 0.1 * q_fire), None)
+    out["t_out_after_discharge_s"] = t_out
+    if t_out is not None:
+        back = [a for a, h in zip(t_hrr, hrr) if t0 + t_out < a < t_fire_end and h > 0.5 * q_fire]
+        out["reignited_s"] = round(back[0] - t0, 1) if back else None
+    after = [h for a, h in zip(t_hrr, hrr) if t0 <= a < t_fire_end]
+    out["mean_hrr_after_discharge_kw"] = round(sum(after) / len(after), 2) if after else None
+    win = [i for i, a in enumerate(t) if t0 <= a <= t1 + 10]
+    for k, f, name in (("flame_base_oxygen", min, "flame_base_min_o2"), ("flame_base_agent", max, "flame_base_max_agent")):
+        if series.get(k) and win:
+            out[name] = round(f(series[k][i] for i in win), 4)
+    for p in CREW:
+        for k, name in (("agent", "max_agent"), ("carbon_dioxide", "max_co2"), ("oxygen", "min_o2")):
+            s = series.get(f"{p}_{k}")
+            if s:
+                out[f"{p}_{name}"] = round((min if k == "oxygen" else max)(s), 4)
+    return out
 
 
 def read_csv(path):
@@ -68,6 +104,10 @@ def main():
             co = series.get(f"{probe}_carbon_monoxide")
             if co:
                 summ[f"{probe}_max_co_ppm"] = round(max(co) * 1e6, 0)
+        if name in C_ALL["scenarios"]:
+            Cs = apply_scenario(C_ALL, name)
+            if Cs.get("extinguisher", {}).get("enabled"):
+                summ["extinguisher"] = extinguisher_summary(Cs, [r[0] for r in hd], [r[1] for r in hd], t, series)
         res["scenarios"][name] = {
             "summary": summ,
             "hrr": [[round(r[0], 1), round(r[1], 2)] for r in decimate(hd)],

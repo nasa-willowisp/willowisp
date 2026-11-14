@@ -3,17 +3,19 @@
 
     python simulation/mir/simulation/run_fds.py                 # all scenarios
     python simulation/mir/simulation/run_fds.py baseline fan_off
+    python simulation/mir/simulation/run_fds.py --jobs 3 ext_control ext_P1_CO2_q20
 
 Finds FDS in this order: the FDS environment variable (path to the fds binary), `fds` on PATH,
 then the usual install folders (~/FDS/*/bin, /Applications/FDS/*/bin, C:\\Program Files\\firemodels).
-Each input has as many meshes as conditions.json mesh.n_mpi, so each scenario runs with that many
-MPI processes. All scenarios start at once; on a 10-core laptop the five take about 8 minutes.
+Each scenario runs with as many MPI processes as its input asks for (MPI_PROCESS on &MESH, else one
+per mesh): 2 for every scenario today. --jobs caps how many scenarios run at once (default: as many
+as the cores allow, so the five hand-written ones still start together on a 10-core laptop, ~8 min).
 """
 import argparse
 import glob
-import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -78,23 +80,33 @@ def run_one(fds, env, mpi, n, scenario):
     return ok
 
 
+def mpi_processes(scenario):
+    """MPI processes the input needs: highest MPI_PROCESS + 1, else one per &MESH."""
+    meshes = [l for l in open(os.path.join(INPUTS, f"kvant1_{scenario}.fds")) if l.lstrip().startswith("&MESH")]
+    procs = [int(m.group(1)) for m in (re.search(r"MPI_PROCESS\s*=\s*(\d+)", l) for l in meshes) if m]
+    return max(procs) + 1 if procs else len(meshes)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("scenarios", nargs="*", help="default: every inputs/kvant1_*.fds")
+    ap.add_argument("--jobs", "-j", type=int, default=0, help="scenarios at once (default: cores / processes)")
     args = ap.parse_args()
     all_sc = sorted(os.path.basename(f)[len("kvant1_"):-4] for f in glob.glob(os.path.join(INPUTS, "kvant1_*.fds")))
     sc = args.scenarios or all_sc
     for s in sc:
         if s not in all_sc:
             sys.exit(f"unknown scenario {s!r}; have {all_sc}")
-    n = json.load(open(os.path.join(HERE, "conditions.json")))["mesh"].get("n_mpi", 1)
+    n = {s: mpi_processes(s) for s in sc}
+    jobs = args.jobs or max(1, (os.cpu_count() or 2) // max(n.values()))
     fds = find_fds()
     env, mpi = mpi_env_and_launcher(fds)
-    if n > 1 and not mpi:
-        sys.exit(f"the inputs have {n} meshes and need MPI, but no mpiexec/mpirun was found next to {fds}")
-    print(f"FDS {fds}\nMPI {mpi or '-'}  ({n} processes per scenario, {len(sc)} scenarios in parallel)")
-    with ThreadPoolExecutor(max_workers=len(sc)) as ex:
-        ok = list(ex.map(lambda s: run_one(fds, env, mpi, n, s), sc))
+    if max(n.values()) > 1 and not mpi:
+        sys.exit(f"the inputs need up to {max(n.values())} MPI processes, but no mpiexec/mpirun was found next to {fds}")
+    print(f"FDS {fds}\nMPI {mpi or '-'}  ({max(n.values())} processes per scenario, {min(jobs, len(sc))} of "
+          f"{len(sc)} scenarios at a time)")
+    with ThreadPoolExecutor(max_workers=min(jobs, len(sc))) as ex:
+        ok = list(ex.map(lambda s: run_one(fds, env, mpi, n[s], s), sc))
     sys.exit(0 if all(ok) else 1)
 
 

@@ -2,23 +2,29 @@
 """Stage 4: gas domain + conditions.json -> FDS input files, one per scenario.
 
     python simulation/mir/simulation/make_inputs.py
+    python simulation/mir/simulation/make_inputs.py --reuse-grid   # no CadQuery: reuse inputs/fds_grid.npz
 
 Reads  geometry/cad/gas_domain.step, geometry/cad/report.json, geometry/parts.json,
-       simulation/conditions.json (BC / IC / fire source / scenarios, every value tagged)
+       simulation/conditions.json (BC / IC / fire source / scenarios / sweeps, every value tagged)
 Writes simulation/inputs/kvant1_<scenario>.fds   FDS 6.11 input (geometry as voxelised &OBST)
        simulation/inputs/fds_grid.npz            the voxel grid, used by analysis/flow3d.py
 
 The gas domain is voxelised on a uniform grid (conditions.json mesh.dx_m); every cell whose
 centre is outside the gas is an &OBST. Fire source, fan duct and open boundary are placed on
 cell faces found by walking the grid, so they always sit on a solid face.
+
+Extinguisher runs (scenarios with extinguisher.enabled, the ext_* sweep): local extinction on,
+a finer mesh slab around the fire (extinguisher.fire_zone_mesh), and an agent nozzle at one of
+the positions P1-P6. --reuse-grid skips the voxelisation (the grid only changes with the CAD).
 """
-import copy
 import json
 import math
 import os
+import sys
 
-import cadquery as cq
 import numpy as np
+
+from scenarios import agent_mass_flow, apply_scenario, load, value
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIR = os.path.dirname(HERE)
@@ -136,45 +142,81 @@ def snap(V, axis, v):
     return o + round((v - o) / V["dx"]) * V["dx"]
 
 
-def get(C, dotted):
-    node = C
-    for part in dotted.split("."):
-        node = node[part]
-    return node
+def nozzle(V, P, E):
+    """Agent outlet for extinguisher position E['position']: (vent XBs, bracket OBST XBs, outward axis).
 
-
-def apply_scenario(C, name):
-    C = copy.deepcopy(C)
-    for dotted, value in C["scenarios"][name]["changes"].items():
-        keys = dotted.split(".")
-        node = C
-        for k in keys[:-1]:
-            node = node[k]
-        if isinstance(node[keys[-1]], dict) and "value" in node[keys[-1]]:
-            node[keys[-1]]["value"] = value
+    All positions are set relative to the TGK unit's cells (V['tgk_box']) and the faces found by
+    walking the screening grid, so they follow the unit when it moves. f is the nozzle cell size."""
+    pos = E["positions"][E["position"]]
+    f = value(E["nozzle_cell_m"])
+    x0, x1, y0, y1, z0, z1 = V["tgk_box"]
+    sgn = 1 if P["tgk_side"] == "left" else -1
+    y_face = y0 if sgn > 0 else y1                           # room-facing side of the unit
+    out = -sgn                                               # +/-1: from the unit into the room along y
+    # the panel face behind the unit (the unit's box reaches into the panel, so walk to it beside the unit)
+    y_wall = face_toward(V, (x0 - V["dx"] / 2, y_face - out * V["dx"] / 2, z0 + V["dx"] / 2), 1, -out)
+    yspan = lambda a, b: (min(a, b), max(a, b))              # noqa: E731
+    kind = pos["kind"]
+    if kind == "ring":
+        xa, xb, za, zb = x0 - f, x1 + f, z0 - f, z1 + f
+        rects = [(xa, x0, za, zb), (x1, xb, za, zb), (x0, x1, za, z0), (x0, x1, z1, zb)]
+        return [(a, b, y_wall, y_wall, c, d) for a, b, c, d in rects], [], "y"
+    if kind == "bracket":
+        g = pos["gap_m"]
+        tip = yspan(y_face, y_face + out * f)
+        if pos["dir"] == "+x":
+            xn, ob = x0 - g, (x0 - g - f, x0 - g)
         else:
-            node[keys[-1]] = value
-    return C
+            xn, ob = x1 + g, (x1 + g, x1 + g + f)
+        return ([(xn, xn, *tip, z0, z0 + f)],
+                [(*ob, *yspan(y_face + out * f, y_wall), z0, z0 + f)], "x")
+    if kind == "face" and pos["dir"] == "+z":
+        yc = y_face + out * 1.5 * f
+        zf = face_toward(V, (x0 + f / 2, yc, z0 + f / 2), 2, -1)
+        return [(x0, x0 + f, *yspan(y_face + out * f, y_face + out * 2 * f), zf, zf)], [], "z"
+    if kind == "face" and pos["dir"] in ("+y", "-y"):
+        yf = face_toward(V, (x0 + f / 2, 0.0, z0 + f / 2), 1, out)
+        return [(x0, x0 + f, yf, yf, z0, z0 + f)], [], "y"
+    if kind == "fan":
+        dx = V["dx"]
+        zf = snap(V, 2, P["fan_z"] / 1000 - dx / 2)
+        h = max(dx, round(P["fan_size"] / 2000 / dx) * dx)
+        ya, za = h, zf                                       # the cell beside the fan duct, same bulkhead
+        xf = face_toward(V, (P["fan_x"] / 1000 + 1.5 * dx, ya + dx / 2, za + dx / 2), 0, -1)
+        return [(xf, xf, ya, ya + dx, za, za + dx)], [], "x"
+    raise ValueError(f"unknown nozzle position {pos}")
 
 
 def write_fds(path, scenario, C, V, P):
-    v = lambda d: d["value"] if isinstance(d, dict) and "value" in d else d  # noqa: E731
+    v = value
     IC, B, S = C["initial_conditions"], C["boundaries"], C["fire_source"]
+    E = C.get("extinguisher", {})
+    ext = bool(E.get("enabled"))
     T = S["timing"]
     dx = V["dx"]
     t_ign, ramp, burn = v(T["fan_spinup_s"]), v(T["ramp_s"]), v(T["burn_s"])
+    reac = "&REAC FUEL='%s', SOOT_YIELD=%g, CO_YIELD=%g" % (
+        v(S["flame"]["fuel_surrogate"]), v(S["flame"]["soot_yield"]), v(S["flame"]["co_yield"]))
+    if ext:
+        reac += ", CRITICAL_FLAME_TEMPERATURE=%g" % v(E["extinction"]["critical_flame_temperature_c"])
+    if ext:
+        Z = E["fire_zone_mesh"]
+        meshes = mesh_lines_zone(V, Z["x0_m"], Z["x1_m"], v(Z["dx_m"]))
+    else:
+        meshes = mesh_lines(V, C["mesh"].get("n_mpi", 1))
     L = [f"&HEAD CHID='kvant1_{scenario}', TITLE='Kvant-1 TGK fire 1997, scenario {scenario} (generated by make_inputs.py)' /",
-         *mesh_lines(V, C["mesh"].get("n_mpi", 1)),
+         *meshes,
          "&DUMP NFRAMES=%d, DT_PL3D=%g, PLOT3D_QUANTITY(1:5)='TEMPERATURE','U-VELOCITY','V-VELOCITY','W-VELOCITY','VISIBILITY' /" % (
              C["mesh"].get("nframes", 450), C["mesh"].get("dt_plot3d_s", 20)),
          f"&TIME T_END={v(T['t_end_s'])} /",
          "&MISC GVEC=%g,%g,%g, TMPA=%g, P_INF=%g, Y_O2_INFTY=%.4f /" % (
              *v(IC["gravity_m_s2"]), v(IC["temperature_c"]), v(IC["pressure_pa"]),
              o2_mass_fraction(v(IC["o2_volume_fraction"]))),
-         "&REAC FUEL='%s', SOOT_YIELD=%g, CO_YIELD=%g /  fuel surrogate (real fuel unknown)" % (
-             v(S["flame"]["fuel_surrogate"]), v(S["flame"]["soot_yield"]), v(S["flame"]["co_yield"])),
+         reac + " /  fuel surrogate (real fuel unknown)",
          "&SPEC ID='O2_JET', FORMULA='O2' /  tracer for the candle's O2 (does not feed the burner; ambient O2 is in lumped AIR)",
          "&SURF ID='PANEL', DEFAULT=.TRUE., COLOR='GRAY 80' /  adiabatic inert panels"]
+    if ext and E.get("agent"):
+        L.append(E["agents"][E["agent"]]["fds_spec"] + f"  extinguishing agent: {E['agent']}")
     # fire source: one vent cell on the room-facing end of the TGK unit, releasing the fuel
     # surrogate (sized to the HRR) and the candle's O2 together
     sgn = 1 if P["tgk_side"] == "left" else -1
@@ -184,7 +226,11 @@ def write_fds(path, scenario, C, V, P):
     area = dx * dx
     o2_rate = v(S["o2_jet"]["o2_total_kg"]) / burn
     fuel_rate = v(S["flame"]["hrr_kw"]) / v(S["flame"]["heat_of_combustion_kj_kg"])
-    L.append("&COMB SUPPRESSION=.FALSE. /  no local extinction: at this grid the 0g flame cell is too coarse for the extinction model")
+    if ext:
+        L.append("&COMB EXTINCTION_MODEL='EXTINCTION 2' /  local extinction on: critical flame temperature on the "
+                 "REAC line, calibrated to the FLEX N2 limit")
+    else:
+        L.append("&COMB SUPPRESSION=.FALSE. /  no local extinction: at this grid the 0g flame cell is too coarse for the extinction model")
     # one namelist per line: FDS reads only the first group on a line
     for t, f in ((t_ign, 0), (t_ign + ramp, 1), (t_ign + burn, 1), (t_ign + burn + ramp, 0)):
         L.append(f"&RAMP ID='FIRE', T={t:.1f}, F={f}. /")
@@ -207,8 +253,32 @@ def write_fds(path, scenario, C, V, P):
     r = max(rr for _, rr in P["core_gas_profile"]) / 1000
     L.append("&VENT XB=%.2f,%.2f,%.2f,%.2f,%.2f,%.2f, SURF_ID='OPEN' /  rest of the core module (working compartment)" % (
         V["x0"], V["x0"], -r - dx, r + dx, -r - dx, r + dx))
-    for dev in C["outputs"]["devices"]:
-        for qty in C["outputs"]["quantities"]:
+    agent = ext and E.get("agent")
+    if agent:
+        D = E["discharge"]
+        t0, dur, rr = v(D["start_s"]), v(D["duration_s"]), v(D["ramp_s"])
+        vents, brackets, _ = nozzle(V, P, E)
+        area = sum(vent_area(xb) for xb in vents)
+        mdot = agent_mass_flow(C)
+        pos = E["positions"][E["position"]]
+        for t, f in ((t0, 0), (t0 + rr, 1), (t0 + dur, 1), (t0 + dur + rr, 0)):
+            L.append(f"&RAMP ID='AGENT', T={t:.1f}, F={f}. /")
+        L.append("&SURF ID='AGENT', SPEC_ID(1)='AGENT', MASS_FLUX(1)=%.5f, RAMP_MF(1)='AGENT', TMP_FRONT=%g, COLOR='CYAN' /"
+                 "  %s %s: %.1f g/s over %.3f m2 for %g s (%.0f g)" % (
+                     mdot / area, v(D["temperature_c"]), E["agent"], E["flow"], mdot * 1000, area, dur, mdot * 1000 * dur))
+        for xb in brackets:
+            L.append("&OBST XB=%.2f,%.2f,%.2f,%.2f,%.2f,%.2f, SURF_ID='PANEL' /  nozzle bracket" % xb)
+        for xb in vents:
+            L.append("&VENT XB=%.2f,%.2f,%.2f,%.2f,%.2f,%.2f, SURF_ID='AGENT' /  %s %s (%s)" % (
+                *xb, E["position"], pos["label"], pos["dir"]))
+    devices = [(dev, C["outputs"]["quantities"]) for dev in C["outputs"]["devices"]]
+    if ext:
+        q_extra = [q for q in E["probe_quantities"] if agent or ":AGENT" not in q]
+        devices += [(dev, q_extra) for dev in E["probes"]]
+        crew_q = [q for q in E["crew_quantities"] if agent or ":AGENT" not in q]
+        devices += [(dev, crew_q) for dev in C["outputs"]["devices"] if dev["id"] in E["crew_probes"]]
+    for dev, quantities in devices:
+        for qty in quantities:
             tag = qty.split(":")[-1].replace(" ", "_").lower()
             spec = ""
             if qty.startswith("VOLUME FRACTION:"):
@@ -221,11 +291,38 @@ def write_fds(path, scenario, C, V, P):
             L.append(f"&SLCF PB{s['axis'].upper()}={s['at']}, QUANTITY='{qty}'"
                      + (", VECTOR=.TRUE." if qty == "VELOCITY" else "") + " /")
         L.append(f"&SLCF PB{s['axis'].upper()}={s['at']}, QUANTITY='VOLUME FRACTION', SPEC_ID='O2_JET' /")
+        if agent:
+            L.append(f"&SLCF PB{s['axis'].upper()}={s['at']}, QUANTITY='VOLUME FRACTION', SPEC_ID='AGENT' /")
     L.append("! ---- geometry: solid cells of the voxelised gas domain (dx = %.2f m)" % dx)
     L += obst_lines(V)
     L.append("&TAIL /")
     open(path, "w").write("\n".join(L) + "\n")
     return len(L)
+
+
+def vent_area(xb):
+    """Area of a planar XB box (one extent is zero)."""
+    ext = sorted(abs(xb[2 * a + 1] - xb[2 * a]) for a in range(3))
+    return ext[1] * ext[2]
+
+
+def mesh_lines_zone(V, xa, xb, dxf):
+    """Screening grid outside [xa, xb], a finer slab (dxf, all of y and z) inside it.
+
+    Mesh order and MPI_PROCESS: forward and aft coarse meshes share process 0, the fine slab is
+    process 1 (about 28k and 39k cells at dx 0.2 / 0.1). analysis/flow3d.py places meshes by XB."""
+    dx = V["dx"]
+    r = round(dx / dxf)
+    if abs(r * dxf - dx) > 1e-9:
+        raise ValueError(f"fire-zone dx {dxf} must divide the screening dx {dx}")
+    ia, ib = round((xa - V["x0"]) / dx), round((xb - V["x0"]) / dx)
+    if abs(V["x0"] + ia * dx - xa) > 1e-9 or abs(V["x0"] + ib * dx - xb) > 1e-9 or not 0 < ia < ib < V["nx"]:
+        raise ValueError(f"fire zone {xa}-{xb} m is not on the screening grid")
+    yz = (V["y0"], V["y0"] + V["ny"] * dx, V["z0"], V["z0"] + V["nz"] * dx)
+    fmt = "&MESH ID='%s', IJK=%d,%d,%d, XB=%.2f,%.2f,%.2f,%.2f,%.2f,%.2f, MPI_PROCESS=%d /"
+    return [fmt % ("FWD", ia, V["ny"], V["nz"], V["x0"], xa, *yz, 0),
+            fmt % ("AFT", V["nx"] - ib, V["ny"], V["nz"], xb, V["x0"] + V["nx"] * dx, *yz, 0),
+            fmt % ("FIRE_ZONE", (ib - ia) * r, V["ny"] * r, V["nz"] * r, xa, xb, *yz, 1)]
 
 
 def mesh_lines(V, n):
@@ -247,28 +344,49 @@ def o2_mass_fraction(xo2):
 
 
 
+def load_grid(path, dx):
+    g = np.load(path)
+    if abs(float(g["dx"]) - dx) > 1e-9:
+        sys.exit(f"{path} has dx {float(g['dx'])} m, conditions.json mesh.dx_m is {dx}: rerun without --reuse-grid")
+    F = g["fluid"].copy()
+    nz, ny, nx = F.shape
+    x0, y0, z0 = (round(float(c), 6) for c in g["origin"])
+    return dict(fluid=F, nx=nx, ny=ny, nz=nz, x0=x0, y0=y0, z0=z0, dx=dx)
+
+
 def main():
+    reuse = "--reuse-grid" in sys.argv[1:]
     raw = json.load(open(os.path.join(MIR, "geometry", "parts.json")))
     P = {k: v["value"] for k, v in raw["parameters"].items()}
     report = json.load(open(os.path.join(CAD, "report.json")))
-    C0 = json.load(open(os.path.join(HERE, "conditions.json")))
-    gas = cq.importers.importStep(os.path.join(CAD, "gas_domain.step")).val().wrapped
+    C0 = load(os.path.join(HERE, "conditions.json"))
     dx = C0["mesh"]["dx_m"]
-    r_max = max(r for _, r in P["kv_gas_profile"] + P["core_gas_profile"] + P["soyuz_gas_profile"])
-    half = math.ceil((r_max + P["wall_t"] + 1) / 1000 / dx) * dx
-    x0 = math.ceil(P["core_gas_profile"][0][0] / 1000 / dx - 1e-9) * dx   # a cell face inside the gas: the OPEN vent must see gas
-    x1 = math.ceil(P["soyuz_gas_profile"][-1][0] / 1000 / dx) * dx
-    V = voxelise(gas, x0, x1, half, dx)
-    force_solid_box(V, report["parts"]["TGK_HOUSING"]["bbox_mm"])
+    grid_path = os.path.join(INPUTS, "fds_grid.npz")
+    if reuse:
+        V = load_grid(grid_path, dx)
+    else:
+        import cadquery as cq
+        gas = cq.importers.importStep(os.path.join(CAD, "gas_domain.step")).val().wrapped
+        r_max = max(r for _, r in P["kv_gas_profile"] + P["core_gas_profile"] + P["soyuz_gas_profile"])
+        half = math.ceil((r_max + P["wall_t"] + 1) / 1000 / dx) * dx
+        x0 = math.ceil(P["core_gas_profile"][0][0] / 1000 / dx - 1e-9) * dx   # a cell face inside the gas: the OPEN vent must see gas
+        x1 = math.ceil(P["soyuz_gas_profile"][-1][0] / 1000 / dx) * dx
+        V = voxelise(gas, x0, x1, half, dx)
+    V["tgk_box"] = force_solid_box(V, report["parts"]["TGK_HOUSING"]["bbox_mm"])   # idempotent on a reused grid
     os.makedirs(INPUTS, exist_ok=True)
-    np.savez_compressed(os.path.join(INPUTS, "fds_grid.npz"), fluid=V["fluid"],
-                        origin=np.array([V["x0"], V["y0"], V["z0"]]), dx=V["dx"])
+    if not reuse:
+        np.savez_compressed(grid_path, fluid=V["fluid"],
+                            origin=np.array([V["x0"], V["y0"], V["z0"]]), dx=V["dx"])
     vol = V["fluid"].sum() * dx ** 3
     print(f"voxel gas volume {vol:.2f} m3 (exact {report['checks']['gas_domain_volume_m3']} m3), "
-          f"grid {V['nx']}x{V['ny']}x{V['nz']}, dx {dx} m")
+          f"grid {V['nx']}x{V['ny']}x{V['nz']}, dx {dx} m{' (reused)' if reuse else ''}")
     for s in C0["scenarios"]:
         n = write_fds(os.path.join(INPUTS, f"kvant1_{s}.fds"), s, apply_scenario(C0, s), V, P)
         print(f"  inputs/kvant1_{s}.fds ({n} lines)")
+    for f in sorted(os.listdir(INPUTS)):               # sweep runs that are no longer in conditions.json
+        if f.startswith("kvant1_ext_") and f.endswith(".fds") and f[len("kvant1_"):-4] not in C0["scenarios"]:
+            os.remove(os.path.join(INPUTS, f))
+            print(f"  removed stale inputs/{f}")
 
 
 if __name__ == "__main__":

@@ -226,6 +226,237 @@
    }
   }
  },
+ "extinguisher": {
+  "note": "Local inert-gas discharge at the TGK fire. Off unless a scenario sets extinguisher.enabled; the ext_* scenarios are built from 'sweeps'. Design and FLEX evidence: experiments/2026-11-14_extinguisher_sweep/.",
+  "enabled": false,
+  "position": null,
+  "agent": null,
+  "flow": null,
+  "discharge": {
+   "start_s": {
+    "value": 60,
+    "tag": "ESTIMATED",
+    "source": "30 s after ignition (ignition at fan_spinup_s = 30 s): the flame is steady after the 5 s ramp; crew reaction time not modelled"
+   },
+   "duration_s": {
+    "value": 20,
+    "tag": "ESTIMATED",
+    "source": "one short local burst; flow level x duration sets the agent mass"
+   },
+   "ramp_s": {
+    "value": 1,
+    "tag": "ESTIMATED",
+    "source": "valve opening and closing"
+   },
+   "temperature_c": {
+    "value": 25,
+    "tag": "ESTIMATED",
+    "source": "agent leaves at cabin temperature; expansion cooling of a CO2 bottle not modelled"
+   }
+  },
+  "nozzle_cell_m": {
+   "value": 0.1,
+   "tag": "ESTIMATED",
+   "source": "one fire-zone cell (10 x 10 cm), the smallest opening the 0.1 m fire-zone mesh resolves; the P1 ring (0.12 m2) and the P6 duct outlet (0.04 m2) are larger"
+  },
+  "flows": {
+   "q2": {
+    "value": 0.002,
+    "tag": "ESTIMATED",
+    "source": "volume flow at 25 C, 1 atm (m3/s); ~1/3 of the 20 kW flame's air demand (5.8 L/s)"
+   },
+   "q6": {
+    "value": 0.006,
+    "tag": "ESTIMATED",
+    "source": "about the flame's own air demand (5.8 L/s)"
+   },
+   "q20": {
+    "value": 0.02,
+    "tag": "ESTIMATED",
+    "source": "3x the flame's air demand"
+   },
+   "q60": {
+    "value": 0.06,
+    "tag": "ESTIMATED",
+    "source": "60 % of the 0.1 m3/s cabin fan"
+   }
+  },
+  "agents": {
+   "CO2": {
+    "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='CARBON DIOXIDE', VOLUME_FRACTION(1)=1. /",
+    "molar_mass_g_mol": {
+     "value": 44.01,
+     "tag": "CONFIRMED",
+     "source": "standard atomic weights"
+    },
+    "flex": "PSI-69 table, 1 atm: heptane still burned at X_O2 0.17 with 20 % CO2 (Dext/D0 0.97, at the limit); methanol at 0.14 with 36 % CO2 (0.87)"
+   },
+   "N2": {
+    "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='NITROGEN', VOLUME_FRACTION(1)=1. /",
+    "molar_mass_g_mol": {
+     "value": 28.013,
+     "tag": "CONFIRMED",
+     "source": "standard atomic weights"
+    },
+    "flex": "PSI-69 table, 1 atm, N2-only balance: heptane burned down to X_O2 0.13 (Dext/D0 0.98), methanol to 0.12 (0.73)"
+   },
+   "He": {
+    "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='HELIUM', VOLUME_FRACTION(1)=1. /",
+    "molar_mass_g_mol": {
+     "value": 4.003,
+     "tag": "CONFIRMED",
+     "source": "standard atomic weights"
+    },
+    "flex": "PSI-69 table, 1 atm: heptane still burned well at X_O2 0.16 with 25 % He (Dext/D0 0.46); methanol at 0.13 with 40 % He (0.99, at the limit)"
+   }
+  },
+  "positions": {
+   "P1": {
+    "label": "co-flow ring",
+    "kind": "ring",
+    "dir": "-y",
+    "about": "10 cm ring on the panel around the TGK unit, blowing along the flame jet (0.12 m2). Analog: SPICE / SLICE / CLD co-flow burners"
+   },
+   "P2": {
+    "label": "upstream bracket",
+    "kind": "bracket",
+    "dir": "+x",
+    "gap_m": 0.5,
+    "about": "nozzle on a bracket 0.5 m upstream (fan side) of the TGK unit, level with its face, blowing +x across the jet base with the fan flow"
+   },
+   "P3": {
+    "label": "floor",
+    "kind": "face",
+    "dir": "+z",
+    "about": "nozzle in the floor panel just in front of the TGK face, blowing up across the jet base"
+   },
+   "P4": {
+    "label": "opposed",
+    "kind": "face",
+    "dir": "+y",
+    "about": "nozzle in the opposite (right) panel, blowing back into the flame jet. Analog: PSI-142 counterflow"
+   },
+   "P5": {
+    "label": "downstream bracket",
+    "kind": "bracket",
+    "dir": "-x",
+    "gap_m": 0.5,
+    "about": "nozzle on a bracket 0.5 m downstream of the TGK unit, blowing -x against the fan flow"
+   },
+   "P6": {
+    "label": "fan duct",
+    "kind": "fan",
+    "dir": "+x",
+    "about": "agent released beside the cabin-fan duct at the core hatch, carried through the module by the fan (0.04 m2)"
+   }
+  },
+  "extinction": {
+   "critical_flame_temperature_c": {
+    "value": 1420,
+    "tag": "ESTIMATED",
+    "source": "stoichiometric ethylene flame temperature at the FLEX N2-only limit (methanol burned at X_O2 0.12, PSI-69 table, 1 atm), mean cp 300-1700 K; experiments/2026-11-14_extinguisher_sweep/flex_limits.py"
+   }
+  },
+  "fire_zone_mesh": {
+   "x0_m": 1.8,
+   "x1_m": 3.8,
+   "dx_m": {
+    "value": 0.1,
+    "tag": "ESTIMATED",
+    "source": "half the screening grid around the fire and the nozzles; the extinction model needs more than one cell across the flame. All of y and z, so the viewer's x-slab layout still holds"
+   }
+  },
+  "probes": [
+   {
+    "id": "flame_base",
+    "xyz": [
+     2.7,
+     0.85,
+     -0.9
+    ],
+    "about": "15 cm in front of the TGK face, on the jet axis"
+   }
+  ],
+  "probe_quantities": [
+   "TEMPERATURE",
+   "VOLUME FRACTION:OXYGEN",
+   "VOLUME FRACTION:AGENT",
+   "VOLUME FRACTION:CARBON DIOXIDE"
+  ],
+  "crew_probes": [
+   "core_hatch",
+   "module_center",
+   "soyuz_hatch"
+  ],
+  "crew_quantities": [
+   "VOLUME FRACTION:AGENT",
+   "VOLUME FRACTION:CARBON DIOXIDE"
+  ]
+ },
+ "sweeps": {
+  "note": "Expanded into scenarios by simulation/scenarios.py (ext_<position>_<agent>_<flow>[_<variant>]). Stage 2 positions and the stage 3 base are provisional: replace them with the stage-1 winners, then rerun 'inputs'.",
+  "base_changes": {
+   "extinguisher.enabled": true,
+   "fire_source.timing.t_end_s": 360
+  },
+  "stage0": {
+   "name": "ext_control",
+   "about": "extinction on, fire-zone mesh, no discharge"
+  },
+  "stage1": {
+   "positions": [
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5",
+    "P6"
+   ],
+   "agents": [
+    "CO2"
+   ],
+   "flows": [
+    "q20"
+   ]
+  },
+  "stage2": {
+   "positions": [
+    "P1",
+    "P2"
+   ],
+   "agents": [
+    "CO2",
+    "N2",
+    "He"
+   ],
+   "flows": [
+    "q2",
+    "q6",
+    "q20",
+    "q60"
+   ],
+   "provisional": "P1 and P2 are the design's guesses; set them to the two best stage-1 positions"
+  },
+  "stage3": {
+   "base": {
+    "position": "P1",
+    "agent": "CO2",
+    "flow": "q20"
+   },
+   "provisional": "set to the best stage-2 run",
+   "variants": {
+    "fan_off": {
+     "boundaries.cabin_fan.volume_flow_m3_s": 0.0
+    },
+    "late": {
+     "extinguisher.discharge.start_s": 150
+    },
+    "hrr40": {
+     "fire_source.flame.hrr_kw": 40
+    }
+   }
+  }
+ },
  "mesh": {
   "dx_m": 0.2,
   "n_mpi": 2,

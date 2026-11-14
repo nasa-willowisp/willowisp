@@ -61,6 +61,15 @@ unknown answers which of them matters. Full write-up:
 - **Burn time decides how bad it gets.** The crew's report of smoke for hours fits the long burn.
 - **Fire size mostly changes speed.**
 
+### Extinguisher sweep (designed, not run yet)
+
+32 more inputs, `ext_*`, test an inert-gas extinguisher: 6 nozzle positions around the TGK unit,
+4 flow levels and 3 agents (CO₂, N₂, He, chosen and calibrated from the FLEX droplet data, PSI-69).
+They switch local extinction on and add a 0.1 m mesh around the fire. The sweep is defined under
+`sweeps` and `extinguisher` in `simulation/conditions.json` and expanded by `simulation/scenarios.py`.
+Design, FLEX evidence, run order and caveats:
+[`experiments/2026-11-14_extinguisher_sweep/`](experiments/2026-11-14_extinguisher_sweep/notes.md).
+
 The grid is 0.2 m on purpose: these are patterns, not exact values.
 
 ## Pipeline
@@ -89,5 +98,5 @@ Check after any change: `python -m pytest simulation/mir/tests`.
 - No interior drawings of Kvant-1 or the TGK unit are public; panel depths, TGK size and place are estimates.
 - No Mir fan positions or flow rates were found; the fan is an ISS-based estimate.
 - The fire is a calibrated source (fuel surrogate + O₂), not a model of the candle's chemistry or the burning steel wall.
-- Flame extinction is switched off: at this grid the microgravity flame cell is too coarse for FDS's extinction model.
+- Flame extinction is switched off in the five scenarios above: at this grid the microgravity flame cell is too coarse for FDS's extinction model. The `ext_*` runs switch it on with a 0.1 m fire-zone mesh.
 - The candle's O₂ is tracked as a tracer and does not feed the flame.
