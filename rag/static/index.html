@@ -520,7 +520,7 @@ function addChart(turn, spec, testRefs) {
       view.slot.append(head, plot, key);
       for (const t of ev.points) if (t.path) testRefs.set(t.test, { id: t.test, test: t.test, acronym: t.acronym, sample: t.fuel || "", path: t.path, page: t.page });
       const fit = () => { if (!plot.isConnected) return; WW.evidenceMap(plot, ev, { height: Math.max(240, Math.floor(plot.getBoundingClientRect().height)), compact: true, onPick: (t) => openTestRef(testRefs.get(t.test)) }); view.draw(); };
-      requestAnimationFrame(() => requestAnimationFrame(fit)); addEventListener("resize", fit);
+      new ResizeObserver(fit).observe(plot);   // the graph always fills the height left for it, so the card fills the screen
     }
     turn.scrollIntoView({ behavior: "smooth", block: "start" });
     return;

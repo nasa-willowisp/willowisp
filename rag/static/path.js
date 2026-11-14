@@ -111,8 +111,9 @@
       const curve = (x1, y1, x2, y2) => { const dx = (x2 - x1) * 0.5; return `M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`; };
       spec.studies.forEach((u, i) => {
         const C = box(cards.get(u.id)), spread = (i - (n - 1) / 2) * Math.min(9, 44 / n);
-        const xg = C.r + 12 + (n - 1 - i) * 7;   // result on top: each study's arrow leaves its right edge and climbs a gutter to the result
-        const up = `M${C.r + 2} ${C.cy} C${xg} ${C.cy} ${xg} ${C.cy} ${xg} ${C.cy - 16} L${xg} ${A.b + 4}`;
+        // result on top: each study's arrow leaves its right edge, climbs the gap beside the graph and turns into the result's right side
+        const xg = A.r + 12 + (n - 1 - i) * 8, ya = A.cy + (i - (n - 1) / 2) * 9, rr = 10;
+        const up = `M${C.r + 2} ${C.cy} L${xg - rr} ${C.cy} Q${xg} ${C.cy} ${xg} ${C.cy - rr} L${xg} ${ya + rr} Q${xg} ${ya} ${xg - rr} ${ya} L${A.r + 4} ${ya}`;
         for (const d of slot ? [curve(Q.r + 2, Q.cy + spread, C.l - 3, C.cy), up] : [curve(Q.r + 2, Q.cy + spread, C.l - 3, C.cy), curve(C.r + 2, C.cy, A.l - 3, A.cy + spread)]) {
           const el = s("path", { d, class: "wire role-" + u.role, "marker-end": "url(#path-arrow)" });
           wires.append(el); paths.push({ el, ids: [u.id] });
