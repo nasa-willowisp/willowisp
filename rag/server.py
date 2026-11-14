@@ -82,7 +82,7 @@ def _cache_version() -> str:
     """Changes whenever the instructions, tools, embedder, search index or test database change:
     answers saved before such a change are not replayed (their files stay on disk, unused)."""
     from . import answer, chat
-    parts = [CHART_SPEC_VERSION, answer.SYSTEM, chat.SYSTEM, chat.EVIDENCE_GUIDE, json.dumps(chat.EVIDENCE_TOOL), chat.SEARCH_GUIDE, chat.catalog(), json.dumps(chat.SEARCH_TOOL), json.dumps(chat.TOOLS, sort_keys=True), config.EMBEDDER, config.RETRIEVAL_MODE]
+    parts = [CHART_SPEC_VERSION, answer.SYSTEM, chat.SYSTEM, chat.EVIDENCE_GUIDE, json.dumps(chat.EVIDENCE_TOOL), chat.PATH_GUIDE, json.dumps(chat.PATH_TOOL), chat.SEARCH_GUIDE, chat.catalog(), json.dumps(chat.SEARCH_TOOL), json.dumps(chat.TOOLS, sort_keys=True), config.EMBEDDER, config.RETRIEVAL_MODE]
     for f in (config.CHUNKS, testdb.DB_PATH):
         parts.append(str(int(f.stat().st_mtime)) if f.exists() else "-")
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:12]
@@ -339,6 +339,16 @@ def investigations_page():
 @app.get("/gaps")
 def gaps_page():
     return _page("gaps.html")
+
+
+@app.get("/tower/{acc}")
+def tower_teardown(acc: str):
+    """A study's data teardown page: a saved copy of the team's claude.ai artifact (tower/artifacts)."""
+    from . import tower
+    p = tower.teardown_file(acc)
+    if not p:
+        raise HTTPException(404, "no teardown for this study")
+    return FileResponse(p, media_type="text/html; charset=utf-8", headers={"Cache-Control": "max-age=3600"})
 
 
 # The data-visualization page lives in its own folder (<repo>/graph), apart from the RAG pages in rag/static.

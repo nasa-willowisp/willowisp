@@ -1,0 +1,321 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>PSI-60 Data Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: an instrument plate up top, then stacked sections down one measured column.
+   Parameters keyed blue (the color a clean diffusion flame burns in microgravity),
+   outputs keyed amber (the color soot inception adds), absences keyed red. */
+:root{
+  --bg:#f6f7f9; --panel:#fff; --panel-2:#eef1f5;
+  --fg:#15191f; --fg-dim:#5a636f; --rule:#d6dbe3;
+  --param:#1f5fbf; --param-bg:#e7eefb;
+  --output:#a4610a; --output-bg:#fbf0dd;
+  --warn:#9d2235; --warn-bg:#fae8ea;
+  --ok:#1d6f4f;
+  --font-d:"IBM Plex Sans Condensed",system-ui,sans-serif;
+  --font-b:"IBM Plex Sans",system-ui,-apple-system,sans-serif;
+  --font-m:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e1116; --panel:#161b22; --panel-2:#1c2230;
+  --fg:#e6eaf0; --fg-dim:#98a2b1; --rule:#2a323d;
+  --param:#7fb2ff; --param-bg:#15243d;
+  --output:#e8ab4e; --output-bg:#33260f;
+  --warn:#ff9fa8; --warn-bg:#3a1b20;
+  --ok:#6fd3a4; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0e1116; --panel:#161b22; --panel-2:#1c2230;
+  --fg:#e6eaf0; --fg-dim:#98a2b1; --rule:#2a323d;
+  --param:#7fb2ff; --param-bg:#15243d;
+  --output:#e8ab4e; --output-bg:#33260f;
+  --warn:#ff9fa8; --warn-bg:#3a1b20;
+  --ok:#6fd3a4; color-scheme:dark;}
+
+body{background:var(--bg);color:var(--fg);font-family:var(--font-b);font-size:15px;line-height:1.6;
+  -webkit-font-smoothing:antialiased}
+.wrap{max-width:62rem;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:2.5rem 4rem;
+  display:flex;flex-direction:column;gap:2.25rem}
+h1,h2,h3{font-family:var(--font-d);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:2.3rem;font-weight:700;letter-spacing:-.01em}
+h2{font-size:1.4rem;font-weight:600}
+h3{font-size:1.05rem;font-weight:600}
+p{margin:0}
+code,.m{font-family:var(--font-m);font-size:.86em}
+code{background:var(--panel-2);padding:.1em .34em;border-radius:3px;word-break:break-word}
+a{color:var(--param)}
+section{display:flex;flex-direction:column;gap:.9rem;min-width:0}
+.eyebrow{font-family:var(--font-m);font-size:.72rem;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--fg-dim)}
+
+/* record plate */
+.plate{background:var(--panel);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+.plate-top{padding:1.25rem 1.35rem;display:flex;flex-direction:column;gap:.5rem;
+  border-bottom:1px solid var(--rule)}
+.sub{color:var(--fg-dim);font-size:1.02rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:0;
+  border-top:1px solid var(--rule);margin-top:-1px}
+.cell{padding:.8rem 1.35rem;border-top:1px solid var(--rule);border-right:1px solid var(--rule);min-width:0}
+.cell dt{font-family:var(--font-m);font-size:.68rem;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--fg-dim);margin-bottom:.2rem}
+.cell dd{margin:0;font-weight:500;font-variant-numeric:tabular-nums;overflow-wrap:break-word}
+
+/* verdict */
+.verdict{background:var(--warn-bg);border:1px solid var(--warn);border-left-width:4px;border-radius:4px;
+  padding:1.1rem 1.3rem;display:flex;flex-direction:column;gap:.55rem}
+.verdict .tag{font-family:var(--font-m);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--warn);font-weight:500}
+.byte{font-family:var(--font-d);font-size:2.6rem;font-weight:700;line-height:1;
+  font-variant-numeric:tabular-nums}
+.byte small{font-family:var(--font-b);font-size:.95rem;font-weight:400;color:var(--fg-dim);
+  display:block;margin-top:.25rem}
+
+/* tables */
+.scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:4px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:.88rem;min-width:40rem}
+th,td{text-align:left;padding:.6rem .8rem;border-bottom:1px solid var(--rule);vertical-align:top}
+thead th{font-family:var(--font-m);font-size:.68rem;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--fg-dim);font-weight:500;background:var(--panel-2);position:sticky;top:0;white-space:nowrap}
+tbody tr:last-child td{border-bottom:none}
+td:first-child{font-weight:500}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;font-family:var(--font-m);font-size:.7rem;padding:.1rem .4rem;border-radius:3px;
+  white-space:nowrap;font-weight:500}
+.no{background:var(--warn-bg);color:var(--warn)}
+.yes{background:var(--param-bg);color:var(--param)}
+.part{background:var(--output-bg);color:var(--output)}
+.key-p{border-left:3px solid var(--param)}
+.key-o{border-left:3px solid var(--output)}
+
+/* file tree */
+pre.tree{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:1rem 1.1rem;
+  margin:0;overflow-x:auto;font-family:var(--font-m);font-size:.8rem;line-height:1.7}
+pre.cmd{background:var(--panel-2);border:1px solid var(--rule);border-radius:4px;padding:1rem 1.1rem;
+  margin:0;overflow-x:auto;font-family:var(--font-m);font-size:.78rem;line-height:1.65}
+.cmt{color:var(--fg-dim)}
+.lit{color:var(--warn)}
+
+ol.gaps,ul.plain{margin:0;padding-left:1.3rem;display:flex;flex-direction:column;gap:.5rem}
+ol.gaps li::marker{font-family:var(--font-m);color:var(--fg-dim);font-size:.85em}
+
+.flow{display:grid;grid-template-columns:1fr auto 1fr;gap:.75rem;align-items:stretch}
+@media (max-width:620px){.flow{grid-template-columns:1fr;}.flow .arrow{transform:rotate(90deg)}}
+.node{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:.9rem 1rem;
+  display:flex;flex-direction:column;gap:.35rem;min-width:0}
+.node.has{border-color:var(--param);border-top:3px solid var(--param)}
+.node.empty{border-color:var(--warn);border-top:3px solid var(--warn)}
+.node .n{font-family:var(--font-m);font-weight:500;font-size:.95rem}
+.node .d{font-size:.82rem;color:var(--fg-dim)}
+.arrow{display:flex;align-items:center;justify-content:center;color:var(--fg-dim);font-size:1.3rem}
+hr{border:none;border-top:1px solid var(--rule);margin:0}
+.foot{color:var(--fg-dim);font-size:.84rem}
+
+</style>
+
+<div class="wrap">
+
+<header class="plate">
+  <div class="plate-top">
+    <div class="eyebrow">NASA PSI · Combustion Science / Gaseous</div>
+    <h1>PSI-60</h1>
+    <p class="sub">Computational and Experimental Analysis of SPICE Data Sets</p>
+  </div>
+  <dl class="grid">
+    <div class="cell"><dt>Principal investigator</dt><dd>Mitchell D. Smooke<br><span class="foot">Yale University</span></dd></div>
+    <div class="cell"><dt>Co-investigator</dt><dd>Marshall B. Long<br><span class="foot">Yale University</span></dd></div>
+    <div class="cell"><dt>Project scientist</dt><dd>Daniel L. Dietrich<br><span class="foot">NASA Glenn</span></dd></div>
+    <div class="cell"><dt>Project type</dt><dd>Ground investigation<br><span class="foot">no flight platform</span></dd></div>
+    <div class="cell"><dt>Investigation dates</dt><dd class="num">2019-06-05 → 2022-08-29</dd></div>
+    <div class="cell"><dt>Hardware</dt><dd><span class="foot">empty field</span></dd></div>
+    <div class="cell"><dt>Versions</dt><dd class="num">1</dd></div>
+    <div class="cell"><dt>Files</dt><dd class="num">1</dd></div>
+    <div class="cell"><dt>Total size</dt><dd class="num">7,743 bytes</dd></div>
+    <div class="cell"><dt>DOI</dt><dd class="m">10.60555/mzjm-yv57</dd></div>
+    <div class="cell"><dt>Funding</dt><dd class="m">80NSSC19K1634</dd></div>
+    <div class="cell"><dt>License</dt><dd>CC0-1.0 · public</dd></div>
+  </dl>
+</header>
+
+<div class="verdict">
+  <div class="tag">Audit verdict</div>
+  <div class="byte">7,743 B<small>The entire record. One ZIP holding two ISA-Tab text files — one of which reads <code>Do not use this</code>.</small></div>
+  <p><strong>PSI-60 contains no scientific data.</strong> Not thin — empty. It is a metadata stub that
+  documents a Yale re-analysis of <strong>PSI-107 (SPICE)</strong> whose results were never deposited
+  here. Treat it as a citation node, not a dataset.</p>
+</div>
+
+<section>
+  <span class="eyebrow">What the work actually was</span>
+  <h2>Soot pyrometry and CFD on someone else's images</h2>
+  <p>Smooke's group took the 1,600-plus raw Nikon <code>.NEF</code> DSLR frames from the SPICE runs on
+  ISS, decoded them into R/G/B channels and applied <strong>color-ratio pyrometry</strong> to recover
+  soot temperature fields. SPICE's absolute light calibration then converted those to <strong>soot
+  volume fractions</strong>. Those measured temperature fields were used to constrain a coupled
+  flow–species–soot CFD model — extended with radiation re-absorption and discrete-sectional aggregate
+  formation — run for both the Yale and ACME burner geometries at 1<i>g</i> and 0<i>g</i>.</p>
+  <p>Every bit of that is described in four prose paragraphs and published in one paywalled article.
+  None of it is archived as data.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Storage layout</span>
+  <h2>The complete file list</h2>
+  <pre class="tree">/Home/psi-data/PSI-60/
+└── metadata/
+    └── PSI-60_metadata_NEWID-5_Computational and Ex.zip      7,743 B   <span class="cmt">← the whole record</span>
+        ├── i_Investigation.txt                               7,451 B   ISA-Tab, tab-separated
+        └── s_PSI-60.txt                                          56 B   <span class="lit">"Do not use this"</span>
+
+<span class="cmt">no Raw Data/ · no Experimental table/ · no Reports/ · no Analysis/</span></pre>
+  <p><code>i_Investigation.txt</code> is byte-for-byte redundant with the JSON metadata endpoint — every
+  populated field appears identically in the API response, so downloading the ZIP gains you nothing.
+  Its <code>STUDY FACTORS</code>, <code>STUDY ASSAYS</code> and <code>STUDY PROTOCOLS</code> sections
+  exist as headers with no rows beneath them, so even the metadata standard's own slots for declaring
+  independent variables are blank.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Parameters</span>
+  <h2>Independent variables</h2>
+  <p>None are stored in PSI-60 as anything but a phrase in a prose sentence. Quantitative values come
+  from PSI-107's experimental table.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Parameter</th><th>Units</th><th>Values observed</th><th>Where stored</th><th>Readable</th></tr></thead>
+    <tbody>
+      <tr class="key-p"><td>Gravity level</td><td>1<i>g</i> / 0<i>g</i></td><td>"normal and microgravity conditions"</td><td>PSI-60 <code>approach</code> + <code>hypothesis</code> — prose only</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-p"><td>Burner configuration</td><td>categorical</td><td>Yale, ACME</td><td>PSI-60 <code>approach</code> — named, no geometry or mesh</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-p"><td>Fuel type</td><td>categorical</td><td class="num">Ethylene 47 · Propane 50 · Methane 4 · Propylene 122 · 75% 135 · 50% 111</td><td>PSI-107 <code>Experimental table/…Spice.csv</code> → <code>Fuel</code></td><td><span class="pill yes">PSI-107</span></td></tr>
+      <tr class="key-p"><td>Nozzle diameter</td><td>mm</td><td class="num">0.4064 · 0.762 · 1.6002</td><td>PSI-107 CSV → <code>Nozzle (mm)</code></td><td><span class="pill yes">PSI-107</span></td></tr>
+      <tr class="key-p"><td>Fuel flow rate</td><td>sccm</td><td class="num">0.0 – 231.6</td><td>PSI-107 CSV → <code>Fuel Rate (sccm)</code></td><td><span class="pill yes">PSI-107</span></td></tr>
+      <tr class="key-p"><td>Fuel flow rate (mass)</td><td>mg/s</td><td class="num">0.0 – 4.397</td><td>PSI-107 CSV → <code>Fuel Rate (mg/s)</code>, <code>HC Fuel Rate (mg/s)</code></td><td><span class="pill yes">PSI-107</span></td></tr>
+      <tr class="key-p"><td>Coflow air velocity</td><td>cm/s</td><td class="num">−5.92 – 85.28</td><td>PSI-107 CSV → <code>Air Rate (cm/s)</code></td><td><span class="pill yes">PSI-107</span></td></tr>
+      <tr class="key-p"><td>Run identity / timing</td><td>GMT DOY, hh:mm:ss</td><td class="num">days 45, 48, 52, 55, 58, 119, 136, 167, 168, 173, 174</td><td>PSI-107 CSV → <code>GMT date</code>, <code>GMT ignition</code>, <code>GMT&nbsp;&nbsp;Flame Off&nbsp;</code></td><td><span class="pill yes">PSI-107</span></td></tr>
+      <tr class="key-p"><td>Chemical mechanism / soot model</td><td>categorical</td><td>described, never named; no species or section count</td><td>PSI-60 <code>approach</code> — prose only</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-p"><td>Grid / solver settings</td><td>—</td><td>absent entirely — no mesh, no solver, no input decks, no source</td><td>nowhere</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-p"><td>Sensitivity-study knobs</td><td>categorical</td><td>radiation, scattering, boundary conditions, burner heat transfer — named, no ranges</td><td>PSI-60 <code>approach</code> — prose only</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-p"><td>Pressure</td><td>—</td><td>absent from both records; ISS cabin ambient is implicit <span class="foot">(inferred)</span></td><td>nowhere</td><td><span class="pill no">no</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <span class="eyebrow">Outputs</span>
+  <h2>Measured and computed results</h2>
+  <p>Every one is absent from PSI-60 as data. The derived fields were never deposited in PSI at all.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Output</th><th>Units</th><th>Method</th><th>Where stored</th><th>Readable</th></tr></thead>
+    <tbody>
+      <tr class="key-o"><td>Soot temperature field</td><td>K</td><td>color-ratio pyrometry on NEF channels</td><td><strong>Nowhere in PSI.</strong> 2022 CST paper only; source images in PSI-107 <code>Raw Data/</code></td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-o"><td>Soot volume fraction field</td><td>ppm</td><td>SPICE absolute light calibration</td><td><strong>Nowhere in PSI.</strong> Paper only</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-o"><td>Computed T / species / soot fields</td><td>K, mole frac, ppm</td><td>coupled flow–species–soot CFD</td><td><strong>Nowhere.</strong> No solution files, plots or tables</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-o"><td>Smoke point</td><td>sccm or mg/s</td><td>visual / photographic determination on ISS</td><td>PSI-107 <code>Raw Data/</code> → <code>…SmokePointReview-0g-3.xlsx</code>, <code>…GMT0NNnikon.xls</code></td><td><span class="pill part">part · PSI-107</span></td></tr>
+      <tr class="key-o"><td>Flame length at smoke point</td><td>mm</td><td>image analysis of DSLR stills and video</td><td>PSI-107 <code>…Spice_Flight_Flamelength.xls</code>, plus one <code>.pptx</code> of assembled slides</td><td><span class="pill part">part · PSI-107</span></td></tr>
+      <tr class="key-o"><td>Lift-off height</td><td>mm</td><td>—</td><td>Not mentioned in PSI-60; recoverable only from PSI-107 imagery if at all</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-o"><td>Model-parameter sensitivity</td><td>dimensionless</td><td>parameter sweeps</td><td><strong>Nowhere.</strong> Record only claims to "provide a framework"</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-o"><td>Narrative conclusion</td><td>—</td><td>—</td><td>PSI-60 <code>hypothesis</code> field: microgravity gives longer, more diffuse, cooler, sootier flames</td><td><span class="pill no">prose</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <span class="eyebrow">Relationship to PSI-107</span>
+  <h2>Two archive entries, one body of work</h2>
+  <div class="flow">
+    <div class="node has">
+      <span class="n">PSI-107 · SPICE</span>
+      <span class="d">ISS, Microgravity Science Glovebox. 186 files, 6.95 GB. Holds <strong>all</strong> parameters
+      (469-row CSV), all raw observation (NEF zips, mp4, Excel workbooks) and all reports.</span>
+    </div>
+    <div class="arrow">→</div>
+    <div class="node empty">
+      <span class="n">PSI-60 · analysis side</span>
+      <span class="d">Ground investigation, own grant. 1 file, 7.7 kB. Holds <strong>nothing joinable</strong>
+      — no run IDs, no timestamps, no conditions, no results.</span>
+    </div>
+  </div>
+  <p>The link is <strong>asymmetric</strong>: PSI-60's <code>related_glds</code> is <code>"PSI-107"</code>,
+  while PSI-107's is empty. You can only discover the pairing starting from PSI-60, and neither record
+  populates <code>sourceAccession</code> or <code>sourceLink</code>.</p>
+  <p><strong>There is no join key, because PSI-60 has no rows.</strong> Build on PSI-107 alone, keyed on
+  <code>GMT date</code> + <code>GMT ignition</code> — that pair matches the <code>GMT045</code>,
+  <code>GMT048</code>, <code>GMT136</code>… tokens embedded in PSI-107's <code>Raw Data/</code>
+  filenames. <span class="foot">(That filename correspondence is inferred from consistent patterns;
+  it is not documented in either record.)</span> Attach PSI-60 as a provenance card pointing at its DOI
+  and the paper.</p>
+  <p class="foot"><strong>The one publication:</strong> Dobbins, Tinjero, Squeo, Zhao, Hall, Colket, Long
+  &amp; Smooke, "A Combined Experimental and Computational Study of Soot Formation in Normal and
+  Microgravity Conditions," <i>Combustion Science and Technology</i> <strong>195</strong>(15):3882–3907
+  — <a href="https://doi.org/10.1080/00102202.2022.2041621">10.1080/00102202.2022.2041621</a>.
+  Paywalled, no abstract in Crossref. It is the only route to the numbers, and it is also listed among
+  PSI-107's nine publications.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Gaps &amp; gotchas</span>
+  <h2>What to watch for</h2>
+  <ol class="gaps">
+    <li><strong>No data of any kind.</strong> 7,743 bytes of ISA-Tab boilerplate. Nothing to plot, tabulate or ingest.</li>
+    <li><code>experimentalTable</code>, <code>images</code>, <code>assays</code>, <code>payloads</code>,
+      <code>experiments</code>, <code>factors</code> are all empty arrays; <code>description</code>,
+      <code>projectTitle</code> and <code>acknowledgments</code> are empty strings.</li>
+    <li><strong>One of the two files is an explicit placeholder</strong> reading <code>Do not use this</code>
+      twice. The archiving was never completed.</li>
+    <li>For a record whose title leads with "Computational," there is <strong>not one line of source,
+      input deck or solver setting</strong>, and no mechanism name.</li>
+    <li>The <code>/preview</code> endpoint fails on this file — it returns
+      <code>{"message": "The file 'preview' is not a valid TSV or CSV file"}</code>, quoting the literal
+      word <code>preview</code>, which suggests it also mis-parses the <code>file=</code> parameter. Use
+      <code>/download</code>.</li>
+    <li>Requesting <code>?version=2</code> <strong>silently returns version 1</strong> rather than 404 —
+      a successful response is not evidence that a later version exists.</li>
+    <li>The filename is truncated mid-word (<code>…Computational and Ex.zip</code>) and contains spaces,
+      so it must go through <code>--data-urlencode</code>. <code>remote_path</code> differs from
+      <code>file_name</code>, and the download parameter needs the bare <code>file_name</code>.</li>
+    <li><strong>If you join into PSI-107, its table is dirty:</strong> <code>Fuel</code> has two spellings
+      of one condition (<code>75 % Propylene</code> n=119 vs <code>75% Propylene</code> n=16);
+      <code>Air Rate (cm/s)</code> goes negative to −5.92; 12 of 469 rows have blank fuel rates and 25
+      blank air rates; the header <code>GMT&nbsp;&nbsp;Flame Off&nbsp;</code> carries a double internal
+      space and a trailing space; and rows are duplicated, so 469 rows is not 469 distinct conditions.</li>
+  </ol>
+</section>
+
+<section>
+  <span class="eyebrow">Reproduce it</span>
+  <h2>Verified commands</h2>
+  <pre class="cmd"><span class="cmt"># metadata (6,505 B) and version history (889 B) — 1 version, 1 added, 0 removed</span>
+curl -s 'https://psi.nasa.gov/geode-py/ws/repo/investigations/PSI-60'          -o meta.json
+curl -s 'https://psi.nasa.gov/geode-py/ws/repo/investigations/PSI-60/versions' -o versions.json
+
+<span class="cmt"># the one and only file; `file=` takes the BARE file_name, not remote_path</span>
+curl -s -L -G --data-urlencode "file=PSI-60_metadata_NEWID-5_Computational and Ex.zip" \
+  'https://psi.nasa.gov/geode-py/ws/studies/PSI-60/download' -o psi60.zip
+unzip -l psi60.zip
+unzip -o -q psi60.zip -d unzipped
+cat -A unzipped/s_PSI-60.txt   <span class="cmt"># reveals "Do not use this" ×2</span>
+
+<span class="cmt"># md5 of the ZIP: 4dc6f3d147b0d373f4f106a44a3b68c6 (stored uncompressed)</span></pre>
+  <p class="foot">No authentication needed. The <code>/datamanager/…</code> <code>remote_url</code> paths
+  in the metadata return 404 — the working route is
+  <code>/geode-py/ws/studies/{accession}/download</code>, which returns a presigned S3 URL that
+  <code>-L</code> follows.</p>
+</section>
+
+<section id="fvm" aria-labelledby="fvm-h">
+  <span class="eyebrow">Physics modeling</span>
+  <h2 id="fvm-h">No solver of its own</h2>
+  <p>PSI-60 analyses PSI-107's SPICE flames with PSI-107's inputs, so it has no separate solver. The 2-D
+  FVM setup for SPICE, and what PSI-60 adds to it, are at the end of the
+  <a href="https://claude.ai/artifact/NtQTnAy6qYmyj1yh5AALJA">PSI-107 SPICE teardown</a>, under
+  <em>PSI-60 analysis extension</em>. The additions are 1<i>g</i> runs with the Yale and ACME burners, an
+  aggregate soot model with re-absorbing radiation, a synthetic camera image, and validation on the
+  T<sub>s</sub> and f<sub>v</sub> fields instead of the smoke point.</p>
+</section>
+
+<hr>
+<p class="foot">Willowisp · NASA Space Apps Challenge 2026 · <i>Flame in Freefall</i>. Audited 2026-11-14
+against PSI record version 1, released 2025-09-30.</p>
+
+</div>
+
+</body></html>

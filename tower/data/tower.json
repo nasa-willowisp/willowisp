@@ -1,0 +1,1621 @@
+{
+ "source": "PSI Control Tower (claude.ai artifact), exported 2026-11-14",
+ "lanes": [
+  [
+   "solid",
+   "Solid fuel"
+  ],
+  [
+   "droplet",
+   "Droplets"
+  ],
+  [
+   "gas",
+   "Gas flames"
+  ],
+  [
+   "smoke",
+   "Smoke"
+  ]
+ ],
+ "cols": [
+  "Ignition · limits",
+  "Spread · structure",
+  "Soot · smoke",
+  "Detection",
+  "Extinction · suppression"
+ ],
+ "relation_types": {
+  "reuse": "reuses its data",
+  "series": "same series",
+  "analog": "physical analog",
+  "phenomenon": "same phenomenon"
+ },
+ "studies": [
+  {
+   "acr": "Flame Design",
+   "col": 4,
+   "family": "ACME gas flames",
+   "flags": [
+    "The 1999-2025 period spans six grants and both drop-tower and ISS phases; it is not a single continuous flight campaign."
+   ],
+   "id": "PSI-10",
+   "kind": "flight",
+   "lane": "gas",
+   "outs": [
+    "soot-inception limits as a function of flow rate, Zst, inert amount and pressure",
+    "temperatures in hot regions at the soot-inception limit",
+    "flame temperature, size and colour",
+    "soot volume fraction",
+    "extinction limits as a function of Zst, inert amount and pressure",
+    "identification of radiative vs kinetic extinction",
+    "evidence for or against steady-state spherical flames",
+    "pseudo-flammability limits"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "flame design",
+    "stoichiometric mixture fraction",
+    "Zst",
+    "soot inception",
+    "inverse diffusion flame",
+    "spherical diffusion flame",
+    "radiative extinction",
+    "kinetic extinction",
+    "1130 K",
+    "ethylene",
+    "methane",
+    "CO2 dilution"
+   ],
+   "tier": "ingest",
+   "title": "Advanced Combustion via Microgravity Experiments / Flame Design",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-10",
+   "vars": [
+    "fuel type: C2H4 and CH4",
+    "reactant flow rate: broad range",
+    "stoichiometric mixture fraction (Zst): varied - the central design variable of the investigation",
+    "amount and type of inert: N2 or CO2, amount varied",
+    "pressure: varied",
+    "convection direction / flame configuration: normal vs inverse spherical flames; normal vs inverse coflow flames"
+   ],
+   "what": "Soot-inception and extinction limits",
+   "why": "Which gas mixtures soot or go out, and why.",
+   "teardown": "/tower/PSI-10",
+   "teardown_title": "PSI-10 ACME Flame Design teardown",
+   "findings": [
+    {
+     "text": "Test ID typo: 22042M1 should be 22024M1; calculator has 22305D3. Table and calculator disagree on pinit, pfinal, XO2, XC2H4.",
+     "source": "PSI-10 teardown test"
+    },
+    {
+     "text": "Inverse-flame table has O2 = RAMP; parse as non-numeric.",
+     "source": "data/CONTEXT.md traps"
+    }
+   ],
+   "tables": [
+    {
+     "label": "Flame Design · inverse flames",
+     "rows": 120,
+     "per": "per test",
+     "note": "O2 = RAMP in some rows"
+    },
+    {
+     "label": "Flame Design · normal flames",
+     "rows": 207,
+     "per": "per test",
+     "note": "flow is mass flow (mg/s)"
+    }
+   ]
+  },
+  {
+   "acr": "BRE",
+   "col": 0,
+   "family": "ACME gas flames",
+   "flags": [
+    "The PSI text itself calls the reported results preliminary."
+   ],
+   "id": "PSI-20",
+   "kind": "flight",
+   "lane": "gas",
+   "outs": [
+    "burner surface temperature",
+    "heat flux at the burner surface (heat-flux sensor)",
+    "quasi-steady vs unsteady burning behaviour",
+    "extinction limits as a function of fuel flow rate, pressure and O2",
+    "flammability map in terms of material properties"
+   ],
+   "pillar": "prevention",
+   "tags": [
+    "burning rate emulator",
+    "flammability map",
+    "heat flux",
+    "radiative extinction",
+    "quiescent microgravity burning",
+    "exploration atmosphere",
+    "elevated oxygen",
+    "cone calorimeter",
+    "NASA-STD-6001",
+    "PMMA",
+    "Nylon",
+    "smoke point"
+   ],
+   "tier": "narrate",
+   "title": "Advanced Combustion via Microgravity Experiments - Burning Rate Emulator",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-20",
+   "vars": [
+    "fuel mixture: CH4/N2 and C2H4/N2 at compositions chosen to emulate a range of condensed fuels",
+    "burner diameter: 25 mm and 50 mm",
+    "ambient pressure: 14.7, 10.2 and 8.2 psia (NASA candidate exploration atmospheres), plus other pressures",
+    "ambient oxygen concentration: 21%, 26.5%, 34% paired with the pressures above",
+    "ambient diluent: O2/N2 and (desired) O2/CO2",
+    "fuel flow rate: held during initial observation, then reduced in small increments until extinction"
+   ],
+   "what": "Gas burner that mimics a burning solid",
+   "why": "Solid-like flammability map up to 34% O2 at low pressure.",
+   "teardown": "/tower/PSI-20",
+   "teardown_title": "PSI-20 BRE Teardown",
+   "findings": [
+    {
+     "text": "Cells like 3400% / 2100% (meant 34% / 21%); some cells hold several values.",
+     "source": "data/CONTEXT.md traps"
+    }
+   ],
+   "tables": [
+    {
+     "label": "BRE",
+     "rows": 18,
+     "per": "per day",
+     "note": "cells like 3400%; several values per cell"
+    }
+   ]
+  },
+  {
+   "acr": "CLD",
+   "col": 2,
+   "family": "ACME gas flames",
+   "flags": [],
+   "id": "PSI-21",
+   "kind": "flight",
+   "lane": "gas",
+   "outs": [
+    "flame shape",
+    "lift-off height",
+    "flame and gas temperature in soot-free regions (thin-filament pyrometry)",
+    "extinction limits",
+    "OH* and CH* chemiluminescence in dilute flames",
+    "soot luminosity",
+    "soot temperature",
+    "soot volume fraction (laser extinction)"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "coflow diffusion flame",
+    "laminar flame",
+    "soot volume fraction",
+    "laser extinction",
+    "thin-filament pyrometry",
+    "lift-off height",
+    "chemiluminescence",
+    "OH*",
+    "CH*",
+    "methane",
+    "ethylene",
+    "fuel dilution"
+   ],
+   "tier": "ingest",
+   "title": "Advanced Combustion via Microgravity Experiments / Coflow Laminar Diffusion Flame",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-21",
+   "vars": [
+    "fuel type: methane and ethylene",
+    "fuel dilution: swept across the extremes of the dilution spectrum, from dilute near-extinction to fuel-rich sooting",
+    "jet / coflow velocity: varied",
+    "pressure: varied (pressure effects reported in associated publications)"
+   ],
+   "what": "Soot in coflow laminar flames",
+   "why": "Soot sets radiation and smoke from a fire.",
+   "teardown": "/tower/PSI-21",
+   "teardown_title": "PSI-21 CLD Flame Teardown",
+   "findings": [
+    {
+     "text": "Fuel fill-down damage: C2H5 through C2H11 should all be C2H4.",
+     "source": "data/CONTEXT.md traps"
+    }
+   ],
+   "tables": [
+    {
+     "label": "CLD Flame",
+     "rows": 32,
+     "per": "per day",
+     "note": "fuel fill-down damage"
+    }
+   ]
+  },
+  {
+   "acr": "E-FIELD",
+   "col": 1,
+   "family": "ACME gas flames",
+   "flags": [
+    "OH PLIF and CO PLIF appear only as investigation keywords; the approach text describes filtered spectral imaging rather than naming the laser diagnostic, so confirm the diagnostic configuration from the final report before asserting PLIF was flown."
+   ],
+   "id": "PSI-22",
+   "kind": "flight",
+   "lane": "gas",
+   "outs": [
+    "ion current through the flame (chemi-ion current)",
+    "voltage-current curves relating field strength to chemi-ion current",
+    "flame response time to electric forcing",
+    "flame shape and luminosity",
+    "soot distribution and soot volume fraction",
+    "chemiluminescent emissions via filtered spectral imaging",
+    "flame radiant emissions (thermopile detectors)",
+    "stabilised near-limit lifted flame characteristics"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "electric field",
+    "ion current",
+    "chemi-ionization",
+    "ion-driven convection",
+    "flame control",
+    "soot",
+    "lifted flame",
+    "impinging flame",
+    "OH PLIF",
+    "CO PLIF",
+    "methane",
+    "ethylene"
+   ],
+   "tier": "ingest",
+   "title": "Advanced Combustion via Microgravity Experiments Electric-Field Effects on Laminar Diffusion Flames",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-22",
+   "vars": [
+    "applied electric field voltage: up to 10 kV differential between burner and mesh electrode",
+    "field polarity: controlled polarity, varied",
+    "fuel type: methane and ethylene",
+    "nitrogen dilution level: varied from highly stable to near-extinction flames",
+    "fuel flow rate: varied",
+    "coflow velocity: varied",
+    "burner / coflow configuration: gas-jet burner vs coflow burner; with and without air coflow"
+   ],
+   "what": "Electric fields acting on flames",
+   "why": "A body force that stands in for buoyancy.",
+   "teardown": "/tower/PSI-22",
+   "teardown_title": "PSI-22 Data Map",
+   "findings": [],
+   "tables": [
+    {
+     "label": "E-FIELD",
+     "rows": 32,
+     "per": "per day",
+     "note": "field polarity per day"
+    }
+   ]
+  },
+  {
+   "acr": "s-Flame",
+   "col": 4,
+   "family": "ACME gas flames",
+   "flags": [],
+   "id": "PSI-23",
+   "kind": "flight",
+   "lane": "gas",
+   "outs": [
+    "transient flame structure: temperature and species distribution",
+    "spectrally resolved flame images",
+    "flame and burner temperatures",
+    "radiative flux",
+    "quasi-steady convective/chemical-kinetic extinction limits (low system Damkohler number)",
+    "radiative/chemical-kinetic extinction limits (high system Damkohler number)",
+    "existence, onset and nature (mode, frequency, amplitude) of pulsating instabilities",
+    "flame growth / flame front velocity"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "spherical diffusion flame",
+    "Damkohler number",
+    "Lewis number",
+    "Zeldovich number",
+    "pulsating instability",
+    "flame structure",
+    "Soret diffusion",
+    "hydrogen flame",
+    "methane",
+    "ethylene",
+    "radiative extinction",
+    "soot suppression"
+   ],
+   "tier": "ingest",
+   "title": "Advanced Combustion via Microgravity Experiments - Structure and Response of Spherical Diffusion Flames",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-23",
+   "vars": [
+    "H2/CH4/diluent ratio: varied for soot-free flames",
+    "C2H4/diluent ratio: varied for sooty flames",
+    "diluent type: N2 and He to adjust mixture diffusivities; CO2 to influence radiation",
+    "reactant flow rate: varied, driving the system Damkohler number",
+    "ambient pressure: varied and recorded",
+    "Lewis number / Zeldovich number regime: fuel-diluent mixtures chosen above a critical Lewis number to seek pulsating instabilities"
+   ],
+   "what": "Extinction of spherical H2, CH4, C2H4 flames",
+   "why": "Checks the chemistry used in fire models.",
+   "teardown": "/tower/PSI-23",
+   "teardown_title": "PSI-23 s-Flame Teardown",
+   "findings": [],
+   "tables": [
+    {
+     "label": "s-Flame",
+     "rows": 18,
+     "per": "per day",
+     "note": "atmosphere given as text"
+    }
+   ]
+  },
+  {
+   "acr": "BASS-II",
+   "col": 0,
+   "family": "MSG solids",
+   "flags": [
+    "No PI is recorded in PSI metadata; attribute to the listed Co-Investigator team or check the investigation page.",
+    "Period 2010-2022 is the funded span, not the flight campaign window."
+   ],
+   "id": "PSI-25",
+   "kind": "flight",
+   "lane": "solid",
+   "outs": [
+    "ignition behaviour",
+    "flame growth",
+    "flame spread rate in both opposed and concurrent flow",
+    "extinction limits (the fundamental flammability limit for a given material)",
+    "flame appearance",
+    "on-board CSA-CP and CDM combustion-product sensor readings (per associated publication)"
+   ],
+   "pillar": "prevention",
+   "tags": [
+    "flame spread",
+    "solid fuel",
+    "extinction limit",
+    "oxygen vitiation",
+    "forced flow velocity",
+    "PMMA rod",
+    "sample geometry",
+    "radiative extinction",
+    "SoFIE precursor",
+    "CSA-CP",
+    "NASA-STD-6001",
+    "ISS"
+   ],
+   "tier": "narrate",
+   "title": "Burning and Suppression of Solids - II",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-25",
+   "vars": [
+    "forced flow velocity (speed and direction): up to 40 cm/s; opposed and concurrent",
+    "ambient oxygen concentration: varied below 21% by nitrogen vitiation of the working volume; some series held O2 constant to isolate flow speed",
+    "sample geometry: rods, spherical sections, slabs, films and fabric sheets"
+   ],
+   "what": "Ignition, spread and extinction of solids at low O2",
+   "why": "Microgravity flammability limit of cabin solids (rod limit near 17% O2).",
+   "teardown": null,
+   "teardown_title": null,
+   "findings": [
+    {
+     "text": "No PI recorded in PSI, only Co-Investigators.",
+     "source": "kb_combustion_26 flags"
+    }
+   ],
+   "tables": [
+    {
+     "label": "BASS-II",
+     "rows": 129,
+     "per": "per test",
+     "note": "flow given as fan setting, needs calibration"
+    }
+   ]
+  },
+  {
+   "acr": "BASS",
+   "col": 1,
+   "family": "MSG solids",
+   "flags": [],
+   "id": "PSI-26",
+   "kind": "flight",
+   "lane": "solid",
+   "outs": [
+    "flame size",
+    "flame shape",
+    "flame colour",
+    "flame spread rate",
+    "flame quenching / extinction",
+    "effectiveness of the inert gaseous extinguishing agent",
+    "radiative heat emission from the flame",
+    "top-profile and edge-profile flame views"
+   ],
+   "pillar": "prevention",
+   "tags": [
+    "flame spread",
+    "solid fuel",
+    "opposed flow",
+    "concurrent flow",
+    "fire suppression",
+    "nitrogen suppressant",
+    "Damkohler number",
+    "boundary layer",
+    "wake flame",
+    "Nomex",
+    "Ultem",
+    "cotton fiberglass fabric"
+   ],
+   "tier": "narrate",
+   "title": "Burning and Suppression of Solids",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-26",
+   "vars": [
+    "fuel material: 75/25 cotton-fiberglass fabric, Nomex, Ultem",
+    "sample geometry: flat samples, spheres and cylinders; practical thicker fuels in typical geometries",
+    "airflow speed: up to 40 cm/s via variable-speed fan",
+    "flow direction: opposed-flow vs concurrent-flow relative to flame spread",
+    "preheating: varied (named as a condition in the suppression objective)",
+    "suppressant application: inert gaseous agent applied to flames over different materials, geometries, preheating and flow"
+   ],
+   "what": "Flame spread over solids in slow airflow",
+   "why": "Cabin materials in ISS-like ventilation speeds.",
+   "teardown": null,
+   "teardown_title": null,
+   "findings": [],
+   "tables": [
+    {
+     "label": "BASS",
+     "rows": 122,
+     "per": "per test",
+     "note": "material only; conditions are in documents"
+    }
+   ]
+  },
+  {
+   "acr": "CFI",
+   "col": 0,
+   "family": "MDCA droplets",
+   "flags": [
+    "Pressure range is internally inconsistent in the PSI text: objectives state 0.25-5 atm while the approach states 0.25-0.5 atm for the delivered gas mixture. Verify against the investigation's final report before quoting a single number."
+   ],
+   "id": "PSI-39",
+   "kind": "flight",
+   "lane": "droplet",
+   "outs": [
+    "droplet size history (black-and-white camera)",
+    "droplet extinction diameter",
+    "cool-flame dynamics, oscillation and the cool-to-hot flame transition",
+    "OH* radical emission and flame size (UV camera)",
+    "flame radiation via narrow-band and wide-band radiometers",
+    "soot formation during cool-flame combustion"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "cool flame",
+    "low-temperature combustion",
+    "negative temperature coefficient",
+    "NTC",
+    "n-dodecane",
+    "farnesane",
+    "renewable jet fuel",
+    "helium dilution",
+    "extinction diameter",
+    "OH* chemiluminescence",
+    "ISS",
+    "CIR"
+   ],
+   "tier": "ingest",
+   "title": "Cool Flames Investigation",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-39",
+   "vars": [
+    "fuel type / mixture: n-dodecane, n-dodecane/iso-dodecane mixtures, farnesane",
+    "ambient pressure: 0.25 - 5 atm (objectives); 0.25 - 0.5 atm stated for the delivered gas mixture in the approach text",
+    "helium dilution level: varied to probe its effect on cool-flame behaviour",
+    "diluent composition (O2 / N2 / He): varied to study extinction and flame dynamics",
+    "initial droplet size: varied; relationship to pressure and extinction is an explicit objective",
+    "droplet support condition: suspended between hypodermic needles vs tethered on a SiC fiber"
+   ],
+   "what": "Cool-flame burning of fuel droplets",
+   "why": "Low-temperature burning that is hard to see.",
+   "teardown": "/tower/PSI-39",
+   "teardown_title": "PSI-39 CFI teardown",
+   "findings": [
+    {
+     "text": "Pressure range conflict: 0.25-5 atm in objectives vs 0.25-0.5 atm in approach.",
+     "source": "kb_combustion_26 flags"
+    }
+   ],
+   "tables": [
+    {
+     "label": "CFI",
+     "rows": 87,
+     "per": "per test",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "acr": "DAFT",
+   "col": 3,
+   "family": "Smoke and detection",
+   "flags": [
+    "This is an engineering / instrument-feasibility investigation rather than a combustion science experiment. It contains no flame or smoke-from-material data; its value is instrument performance. A chatbot should not offer it as a source of combustion measurements."
+   ],
+   "id": "PSI-47",
+   "kind": "flight",
+   "lane": "smoke",
+   "outs": [
+    "P-Trak particle counts in microgravity compared against the DustTrak control",
+    "whether the modified P-Trak functions normally in microgravity (clogging / isopropanol obscuration, and over-counting from optics-chamber airflow)",
+    "whether the generated and filtered aerosol falls within the measurement capability of the test devices"
+   ],
+   "pillar": "detection",
+   "tags": [
+    "instrument qualification",
+    "P-Trak",
+    "DustTrak",
+    "condensation nuclei counter",
+    "Arizona Red Dust",
+    "aerosol standard",
+    "no combustion",
+    "risk mitigation",
+    "capillary isopropanol recycling",
+    "ISS"
+   ],
+   "tier": "narrate",
+   "title": "Dust and Aerosol Measurement Feasibility Test / Dust and Aerosol Measurement Feasibility Test-2",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-47",
+   "vars": [
+    "instrument configuration: modified TSI P-Trak versus the DustTrak control",
+    "aerosol standard concentration: ARD aerosol samples created and filtered per the experiment design",
+    "gravity level: on-orbit versus ground performance of the same instruments"
+   ],
+   "what": "Particle-counter check with test dust",
+   "why": "No combustion: proves the smoke instruments work.",
+   "teardown": "/tower/PSI-47",
+   "teardown_title": "PSI-47 DAFT Teardown",
+   "findings": [],
+   "tables": [
+    {
+     "label": "DAFT",
+     "rows": 2,
+     "per": "summary",
+     "note": "no combustion"
+    }
+   ]
+  },
+  {
+   "acr": "PSI-60",
+   "col": 2,
+   "family": "Ground reanalysis",
+   "flags": [],
+   "id": "PSI-60",
+   "kind": "ground",
+   "lane": "gas",
+   "outs": [
+    "soot temperature fields derived by color-ratio pyrometry from raw DSLR images",
+    "soot volume fractions from absolute light calibration",
+    "comparison of measured and predicted soot distributions",
+    "sensitivity of soot evolution to radiation, scattering, boundary conditions and burner heat transfer"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "soot",
+    "color-ratio pyrometry",
+    "DSLR image analysis",
+    "Nikon NEF",
+    "soot volume fraction",
+    "radiation re-absorption",
+    "aggregate formation",
+    "discrete sectional model",
+    "1600 images",
+    "1g vs 0g soot",
+    "ground investigation",
+    "SPICE reanalysis"
+   ],
+   "tier": "ingest",
+   "title": "Computational and Experimental Analysis of SPICE Data Sets",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-60",
+   "vars": [
+    "gravity level: normal gravity versus microgravity - the central comparison",
+    "burner configuration: Yale burner and ACME burner geometries",
+    "soot model parameters: swept in sensitivity analyses: radiation re-absorption, scattering, boundary conditions, heat transfer to the burner structure"
+   ],
+   "what": "Soot temperature from 1,600+ flight images",
+   "why": "Turns flight photos into soot numbers.",
+   "teardown": "/tower/PSI-60",
+   "teardown_title": "PSI-60 Data Map",
+   "findings": [],
+   "tables": []
+  },
+  {
+   "acr": "PSI-62",
+   "col": 2,
+   "family": "Ground reanalysis",
+   "flags": [
+    "Affiliation is recorded as 'New York University, Buffalo'; the institution is more commonly University at Buffalo, SUNY."
+   ],
+   "id": "PSI-62",
+   "kind": "ground",
+   "lane": "solid",
+   "outs": [
+    "flame geometry",
+    "temperature distribution",
+    "soot volume fraction",
+    "flame spread rate",
+    "3-D reconstructions of soot and temperature fields from two-color tomography",
+    "reproduction of the 'Goldilocks' flammability zone reported by Olson and Ferkul"
+   ],
+   "pillar": "prevention",
+   "tags": [
+    "flamelet generated manifold",
+    "UFGM",
+    "concurrent flame spread",
+    "two-color tomography",
+    "two-color pyrometry",
+    "PMMA",
+    "wax",
+    "charring",
+    "ablation",
+    "Goldilocks flammability zone",
+    "LES subgrid model",
+    "ground investigation"
+   ],
+   "tier": "ingest",
+   "title": "Concurrent Flame Spread Modeling using Flamelet Generated Manifolds in Microgravity with Comparison to BASS Experiments using Two-Color Tomography",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-62",
+   "vars": [
+    "sample geometry: flat sheets, spheres, rod-shaped PMMA, wax cylinders - the BASS geometries",
+    "material: PMMA and wax; materials subject to charring and ablation",
+    "gravity level: microgravity versus normal gravity, assessed across both this project and a parallel NSF terrestrial flame-spread project"
+   ],
+   "what": "3-D soot and spread rebuilt from BASS images",
+   "why": "Finds the flow speed where solids burn most easily.",
+   "teardown": null,
+   "teardown_title": null,
+   "findings": [],
+   "tables": []
+  },
+  {
+   "acr": "FLEX-2",
+   "col": 4,
+   "family": "MDCA droplets",
+   "flags": [],
+   "id": "PSI-68",
+   "kind": "flight",
+   "lane": "droplet",
+   "outs": [
+    "droplet and flame evolution via high-speed photography",
+    "burning rate / droplet regression history",
+    "flame extinction mechanism and boundaries, including the transition between radiative and diffusive extinction",
+    "soot volume fraction and soot-shell dynamics",
+    "effect of liquid-phase mixing on bi-component droplet burning",
+    "steady and unsteady liquid- and gas-phase phenomena",
+    "influence of droplet-to-droplet interaction on flammability limits and extinction in arrays",
+    "chamber pressure and temperature (recorded in near real time)"
+   ],
+   "pillar": "suppression",
+   "tags": [
+    "droplet combustion",
+    "bi-component droplet",
+    "surrogate fuel",
+    "soot shell",
+    "radiative extinction",
+    "diffusive extinction",
+    "droplet array",
+    "droplet interaction",
+    "n-heptane",
+    "n-decane",
+    "ethanol",
+    "ISS"
+   ],
+   "tier": "narrate",
+   "title": "Flame Extinguishment Experiment - 2",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-68",
+   "vars": [
+    "fuel type: pure fuels and bi-component mixtures",
+    "ambient gas composition: O2 mole fraction 0.1 - 0.4, balance diluent",
+    "ambient pressure: 0.5 - 3.0 atm",
+    "droplet initial diameter: target size set by dispensed fuel volume; range not stated",
+    "droplet translation velocity and acceleration: imposed by translating the droplet; range not stated",
+    "droplet spacing and initial size in a binary linear array: varied; range not stated",
+    "humidity: listed as a determined test parameter",
+    "igniter energised duration: 1 - 5 s, selectable"
+   ],
+   "what": "Droplets at higher pressure, in arrays, as mixtures",
+   "why": "Extends suppression limits toward real fuels.",
+   "teardown": "/tower/PSI-68",
+   "teardown_title": "PSI-68 FLEX-2 teardown",
+   "findings": [],
+   "tables": [
+    {
+     "label": "FLEX-2",
+     "rows": 8,
+     "per": "summary",
+     "note": "ranges, not tests"
+    }
+   ]
+  },
+  {
+   "acr": "FLEX",
+   "col": 4,
+   "family": "MDCA droplets",
+   "flags": [],
+   "id": "PSI-69",
+   "kind": "flight",
+   "lane": "droplet",
+   "outs": [
+    "Limiting Oxygen Index (LOI) as a function of ambient pressure and suppressant",
+    "droplet burning rate history (droplet diameter vs time)",
+    "extinction droplet diameter (finite-size extinction vs burn-to-completion vs radiative extinction vs no ignition)",
+    "flame extinction behaviour and mode",
+    "flame radiative heat emission",
+    "soot levels",
+    "temperature profiles",
+    "flammability boundary map in (pressure, O2 mole fraction, suppressant) space"
+   ],
+   "pillar": "suppression",
+   "tags": [
+    "droplet combustion",
+    "flammability limit",
+    "limiting oxygen index",
+    "fire suppressant",
+    "extinction diameter",
+    "methanol",
+    "heptane",
+    "CO2",
+    "helium",
+    "SF6",
+    "ISS",
+    "CIR"
+   ],
+   "tier": "narrate",
+   "title": "Flame Extinguishment Experiment",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-69",
+   "vars": [
+    "ambient pressure: 0.5 - 1.5 atm (LOI series)",
+    "ambient oxygen mole fraction: stepped down iteratively until the droplet fails to ignite, to bracket the Limiting Oxygen Index",
+    "gaseous suppressant type and concentration: CO2, He, SF6 (also N2 as diluent)",
+    "initial droplet diameter: approx. 3 mm as the smaller starting size, increased stepwise between tests",
+    "fuel type: multiple liquid fuels",
+    "droplet support condition: free (unsupported) droplet vs fiber-supported droplet",
+    "imposed sub-buoyant convective flow: small uniform droplet translation velocity applied near end of burn; some free droplets carry a slow drift velocity"
+   ],
+   "what": "Droplet flammability limits with suppressants",
+   "why": "Which O2 level and suppressant (CO2, He) stops burning.",
+   "teardown": "/tower/PSI-69",
+   "teardown_title": "PSI-69 FLEX Teardown",
+   "findings": [
+    {
+     "text": "One row at 0 mmHg (drop it). The 'CO' column is really CO2.",
+     "source": "data/CONTEXT.md traps"
+    }
+   ],
+   "tables": [
+    {
+     "label": "FLEX",
+     "rows": 274,
+     "per": "per test",
+     "note": "'CO' column is CO2; drop the 0 mmHg row"
+    }
+   ]
+  },
+  {
+   "acr": "Saffire-I",
+   "col": 1,
+   "family": "Saffire / Cygnus",
+   "flags": [
+    "The recorded period 2001-03-02 to 2008-02-28 is identical to PSI-102 (SAME) and precedes the Saffire-I flight, which took place after a Cygnus deberth in 2016. Treat these dates as unreliable.",
+    "The Flight Platform field says 'International Space Station (ISS)' although the approach text makes clear the experiment ran inside Cygnus after deberthing."
+   ],
+   "id": "PSI-98",
+   "kind": "flight",
+   "lane": "solid",
+   "outs": [
+    "flame images from two cameras",
+    "flame growth rate and spread over a large sample",
+    "flow, flame and plume temperatures (thermocouples)",
+    "flame radiation (two radiometers)",
+    "pressure (solid-state sensors)",
+    "CO2 mole fraction",
+    "O2 mole fraction",
+    "flow velocity (two anemometers)"
+   ],
+   "pillar": "prevention",
+   "tags": [
+    "Saffire",
+    "large-scale fire",
+    "spacecraft fire safety",
+    "Cygnus",
+    "SIBAL fabric",
+    "flame spread",
+    "flammability limit",
+    "oxygen depletion",
+    "smoke distribution",
+    "uncrewed vehicle test",
+    "scale effect"
+   ],
+   "tier": "narrate",
+   "title": "Spacecraft Fire Safety Experiment-I",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-98",
+   "vars": [
+    "air flow velocity: 20 cm/s",
+    "sample material and scale: one SIBAL sample approximately 0.94 m x 0.4 m - deliberately large, to see whether fire behaviour scales"
+   ],
+   "what": "First large-scale fire: one SIBAL sheet in Cygnus",
+   "why": "How a big fire grows in low gravity.",
+   "teardown": null,
+   "teardown_title": null,
+   "findings": [
+    {
+     "text": "Recorded period 2001-2008 is wrong; Saffire-I flew after a 2016 Cygnus deberth.",
+     "source": "kb_combustion_26 flags"
+    }
+   ],
+   "tables": [
+    {
+     "label": "Saffire-I",
+     "rows": 4,
+     "per": "summary",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "acr": "Saffire-II",
+   "col": 1,
+   "family": "Saffire / Cygnus",
+   "flags": [
+    "The real test matrix is in an 'Experimental Details' file in the investigation's Science document folder, not in the PSI metadata."
+   ],
+   "id": "PSI-99",
+   "kind": "flight",
+   "lane": "solid",
+   "outs": [
+    "flame images from two cameras",
+    "flame growth and spread rate per material",
+    "flow, flame and plume temperatures (thermocouples)",
+    "flame radiation (two radiometers)",
+    "pressure",
+    "CO2 mole fraction",
+    "O2 mole fraction",
+    "flow velocity (two anemometers)"
+   ],
+   "pillar": "prevention",
+   "tags": [
+    "Saffire",
+    "spacecraft fire safety",
+    "Cygnus",
+    "material screening",
+    "PMMA",
+    "silicone",
+    "Nomex",
+    "SIBAL fabric",
+    "flame spread",
+    "concurrent flow",
+    "opposed flow",
+    "flammability limit"
+   ],
+   "tier": "narrate",
+   "title": "Spacecraft Fire Experiment-II",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-99",
+   "vars": [
+    "sample material: SIBAL, silicone, structured PMMA, flat PMMA, PMMA with Nomex - 9 samples of 5 cm x 29 cm on one card",
+    "air flow velocity: 20 or 30 cm/s, chosen per sample material",
+    "flow direction: concurrent or opposed"
+   ],
+   "what": "Nine samples, five cabin materials, in Cygnus",
+   "why": "Flammability of real cabin materials at scale.",
+   "teardown": null,
+   "teardown_title": null,
+   "findings": [],
+   "tables": [
+    {
+     "label": "Saffire-II",
+     "rows": 15,
+     "per": "summary",
+     "note": "spread rate per sample"
+    }
+   ]
+  },
+  {
+   "acr": "Saffire-III",
+   "col": 1,
+   "family": "Saffire / Cygnus",
+   "flags": [
+    "No end date in PSI metadata.",
+    "The Research Impacts text in this record discusses Saffire-I rather than Saffire-III - likely copied between records.",
+    "The Flight Platform field says ISS although the experiment ran inside Cygnus after deberthing."
+   ],
+   "id": "PSI-100",
+   "kind": "flight",
+   "lane": "solid",
+   "outs": [
+    "flame images from two cameras",
+    "flame growth rate and spread",
+    "flow, flame and plume temperatures (thermocouples)",
+    "flame radiation (two radiometers)",
+    "pressure",
+    "CO2 mole fraction",
+    "O2 mole fraction",
+    "flow velocity (two anemometers)"
+   ],
+   "pillar": "prevention",
+   "tags": [
+    "Saffire",
+    "spacecraft fire safety",
+    "Cygnus",
+    "SIBAL fabric",
+    "flow velocity comparison",
+    "30 cm/s",
+    "flame spread",
+    "large-scale fire",
+    "flammability limit"
+   ],
+   "tier": "narrate",
+   "title": "Spacecraft Fire Experiment-III",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-100",
+   "vars": [
+    "air flow velocity: 30 cm/s (the controlled contrast against Saffire-I at 20 cm/s)",
+    "flow direction: concurrent or opposed"
+   ],
+   "what": "SIBAL again at 30 cm/s",
+   "why": "Flow-speed effect on a large fire.",
+   "teardown": null,
+   "teardown_title": null,
+   "findings": [],
+   "tables": [
+    {
+     "label": "Saffire-III",
+     "rows": 2,
+     "per": "summary",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "acr": "SAME-R",
+   "col": 2,
+   "family": "Smoke and detection",
+   "flags": [
+    "The hardware field adds 'Refer to final report', indicating the metadata hardware list is incomplete."
+   ],
+   "id": "PSI-101",
+   "kind": "flight",
+   "lane": "smoke",
+   "outs": [
+    "smoke particle / droplet size distribution",
+    "particle morphology and size (TEM)",
+    "smoke detector response",
+    "66 completed test points"
+   ],
+   "pillar": "detection",
+   "tags": [
+    "smoke",
+    "aerosol",
+    "reflight",
+    "Pyrell",
+    "Teflon",
+    "Kapton",
+    "silicone rubber",
+    "cotton",
+    "particle morphology",
+    "lognormal distribution",
+    "moment method",
+    "M-pass"
+   ],
+   "tier": "narrate",
+   "title": "Smoke Aerosol Measurement Experiment-Reflight",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-101",
+   "vars": [
+    "sample material: Pyrell replaced DBP; the keyword set also lists Teflon, Kapton, silicone rubber and cotton",
+    "heating temperature: broadened to higher heating temperatures than SAME",
+    "flow condition during heating: broadened to include no flow during the sample heating period"
+   ],
+   "what": "More materials, hotter, no-flow smoke",
+   "why": "66 test points of smoke vs detector response.",
+   "teardown": "/tower/PSI-101",
+   "teardown_title": "PSI-101 SAME-R Teardown",
+   "findings": [],
+   "tables": [
+    {
+     "label": "SAME-R",
+     "rows": 109,
+     "per": "per test",
+     "note": "outcome: detector ratio Rt/R0"
+    }
+   ]
+  },
+  {
+   "acr": "SAME",
+   "col": 2,
+   "family": "Smoke and detection",
+   "flags": [
+    "The hardware field reads 'Comparitive Soot Diagnostic Hardware' (PSI spelling)."
+   ],
+   "id": "PSI-102",
+   "kind": "flight",
+   "lane": "smoke",
+   "outs": [
+    "smoke particle / droplet size distribution in low gravity",
+    "particle number density",
+    "primary and aggregate particle dimensions (post-flight TEM of thermophoretic samples)",
+    "sample mass loss and mass loss rate (samples weighed post-flight)",
+    "smoke detector response - whether detectors alarm on microgravity smoke",
+    "relationship between droplet size distribution and the smoke generation and transport conditions"
+   ],
+   "pillar": "detection",
+   "tags": [
+    "smoke",
+    "aerosol",
+    "particle size distribution",
+    "smoke detector",
+    "pyrolysis",
+    "smoldering",
+    "nucleation",
+    "condensation",
+    "coagulation",
+    "TEM",
+    "thermophoretic sampler",
+    "P-Trak"
+   ],
+   "tier": "narrate",
+   "title": "Smoke and Aerosol Measurement Experiment",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-102",
+   "vars": [
+    "sample material: a set of overheated spacecraft materials",
+    "sample temperature: rigorously controlled; range not stated",
+    "flow field: rigorously controlled; range not stated",
+    "particle aging time: rigorously controlled; near-field vs far-field measurement separates aging",
+    "igniter / heater duration: 15 - 60 s predefined",
+    "gravity level: microgravity flight versus matched 1-g ground runs; once flight mass loss rates were known, 1-g operating conditions producing the same mass loss were determined"
+   ],
+   "what": "Smoke particle sizes from heated materials",
+   "why": "What a smoke detector must see in low gravity.",
+   "teardown": "/tower/PSI-102",
+   "teardown_title": "PSI-102 SAME Teardown",
+   "findings": [],
+   "tables": [
+    {
+     "label": "SAME",
+     "rows": 8,
+     "per": "per sample",
+     "note": "outcome: mass loss rate"
+    }
+   ]
+  },
+  {
+   "acr": "SLICE",
+   "col": 1,
+   "family": "MSG jet flames",
+   "flags": [
+    "Experiment Hardware, SubResearch Area, dates and funding ID are all unpopulated in PSI metadata; the apparatus description comes only from the Approach text."
+   ],
+   "id": "PSI-106",
+   "kind": "flight",
+   "lane": "gas",
+   "outs": [
+    "flame structure and the stabilising mechanism at the flame base",
+    "liftoff velocity limits per fuel and burner diameter",
+    "effect of nitrogen dilution on soot formation and flame stability",
+    "flame length",
+    "radiative heat loss versus normal gravity",
+    "more than 4,000 high-resolution images with sensor data overlaid"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "flame liftoff",
+    "liftoff velocity",
+    "flame stabilisation",
+    "flame base",
+    "laminar coflow diffusion flame",
+    "fuel dilution",
+    "soot formation",
+    "flame length",
+    "radiative heat loss",
+    "methane",
+    "ethylene",
+    "4000 images"
+   ],
+   "tier": "ingest",
+   "title": "Structure and Liftoff In Combustion Experiment",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-106",
+   "vars": [
+    "fuel type: methane, ethylene and nitrogen-diluted mixtures",
+    "fuel dilution with nitrogen: varied to study the effect on soot formation and flame stability",
+    "inlet / jet velocity: varied",
+    "burner diameter: exchangeable burner tubes",
+    "coflow air velocity: varied under controlled coflow conditions",
+    "gravity level: microgravity flight versus normal gravity for flame length and radiative heat loss comparison"
+   ],
+   "what": "Liftoff and blowout of coflow jet flames",
+   "why": "When a flame detaches or blows out.",
+   "teardown": "/tower/PSI-106",
+   "teardown_title": "PSI-106 SLICE teardown",
+   "findings": [],
+   "tables": [
+    {
+     "label": "SLICE",
+     "rows": 12,
+     "per": "per day",
+     "note": "date and fuel only"
+    }
+   ]
+  },
+  {
+   "acr": "SPICE",
+   "col": 2,
+   "family": "MSG jet flames",
+   "flags": [
+    "No investigation start/end dates or funding ID in PSI metadata."
+   ],
+   "id": "PSI-107",
+   "kind": "flight",
+   "lane": "gas",
+   "outs": [
+    "laminar smoke point of non-buoyant jet diffusion flames",
+    "luminous flame length / flame height",
+    "flame shape",
+    "radiative heat losses",
+    "co-flow air velocity distributions",
+    "sooting propensity per fuel",
+    "correlation between luminous flame shape and residence time"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "smoke point",
+    "soot",
+    "laminar jet diffusion flame",
+    "non-buoyant flame",
+    "coflow velocity",
+    "burner diameter",
+    "flame length",
+    "sooting propensity",
+    "propylene",
+    "propane",
+    "ethylene",
+    "methane"
+   ],
+   "tier": "narrate",
+   "title": "Smoke Point In Co-flow Experiment",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-107",
+   "vars": [
+    "fuel type: methane, ethylene, propane, propylene and propylene mixtures",
+    "burner diameter: 0.41 mm, 0.76 mm, 1.6 mm",
+    "co-flow velocity: 5.4 cm/s to 65 cm/s",
+    "fuel flow rate: adjusted to locate the smoke point - the flame's transition to emitting soot"
+   ],
+   "what": "Smoke points of 526 coflow jet flames",
+   "why": "When a flame starts releasing smoke.",
+   "teardown": "/tower/PSI-107",
+   "teardown_title": "PSI-107 SPICE teardown",
+   "findings": [
+    {
+     "text": "One negative air speed (-5.92 cm/s).",
+     "source": "data/CONTEXT.md traps"
+    }
+   ],
+   "tables": [
+    {
+     "label": "SPICE",
+     "rows": 469,
+     "per": "per test",
+     "note": "one negative air speed"
+    }
+   ]
+  },
+  {
+   "acr": "PSI-115",
+   "col": 2,
+   "family": "Ground reanalysis",
+   "flags": [
+    "No publications are listed in PSI for this investigation; the final report is the primary output."
+   ],
+   "id": "PSI-115",
+   "kind": "ground",
+   "lane": "smoke",
+   "outs": [
+    "particle size distributions and their dependence on thermophoresis, particle settling and flow geometry",
+    "differences in wake geometry attributable to buoyancy, at the lower of the two flow speeds",
+    "instantaneous scalar fields describing particle accumulation and growth in buoyant versus non-buoyant wakes",
+    "quantified differences between microgravity and Earth-gravity smoke"
+   ],
+   "pillar": "detection",
+   "tags": [
+    "smoke generation",
+    "direct numerical simulation",
+    "DNS",
+    "nanoparticles",
+    "dibutyl phthalate",
+    "DBP",
+    "thermophoresis",
+    "particle settling",
+    "buoyant wake",
+    "particle size distribution",
+    "ground investigation",
+    "SAME reanalysis"
+   ],
+   "tier": "ingest",
+   "title": "Utilization of the Smoke Aerosol Measurement Experiment Data for Advanced Modeling and Simulation of Smoke Generation in Micro-Gravity",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-115",
+   "vars": [
+    "gravity level: Earth gravity versus microgravity",
+    "cross-flow velocity: two cross-flow velocities, both low enough that buoyancy cannot be neglected when gravity is present",
+    "flow geometry: varied; particle size distribution dependence assessed",
+    "thermophoresis: included or excluded, to assess its contribution",
+    "particle settling: included or excluded, to assess its contribution"
+   ],
+   "what": "Simulation of smoke particle growth",
+   "why": "Predicts the smoke sizes SAME measured.",
+   "teardown": "/tower/PSI-115",
+   "teardown_title": "PSI-115 Smoke Model Teardown",
+   "findings": [],
+   "tables": []
+  },
+  {
+   "acr": "PSI-117",
+   "col": 0,
+   "family": "Ground reanalysis",
+   "flags": [
+    "Public release date 2026-06-10 is in the future relative to some PSI listings; treat the release status as recent."
+   ],
+   "id": "PSI-117",
+   "kind": "ground",
+   "lane": "droplet",
+   "outs": [
+    "ignition delay",
+    "oscillation frequency and amplitude",
+    "flame stand-off diameter",
+    "extinction diameter",
+    "stability maps delineating cool-flame onset, persistence and quenching",
+    "explanation of run-to-run variability in the flight data by separating deliberate heating from unintentional drift-induced convection"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "CFD",
+    "OpenFOAM",
+    "cool flame",
+    "droplet drift",
+    "thermo-convective perturbation",
+    "ignition delay",
+    "stability map",
+    "extinction diameter",
+    "ozone sensitization",
+    "preferential vaporization",
+    "jet fuel surrogate",
+    "ground investigation"
+   ],
+   "tier": "ingest",
+   "title": "Effect of External Thermo-Convective Perturbation on Cool Flame Dynamics: A Multidimensional Multi-Physics CFD Analysis",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-117",
+   "vars": [
+    "forcing mode: (i) convection alone, to mimic droplet drift; (ii) imposed heat flux; (iii) combined convection plus heating",
+    "forcing amplitude: swept",
+    "forcing frequency: swept (oscillatory / shear inflow)",
+    "droplet size: large droplets 1 - 4 mm and sub-millimetre droplets of about 0.5 mm",
+    "ambient composition: swept, including ozone-assisted cases",
+    "pressure: swept"
+   ],
+   "what": "CFD of forced droplet cool flames",
+   "why": "Models FLEX cool flames under flow and vibration.",
+   "teardown": "/tower/PSI-117",
+   "teardown_title": "PSI-117 CSV Teardown",
+   "findings": [],
+   "tables": []
+  },
+  {
+   "acr": "PSI-142",
+   "col": 0,
+   "family": "Ground reanalysis",
+   "flags": [
+    "Sub-research area is recorded as 'Spacecraft Fire Safety', which does not describe this fundamental cool-flame kinetics study well."
+   ],
+   "id": "PSI-142",
+   "kind": "ground",
+   "lane": "gas",
+   "outs": [
+    "extinction limits of diffusional cool flames affected by radiation, diffusion and convection",
+    "flame temperature",
+    "species distributions",
+    "a flammability-limit diagram for cool flames bridging hot-flame flammability and extinction limits",
+    "cool flame and warm flame propagation limits and speeds",
+    "verification of the phenomena observed in the ISS FLEX experiments"
+   ],
+   "pillar": "basis",
+   "tags": [
+    "cool flame",
+    "warm flame",
+    "counterflow flame",
+    "ozone sensitization",
+    "stretch extinction",
+    "radiation extinction",
+    "radical index",
+    "dimethyl ether",
+    "DME",
+    "dibutyl ether",
+    "n-heptane",
+    "20 atm"
+   ],
+   "tier": "ingest",
+   "title": "Quantitative Studies of Cool Flame Transitions at Radiation / Stretch Extinction Using Counterflow Flames",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-142",
+   "vars": [
+    "oxygen concentration: varied - the central variable for cool-flame extinction limits",
+    "dilution: varied",
+    "pressure: elevated pressures up to 20 atm in the DME/air simulations",
+    "fuel type: n-heptane, DME, large n-alkanes, dibutyl ether, DME/methane mixtures",
+    "counterflow strain rate / stretch: varied, to reach stretch extinction",
+    "ozone sensitization: present or absent",
+    "transport mode: radiation, diffusion and convection contributions separated"
+   ],
+   "what": "Counterflow cool, warm and hot flames to 20 atm",
+   "why": "The chemistry map behind FLEX cool flames.",
+   "teardown": "/tower/PSI-142",
+   "teardown_title": "PSI-142 counterflow cool-flame teardown",
+   "findings": [],
+   "tables": [
+    {
+     "label": "Data summary",
+     "rows": 8,
+     "per": "figure index",
+     "note": "lists figures in papers, not tests"
+    }
+   ]
+  },
+  {
+   "acr": "CFI-G",
+   "col": 0,
+   "family": "ACME gas flames",
+   "flags": [
+    "Investigation start/end dates and funding ID are not populated in PSI metadata. Public release date is 2025-11-20, so this is a recently added investigation with only two publications so far."
+   ],
+   "id": "PSI-159",
+   "kind": "flight",
+   "lane": "gas",
+   "outs": [
+    "conditions under which cool diffusion flames occur for each fuel and configuration",
+    "evidence for steady-state cool diffusion flames on spherical porous burners",
+    "extinction versus transition to a hot diffusion flame as flow rate changes",
+    "oscillation between hot and cool flame states",
+    "formaldehyde emission imaging (intensified video camera)",
+    "flame and burner temperatures, radiation"
+   ],
+   "pillar": "prevention",
+   "tags": [
+    "cool flame",
+    "gaseous cool diffusion flame",
+    "low-temperature combustion",
+    "formaldehyde",
+    "propane",
+    "n-butane",
+    "n-pentane",
+    "ethane",
+    "inverse flame",
+    "Zst",
+    "adiabatic flame temperature",
+    "spherical porous burner"
+   ],
+   "tier": "narrate",
+   "title": "Advanced Combustion via Microgravity Experiments / Cool Flames Investigation with Gases",
+   "url": "https://psi.nasa.gov/physci/repo/data/investigations/PSI-159",
+   "vars": [
+    "fuel type: propane, n-butane, n-pentane",
+    "flame configuration: normal vs inverse flames",
+    "stoichiometric mixture fraction (Zst): broad range",
+    "adiabatic flame temperature (Tad): broad range",
+    "fluent flow rate: broad range; decreasing it is expected to cause extinction while increasing it causes transition to a hot flame",
+    "pressure: a wide range of pressures"
+   ],
+   "what": "Cool flames on gas burners",
+   "why": "Only PSI tests inside Moon Base air (0.5 atm, 30-39% O2).",
+   "teardown": "/tower/PSI-159",
+   "teardown_title": "PSI-159 ACME CFI-G teardown",
+   "findings": [],
+   "tables": [
+    {
+     "label": "CFI-G · inverse flames",
+     "rows": 154,
+     "per": "per test",
+     "note": "O2 comes from the burner"
+    },
+    {
+     "label": "CFI-G · normal flames",
+     "rows": 179,
+     "per": "per test",
+     "note": "outcome: cool flame, burn time, self-extinction"
+    }
+   ]
+  }
+ ],
+ "relations": [
+  {
+   "claim": "PSI-117 models FLEX cool-flame droplets with CFD.",
+   "evidence": "PSI metadata",
+   "from": "PSI-69",
+   "status": "confirmed",
+   "to": "PSI-117",
+   "type": "reuse"
+  },
+  {
+   "claim": "PSI-142 explains FLEX cool flames with ozone-sensitized counterflow tests.",
+   "evidence": "PSI metadata",
+   "from": "PSI-69",
+   "status": "confirmed",
+   "to": "PSI-142",
+   "type": "reuse"
+  },
+  {
+   "claim": "PSI-60 measures soot temperature from SPICE flight images.",
+   "evidence": "PSI metadata",
+   "from": "PSI-107",
+   "status": "confirmed",
+   "to": "PSI-60",
+   "type": "reuse"
+  },
+  {
+   "claim": "PSI-62 rebuilds 3-D soot and spread from BASS images.",
+   "evidence": "PSI metadata",
+   "from": "PSI-26",
+   "status": "confirmed",
+   "to": "PSI-62",
+   "type": "reuse"
+  },
+  {
+   "claim": "PSI-62 also uses BASS-II images.",
+   "evidence": "PSI metadata",
+   "from": "PSI-25",
+   "status": "confirmed",
+   "to": "PSI-62",
+   "type": "reuse"
+  },
+  {
+   "claim": "PSI-115 simulates the smoke growth SAME measured.",
+   "evidence": "PSI metadata",
+   "from": "PSI-102",
+   "status": "confirmed",
+   "to": "PSI-115",
+   "type": "reuse"
+  },
+  {
+   "claim": "FLEX-2 extends FLEX to higher pressure, mixtures and droplet arrays.",
+   "evidence": "PSI metadata",
+   "from": "PSI-69",
+   "status": "confirmed",
+   "to": "PSI-68",
+   "type": "series"
+  },
+  {
+   "claim": "BASS-II adds low-O2 tests and new geometries to BASS.",
+   "evidence": "PSI metadata",
+   "from": "PSI-26",
+   "status": "confirmed",
+   "to": "PSI-25",
+   "type": "series"
+  },
+  {
+   "claim": "Saffire-II goes from one sample to nine samples of five materials.",
+   "evidence": "PSI metadata",
+   "from": "PSI-98",
+   "status": "confirmed",
+   "to": "PSI-99",
+   "type": "series"
+  },
+  {
+   "claim": "Saffire-III repeats SIBAL at 30 cm/s vs 20 cm/s: a clean flow-speed comparison.",
+   "evidence": "PSI metadata",
+   "from": "PSI-98",
+   "status": "confirmed",
+   "to": "PSI-100",
+   "type": "series"
+  },
+  {
+   "claim": "SAME-R adds materials, higher heating and a no-flow case.",
+   "evidence": "PSI metadata",
+   "from": "PSI-102",
+   "status": "confirmed",
+   "to": "PSI-101",
+   "type": "series"
+  },
+  {
+   "claim": "BRE's gas burner emulates a burning solid, so its limits compare with BASS-II solid limits.",
+   "evidence": "",
+   "from": "PSI-20",
+   "status": "proposed",
+   "to": "PSI-25",
+   "type": "analog"
+  },
+  {
+   "claim": "BRE maps solid-like burning up to 34% O2; Saffire-II burned real materials only in normal air.",
+   "evidence": "",
+   "from": "PSI-20",
+   "status": "proposed",
+   "to": "PSI-99",
+   "type": "analog"
+  },
+  {
+   "claim": "E-FIELD uses an electric body force where buoyancy would act; same burner type as CLD.",
+   "evidence": "",
+   "from": "PSI-22",
+   "status": "proposed",
+   "to": "PSI-21",
+   "type": "analog"
+  },
+  {
+   "claim": "Cool flames from liquid droplets (CFI) and from gas burners (CFI-G).",
+   "evidence": "",
+   "from": "PSI-39",
+   "status": "proposed",
+   "to": "PSI-159",
+   "type": "phenomenon"
+  },
+  {
+   "claim": "FLEX found cool flames by surprise; CFI was built to study them.",
+   "evidence": "",
+   "from": "PSI-69",
+   "status": "proposed",
+   "to": "PSI-39",
+   "type": "phenomenon"
+  },
+  {
+   "claim": "Both map where cool flames turn into hot flames.",
+   "evidence": "",
+   "from": "PSI-159",
+   "status": "proposed",
+   "to": "PSI-142",
+   "type": "phenomenon"
+  },
+  {
+   "claim": "Both measure soot in coflow laminar flames.",
+   "evidence": "",
+   "from": "PSI-107",
+   "status": "proposed",
+   "to": "PSI-21",
+   "type": "phenomenon"
+  },
+  {
+   "claim": "Soot-inception limits (Flame Design) vs soot amount (CLD).",
+   "evidence": "",
+   "from": "PSI-10",
+   "status": "proposed",
+   "to": "PSI-21",
+   "type": "phenomenon"
+  },
+  {
+   "claim": "Same MSG coflow burner: smoke point vs liftoff.",
+   "evidence": "",
+   "from": "PSI-107",
+   "status": "proposed",
+   "to": "PSI-106",
+   "type": "phenomenon"
+  },
+  {
+   "claim": "Both measure extinction limits of spherical gas flames.",
+   "evidence": "",
+   "from": "PSI-10",
+   "status": "proposed",
+   "to": "PSI-23",
+   "type": "phenomenon"
+  },
+  {
+   "claim": "Burning cabin materials make the smoke SAME characterizes.",
+   "evidence": "",
+   "from": "PSI-99",
+   "status": "proposed",
+   "to": "PSI-102",
+   "type": "phenomenon"
+  },
+  {
+   "claim": "SAME detector tests depend on the particle counters DAFT checked.",
+   "evidence": "",
+   "from": "PSI-102",
+   "status": "proposed",
+   "to": "PSI-47",
+   "type": "phenomenon"
+  },
+  {
+   "claim": "Suppression: CO2 and He limits for droplets (FLEX) and for solids (BASS).",
+   "evidence": "",
+   "from": "PSI-69",
+   "status": "proposed",
+   "to": "PSI-26",
+   "type": "phenomenon"
+  }
+ ]
+}

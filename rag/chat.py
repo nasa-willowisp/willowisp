@@ -16,7 +16,7 @@ import re
 
 import anthropic
 
-from . import config, exptables, testdb
+from . import config, exptables, testdb, tower
 from .answer import SYSTEM as BASE_SYSTEM, format_context
 from .retrieve import Hit
 
@@ -44,6 +44,29 @@ Keep the expectation grounded in the tests you cite; present it as what the neig
 EVIDENCE_GUIDE = """
 
 Evidence map across experiments. Questions about a condition are rarely settled by one experiment: gas flames, burning droplets and solid samples each show a different side of it. After you have read the test records you need, call show_evidence_map once. It is an extra chart: still call show_conditions_chart for the single closest experiment exactly as described above, then show_evidence_map to put the tests you rely on from EVERY investigation that bears on the question on one oxygen-pressure map, with the asked-about condition marked. Use it whenever tests from two or more investigations are relevant; gather them generously with one selector per investigation (a window of oxygen and pressure around the condition, or the specific test ids you cite), and give each selector a few words saying why those tests matter. The server looks the tests up; you never supply their numbers. In the answer, refer to the map in one sentence and say what the experiments agree and disagree on."""
+
+PATH_GUIDE = """
+
+Answer path. For every answer that uses PSI material (test records or document excerpts, and that includes answers written from the starting excerpts alone with no other tool call), call show_answer_path once, as your last tool call before writing. Skip it only for a question you answer purely from general knowledge. List each investigation you actually use (at most six), most important first, with:
+- role: "direct" (tested the asked-about thing or close to it), "supporting" (a related fuel, geometry or condition that bears on it) or "context" (background that frames it);
+- takeaway: at most 20 plain words saying what that investigation shows FOR THIS QUESTION, a finding with a number when you have one ("7 of 8 nearest propane flames went out within a minute"), never a description of the experiment;
+- tests: the test ids you rely on from it, when you used test records; cites: the excerpt numbers you use from it.
+Also give bottom_line: the answer in one sentence of at most 28 words. The reader sees a diagram above your answer: their question, the experiments it draws on, and the bottom line. Aim to draw on every investigation that genuinely bears on the question, across fuel types, not only the closest one. Then write the answer as usual; do not describe the diagram."""
+
+PATH_TOOL = {
+    "name": "show_answer_path",
+    "description": "Show the reader how the answer is built: their question, the PSI investigations it draws on (each with a one-line "
+                   "takeaway for this question) and the bottom line, as a left-to-right diagram on the team's map of all 24 studies. "
+                   "Links between the investigations (data reuse, series, same phenomenon) are added by the server.",
+    "input_schema": {"type": "object", "additionalProperties": False, "required": ["bottom_line", "studies"], "properties": {
+        "bottom_line": {"type": "string", "description": "The answer in one sentence, at most 28 words"},
+        "studies": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": False,
+            "required": ["investigation", "role", "takeaway"], "properties": {
+                "investigation": {"type": "string", "description": "Accession or acronym, e.g. 'PSI-159', 'BASS-II', 'FLEX'"},
+                "role": {"type": "string", "enum": ["direct", "supporting", "context"]},
+                "takeaway": {"type": "string", "description": "At most 20 words: what this investigation shows for this question"},
+                "tests": {"type": "array", "items": {"type": "string"}, "description": "Test ids relied on, if any"},
+                "cites": {"type": "array", "items": {"type": "integer"}, "description": "Excerpt numbers used from this investigation"}}}}}}}
 
 EVIDENCE_TOOL = {
     "name": "show_evidence_map",
@@ -381,8 +404,18 @@ def _all_ref(r: dict) -> dict:
             "path": r["source_path"], "page": r["source_page"]}
 
 
-def run_tool(con, name: str, args: dict):
+def run_tool(con, name: str, args: dict, question: str = ""):
     """-> (tool_result_text, events) where events are (event, data) to send to the browser."""
+    if name == "show_answer_path":
+        def tally(acc, ids):
+            want = {re.sub(r"\W", "", i).upper() for i in ids}
+            out = {}
+            for r in _all_rows(con, {"investigation": acc}):
+                if re.sub(r"\W", "", str(r["test_id"])).upper() in want:
+                    out[common_outcome(r)] = out.get(common_outcome(r), 0) + 1
+            return out
+        result, spec = tower.path_spec(args, question, tally)
+        return json.dumps(result, ensure_ascii=False), ([("chart", spec)] if spec["studies"] else [])
     if name == "show_evidence_map":
         result, spec = evidence_map(con, args)
         return json.dumps(result, ensure_ascii=False, default=str), ([("chart", spec)] if spec["points"] else [])
@@ -467,8 +500,9 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
             else f"(No document excerpts matched.)\n\nQuestion: {question}")
     messages = [{"role": "user", "content": user}]
     cat = catalog() if search else ""
-    system = SYSTEM + EVIDENCE_GUIDE + (SEARCH_GUIDE + cat if cat else "")
-    tools = TOOLS + [EVIDENCE_TOOL] + ([SEARCH_TOOL] if cat else [])
+    path = tower.available()
+    system = SYSTEM + EVIDENCE_GUIDE + (PATH_GUIDE if path else "") + (SEARCH_GUIDE + cat if cat else "")
+    tools = TOOLS + [EVIDENCE_TOOL] + ([PATH_TOOL] if path else []) + ([SEARCH_TOOL] if cat else [])
     known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
     for _ in range(max_rounds):
         with client.beta.messages.stream(
@@ -507,7 +541,7 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
                     if args.get("investigation") and not acc:
                         text = f"(Unknown investigation {args['investigation']!r}; searched all investigations.)\n" + text
                 else:
-                    text, events = run_tool(con, u.name, args)
+                    text, events = run_tool(con, u.name, args, question)
                     for ev in events:
                         yield ev
                 results.append({"type": "tool_result", "tool_use_id": u.id, "content": text})

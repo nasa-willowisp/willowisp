@@ -1,0 +1,473 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>PSI-22 Data Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: instrument plate, then the headline V-I result, then stacked reference
+   sections. Parameters keyed blue (the color a clean diffusion flame burns in
+   microgravity), outputs keyed amber (the color soot inception adds). */
+:root{
+  --bg:#f6f7f9; --panel:#fff; --panel-2:#eef1f5;
+  --fg:#15191f; --fg-dim:#5a636f; --fg-mute:#7c8694; --rule:#d6dbe3;
+  --param:#1f5fbf; --param-bg:#e7eefb;
+  --output:#a4610a; --output-bg:#fbf0dd;
+  --warn:#9d2235; --warn-bg:#fae8ea;
+  --grid:#e3e7ee;
+  --font-d:"IBM Plex Sans Condensed",system-ui,sans-serif;
+  --font-b:"IBM Plex Sans",system-ui,-apple-system,sans-serif;
+  --font-m:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e1116; --panel:#161b22; --panel-2:#1c2230;
+  --fg:#e6eaf0; --fg-dim:#98a2b1; --fg-mute:#7d8796; --rule:#2a323d;
+  --param:#7fb2ff; --param-bg:#15243d;
+  --output:#e8ab4e; --output-bg:#33260f;
+  --warn:#ff9fa8; --warn-bg:#3a1b20;
+  --grid:#242c37; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0e1116; --panel:#161b22; --panel-2:#1c2230;
+  --fg:#e6eaf0; --fg-dim:#98a2b1; --fg-mute:#7d8796; --rule:#2a323d;
+  --param:#7fb2ff; --param-bg:#15243d;
+  --output:#e8ab4e; --output-bg:#33260f;
+  --warn:#ff9fa8; --warn-bg:#3a1b20;
+  --grid:#242c37; color-scheme:dark;}
+
+body{background:var(--bg);color:var(--fg);font-family:var(--font-b);font-size:15px;line-height:1.6;
+  -webkit-font-smoothing:antialiased}
+.wrap{max-width:64rem;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:2.5rem 4rem;
+  display:flex;flex-direction:column;gap:2.25rem}
+h1,h2,h3{font-family:var(--font-d);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:2.3rem;font-weight:700;letter-spacing:-.01em}
+h2{font-size:1.4rem;font-weight:600}
+h3{font-size:1rem;font-weight:600}
+p{margin:0}
+code,.m{font-family:var(--font-m);font-size:.86em}
+code{background:var(--panel-2);padding:.1em .34em;border-radius:3px;word-break:break-word}
+a{color:var(--param)}
+section{display:flex;flex-direction:column;gap:.9rem;min-width:0}
+.eyebrow{font-family:var(--font-m);font-size:.72rem;letter-spacing:.11em;text-transform:uppercase;color:var(--fg-dim)}
+
+.plate{background:var(--panel);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+.plate-top{padding:1.25rem 1.35rem;display:flex;flex-direction:column;gap:.5rem;border-bottom:1px solid var(--rule)}
+.sub{color:var(--fg-dim);font-size:1.02rem}
+.grid-cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(12.5rem,1fr));gap:0;margin-top:-1px}
+.cell{padding:.8rem 1.35rem;border-top:1px solid var(--rule);border-right:1px solid var(--rule);min-width:0}
+.cell dt{font-family:var(--font-m);font-size:.68rem;letter-spacing:.09em;text-transform:uppercase;color:var(--fg-dim);margin-bottom:.2rem}
+.cell dd{margin:0;font-weight:500;font-variant-numeric:tabular-nums;overflow-wrap:break-word}
+
+.lede{background:var(--param-bg);border:1px solid var(--param);border-left-width:4px;border-radius:4px;
+  padding:1.1rem 1.3rem;display:flex;flex-direction:column;gap:.55rem}
+.lede .tag{font-family:var(--font-m);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--param);font-weight:500}
+.ratio{display:flex;flex-wrap:wrap;gap:1.75rem;align-items:flex-end}
+.big{font-family:var(--font-d);font-size:2.4rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.big small{font-family:var(--font-b);font-size:.9rem;font-weight:400;color:var(--fg-dim);display:block;margin-top:.3rem}
+
+.chartbox{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:1.1rem 1.2rem;
+  display:flex;flex-direction:column;gap:.7rem}
+svg.chart{width:100%;height:auto;display:block;overflow:visible}
+.ct{font-family:var(--font-m);font-size:9.5px;fill:var(--fg-mute)}
+.ct-strong{font-family:var(--font-b);font-size:10.5px;fill:var(--fg-dim);font-weight:500}
+.annot{font-family:var(--font-b);font-size:10px;font-weight:500}
+circle.pt{cursor:pointer}
+circle.pt:hover{r:6}
+
+.scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:4px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:.86rem;min-width:42rem}
+th,td{text-align:left;padding:.55rem .75rem;border-bottom:1px solid var(--rule);vertical-align:top}
+thead th{font-family:var(--font-m);font-size:.67rem;letter-spacing:.07em;text-transform:uppercase;color:var(--fg-dim);
+  font-weight:500;background:var(--panel-2);position:sticky;top:0;white-space:nowrap}
+tbody tr:last-child td{border-bottom:none}
+td:first-child{font-weight:500}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+table.tight{min-width:26rem;font-size:.84rem}
+.pill{display:inline-block;font-family:var(--font-m);font-size:.7rem;padding:.1rem .4rem;border-radius:3px;white-space:nowrap;font-weight:500}
+.no{background:var(--warn-bg);color:var(--warn)}
+.yes{background:var(--param-bg);color:var(--param)}
+.part{background:var(--output-bg);color:var(--output)}
+.key-p{border-left:3px solid var(--param)}
+.key-o{border-left:3px solid var(--output)}
+
+pre.tree,pre.cmd{border:1px solid var(--rule);border-radius:4px;padding:1rem 1.1rem;margin:0;overflow-x:auto;
+  font-family:var(--font-m);font-size:.79rem;line-height:1.7}
+pre.tree{background:var(--panel)} pre.cmd{background:var(--panel-2);font-size:.77rem}
+.cmt{color:var(--fg-dim)} .lit{color:var(--warn)}
+ol.gaps,ul.plain{margin:0;padding-left:1.3rem;display:flex;flex-direction:column;gap:.5rem}
+ol.gaps li::marker{font-family:var(--font-m);color:var(--fg-dim);font-size:.85em}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:1rem}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:1rem 1.1rem;
+  display:flex;flex-direction:column;gap:.45rem;min-width:0}
+.card.p{border-top:3px solid var(--param)} .card.o{border-top:3px solid var(--output)}
+.card .n{font-family:var(--font-m);font-size:.88rem;font-weight:500;word-break:break-all}
+.card .d{font-size:.85rem;color:var(--fg-dim)}
+hr{border:none;border-top:1px solid var(--rule);margin:0}
+.foot{color:var(--fg-dim);font-size:.84rem}
+.decode{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem;font-size:.87rem;align-items:baseline}
+.decode .k{font-family:var(--font-m);font-weight:500;color:var(--param);white-space:nowrap}
+</style>
+
+<div class="wrap">
+
+<header class="plate">
+  <div class="plate-top">
+    <div class="eyebrow">NASA PSI · ACME · Combustion Integrated Rack</div>
+    <h1>PSI-22 · E-FIELD Flames</h1>
+    <p class="sub">Advanced Combustion via Microgravity Experiments — Electric-Field Effects on Laminar Diffusion Flames</p>
+  </div>
+  <dl class="grid-cells">
+    <div class="cell"><dt>Principal investigator</dt><dd>Derek Dunn-Rankin<br><span class="foot">UC Irvine</span></dd></div>
+    <div class="cell"><dt>Project scientist</dt><dd>Dennis P. Stocker<br><span class="foot">NASA Glenn</span></dd></div>
+    <div class="cell"><dt>Platform</dt><dd>ISS · Increments 55–57<br><span class="foot">CIR + ACME insert</span></dd></div>
+    <div class="cell"><dt>Campaign</dt><dd class="num">14 Mar – 17 May 2018<br>26 Sep – 15 Nov 2018</dd></div>
+    <div class="cell"><dt>Flames ignited</dt><dd class="num">219<br><span class="foot">120 coflow / 99 gas-jet</span></dd></div>
+    <div class="cell"><dt>Versions</dt><dd class="num">7 <span class="foot">(v7 added nothing)</span></dd></div>
+    <div class="cell"><dt>Unique files</dt><dd class="num">2,554</dd></div>
+    <div class="cell"><dt>Total size</dt><dd class="num">949.92 GB</dd></div>
+    <div class="cell"><dt>DOI</dt><dd class="m">10.60555/se5a-8c73</dd></div>
+    <div class="cell"><dt>License</dt><dd>CC0-1.0 · 0 restricted files</dd></div>
+  </dl>
+</header>
+
+<div class="lede">
+  <div class="tag">The ingest shortcut</div>
+  <div class="ratio">
+    <div class="big">&lt;2 MB<small>Every control parameter for all 204 tests<br>(<code>_VoltageSweep.txt</code> + <code>_mfcSetpoints.csv</code>)</small></div>
+    <div class="big">1.6 GB<small>…plus the full 125 Hz response<br>(<code>_data.csv</code>)</small></div>
+    <div class="big" style="color:var(--fg-dim)">936 GB<small>imagery you can skip entirely</small></div>
+  </div>
+  <p>A complete quantitative parameter → response dataset is extractable without touching
+  the image archives, which are 98.5% of the record.</p>
+</div>
+
+<section>
+  <span class="eyebrow">What the experiment does</span>
+  <h2>Voltage as a stand-in for gravity</h2>
+  <p>A small laminar gaseous diffusion flame burns on one of two burners — a coflow burner in round 1,
+  a 2.1 mm gas-jet burner in round 2. A flat circular copper <strong>mesh electrode sits 35 mm
+  downstream of the burner tip</strong>, driven to ±10 kV relative to the burner. Flames chemi-ionize,
+  so the field pulls those ions toward the mesh; the ions drag neutral gas with them — an
+  <strong>ion-driven wind</strong> that puts a body force on the flame, mimicking or cancelling
+  buoyancy. That makes <strong>applied voltage the partial-gravity proxy knob</strong>, which is why
+  this investigation matters for the Moon-surface gap in PSI.</p>
+  <p>Each test ignites a flame, holds steady flow, then runs a programmed voltage waveform — a
+  staircase (e.g. 500 → 10,000 V in 500 V steps, 3 s each) or a linear ramp — while recording
+  <strong>ion current through the flame at 125 Hz</strong> plus three filtered photomultipliers, five
+  thermopile radiometers, pressures and temperatures. Three cameras record flame shape, lift-off, soot
+  luminosity and CH* chemiluminescence.</p>
+  <p class="foot">Note on field strength: the dataset parameterizes <strong>mesh voltage in volts, never
+  V/m</strong>. The gap is fixed at 35 mm, so E ≈ V / 0.035 m → up to ~286 kV/m nominal — but that
+  division is an inference. No file states a field strength.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Headline result · extracted from real files</span>
+  <h2>Ion current vs. mesh voltage, test 18319A1</h2>
+  <p class="foot">15 Nov 2018 · gas-jet 2.1 mm · 100% C₂H₄ · positive mesh ·
+  <code>efieldMinVoltage:500, efieldMaxVoltage:10000, efieldStepVoltage:500, efieldStepDurationSecs:3</code>
+  · 22,843 rows over 17:37:48 → 17:41:01. Current converted as <code>1000 × V / 162</code>; mesh voltage
+  from column <code>EfieldVoltage</code>.</p>
+  <div class="chartbox">
+    <svg class="chart" viewBox="0 0 600 272" role="img" aria-label="Ion current rises to a plateau near 2.7 to 3.0 microamps between 5 and 7.5 kilovolts, then jumps by an order of magnitude above 8 kilovolts.">
+      <!-- breakdown band -->
+      <rect x="506.7" y="16" width="69.3" height="220" fill="var(--output)" opacity="0.1"/>
+      <!-- gridlines -->
+      <g stroke="var(--grid)" stroke-width="1">
+        <line x1="56" y1="236" x2="576" y2="236"/>
+        <line x1="56" y1="181" x2="576" y2="181"/>
+        <line x1="56" y1="126" x2="576" y2="126"/>
+        <line x1="56" y1="71"  x2="576" y2="71"/>
+        <line x1="56" y1="16"  x2="576" y2="16"/>
+      </g>
+      <!-- y labels -->
+      <g class="ct" text-anchor="end">
+        <text x="48" y="239">0</text><text x="48" y="184">4</text>
+        <text x="48" y="129">8</text><text x="48" y="74">12</text><text x="48" y="19">16</text>
+      </g>
+      <text class="ct-strong" x="56" y="258" text-anchor="start">Measured mesh voltage (kV)</text>
+      <text class="ct-strong" x="10" y="14" text-anchor="start">Ion current (µA)</text>
+      <!-- x ticks -->
+      <g class="ct" text-anchor="middle">
+        <text x="56" y="249">0</text><text x="171.6" y="249">2</text><text x="287.1" y="249">4</text>
+        <text x="402.7" y="249">6</text><text x="518.2" y="249">8</text>
+      </g>
+      <!-- plateau marker -->
+      <line x1="351.2" y1="198.2" x2="466.2" y2="194.6" stroke="var(--fg-mute)" stroke-width="1" stroke-dasharray="3 3"/>
+      <text class="annot" x="408" y="188" text-anchor="middle" fill="var(--fg-dim)">saturation plateau ~2.7–3.0 µA</text>
+      <text class="annot" x="541" y="30" text-anchor="middle" fill="var(--output)">breakdown</text>
+      <text class="annot" x="541" y="43" text-anchor="middle" fill="var(--output)">&gt; 8 kV</text>
+      <!-- series -->
+      <polyline fill="none" stroke="var(--param)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"
+        points="77.2,234.7 92.2,234.0 120.9,229.6 178.6,219.8 236.2,210.5 293.8,201.4 351.2,198.2 408.8,199.0 466.2,194.6 518.7,147.3 522.9,58.9 548.9,31.7 567.7,41.8"/>
+      <g fill="var(--param)" stroke="var(--panel)" stroke-width="2">
+        <circle class="pt" cx="77.2"  cy="234.7" r="4.5"><title>367 V → 0.098 µA</title></circle>
+        <circle class="pt" cx="92.2"  cy="234.0" r="4.5"><title>626 V → 0.144 µA</title></circle>
+        <circle class="pt" cx="120.9" cy="229.6" r="4.5"><title>1124 V → 0.462 µA</title></circle>
+        <circle class="pt" cx="178.6" cy="219.8" r="4.5"><title>2122 V → 1.176 µA</title></circle>
+        <circle class="pt" cx="236.2" cy="210.5" r="4.5"><title>3119 V → 1.853 µA</title></circle>
+        <circle class="pt" cx="293.8" cy="201.4" r="4.5"><title>4115 V → 2.514 µA</title></circle>
+        <circle class="pt" cx="351.2" cy="198.2" r="4.5"><title>5110 V → 2.752 µA</title></circle>
+        <circle class="pt" cx="408.8" cy="199.0" r="4.5"><title>6106 V → 2.692 µA</title></circle>
+        <circle class="pt" cx="466.2" cy="194.6" r="4.5"><title>7100 V → 3.014 µA</title></circle>
+        <circle class="pt" cx="518.7" cy="147.3" r="4.5"><title>8008 V → 6.450 µA</title></circle>
+        <circle class="pt" cx="522.9" cy="58.9"  r="4.5"><title>8081 V → 12.877 µA</title></circle>
+        <circle class="pt" cx="548.9" cy="31.7"  r="4.5"><title>8530 V → 14.859 µA</title></circle>
+        <circle class="pt" cx="567.7" cy="41.8"  r="4.5"><title>8857 V → 14.123 µA</title></circle>
+      </g>
+    </svg>
+    <p class="foot">A clean sub-saturation rise, a plateau from roughly 5 to 7.5 kV, then an abrupt
+    order-of-magnitude jump above ~8 kV while the measured voltage stops tracking the command — most
+    likely corona or breakdown, or the supply hitting a current limit. That is inferred; the record
+    does not say. This is exactly the "voltage–current curves revealing ion-driven convection effects"
+    the metadata promises, and it is fully machine-derivable.</p>
+  </div>
+  <details>
+    <summary class="foot" style="cursor:pointer">Table view — the 13 extracted points</summary>
+    <div class="scroll" style="margin-top:.6rem"><table class="tight">
+      <thead><tr><th>Commanded (V)</th><th>Measured (V)</th><th>Mean ion current (µA)</th></tr></thead>
+      <tbody>
+        <tr><td class="num">184</td><td class="num">367</td><td class="num">0.098</td></tr>
+        <tr><td class="num">496</td><td class="num">626</td><td class="num">0.144</td></tr>
+        <tr><td class="num">999</td><td class="num">1124</td><td class="num">0.462</td></tr>
+        <tr><td class="num">2005</td><td class="num">2122</td><td class="num">1.176</td></tr>
+        <tr><td class="num">2997</td><td class="num">3119</td><td class="num">1.853</td></tr>
+        <tr><td class="num">3996</td><td class="num">4115</td><td class="num">2.514</td></tr>
+        <tr><td class="num">5004</td><td class="num">5110</td><td class="num">2.752</td></tr>
+        <tr><td class="num">5998</td><td class="num">6106</td><td class="num">2.692</td></tr>
+        <tr><td class="num">7000</td><td class="num">7100</td><td class="num">3.014</td></tr>
+        <tr><td class="num">7999</td><td class="num">8008</td><td class="num">6.450</td></tr>
+        <tr><td class="num">8502</td><td class="num">8081</td><td class="num">12.877</td></tr>
+        <tr><td class="num">9497</td><td class="num">8530</td><td class="num">14.859</td></tr>
+        <tr><td class="num">9998</td><td class="num">8857</td><td class="num">14.123</td></tr>
+      </tbody>
+    </table></div>
+  </details>
+</section>
+
+<section>
+  <span class="eyebrow">Storage layout</span>
+  <h2>Five folders, and <code>Raw Data/</code> is completely flat</h2>
+  <pre class="tree">/Home/psi-data/PSI-22/
+├── Engineering Documents/          1 file        7.5 MB
+├── Experimental table/             1 file        2,493 B
+├── Raw Data/                   2,547 files  949,916.9 MB   <span class="cmt">&lt;-- everything, no sub-folders</span>
+├── Representative Image(s)/        4 files      350.7 KB
+└── metadata/                       1 file       14,390 B</pre>
+  <div class="scroll"><table class="tight">
+    <thead><tr><th>Ext</th><th>Count</th><th>Size</th><th>What it is</th></tr></thead>
+    <tbody>
+      <tr><td class="m">.zip</td><td class="num">906</td><td class="num">935,718 MB</td><td>image archives (HOBJ/TIFF) + 20 drawing bundles</td></tr>
+      <tr><td class="m">.txt</td><td class="num">645</td><td class="num">8.7 MB</td><td><strong>VoltageSweep params</strong>, TP timing, Comments, FOMA, camera config</td></tr>
+      <tr><td class="m">.csv</td><td class="num">408</td><td class="num">1,512.9 MB</td><td><strong><code>_data.csv</code> (125 Hz)</strong> + <code>_mfcSetpoints.csv</code></td></tr>
+      <tr><td class="m">.mp4</td><td class="num">221</td><td class="num">12,483 MB</td><td>ground-recorded ops-camera video</td></tr>
+      <tr><td class="m">.mdipsug</td><td class="num">196</td><td class="num">52.4 MB</td><td>per-image camera metadata, later format</td></tr>
+      <tr><td class="m">.metadata</td><td class="num">85</td><td class="num">21.3 MB</td><td>per-image camera metadata, earlier format</td></tr>
+      <tr><td class="m">.log</td><td class="num">49</td><td class="num">12.6 MB</td><td><strong>ACME.log / IPSUG.log</strong> — authoritative as-run record</td></tr>
+      <tr><td class="m">.pdf</td><td class="num">34</td><td class="num">99.6 MB</td><td>documentation, incl. the two data dictionaries</td></tr>
+      <tr><td class="m">.xlsx</td><td class="num">2</td><td class="num">4.5 MB</td><td>flow/pressure conversion + <strong>header enum decoder</strong></td></tr>
+      <tr><td class="m">.errors</td><td class="num">2</td><td class="num">11.2 MB</td><td><code>_data.csv.ERRORS</code> — rejected rows (inferred)</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Test-point ID: <code>YYDDD</code> + letter + digit</h3>
+  <div class="decode">
+    <span class="k">18073A3</span><span>= year 20<strong>18</strong>, day-of-year <strong>073</strong> (14 Mar 2018), test series <strong>A</strong>, repeat <strong>3</strong></span>
+  </div>
+  <p class="foot">Caveats the source PDF documents: the day is <strong>not rolled over</strong> when ops
+  run past midnight; letters <strong>I, O and E are never used</strong>; letters are skipped for
+  planned-but-unrun tests. 228 distinct base test IDs exist in the manifest against 219 flames ignited.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Parameters · set by the experimenter</span>
+  <h2>Independent variables</h2>
+  <p>Ranges below were measured from the 201 <code>_VoltageSweep.txt</code> files and 204
+  <code>_mfcSetpoints.csv</code> headers actually downloaded — not from prose.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Parameter</th><th>Units</th><th>Values observed</th><th>Where stored</th><th>Readable</th></tr></thead>
+    <tbody>
+      <tr class="key-p"><td>Mesh voltage, min</td><td class="m">V</td><td class="num">−10000 … +5900 <span class="foot">(27 distinct)</span></td><td><code>_VoltageSweep.txt</code> → <code>efieldMinVoltage</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Mesh voltage, max</td><td class="m">V</td><td class="num">−8000 … +10000 <span class="foot">(43 distinct)</span></td><td>same → <code>efieldMaxVoltage</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Step size / duration / cycles</td><td class="m">V, s, —</td><td class="num">−3000…+2800 · 0.4–15 s · 1–5 cycles</td><td>same → <code>efieldStepVoltage</code>, <code>efieldStepDurationSecs</code>, <code>efieldCycles</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Ramp rate</td><td class="m">V/s</td><td class="num">0 ×126, ±100…700 — <strong>75 tests used ramp instead of staircase</strong></td><td>same → <code>efieldRampRatePerSec</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Initial bias before sweep</td><td class="m">V</td><td class="num">−3500 … +2000 <span class="foot">(21 distinct)</span></td><td>same → <code>efieldInitializeVolts</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td><strong>As-run</strong> voltage commands</td><td class="m">V</td><td><code>EFieldSteppedSignal(minVoltage:-10000,…)</code></td><td><code>ACME.log</code>, <code>~</code>-delimited — <strong>the authoritative source</strong></td><td><span class="pill yes">regex</span></td></tr>
+      <tr class="key-p"><td>Mesh polarity</td><td>+ / −</td><td class="num">115 positive / 89 negative</td><td>3 places: experimental-table column, <code>EFieldPol: 1|2</code> in row 1 of every CSV, <code>ACME.log</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Mesh position</td><td class="m">mm</td><td><code>EField: 1</code> = 35 mm in all 204 tests</td><td>row-1 CSV header; <strong>enum legend only in PDF/xlsx</strong></td><td><span class="pill part">enum</span></td></tr>
+      <tr class="key-p"><td>Fuel type &amp; bottle mix</td><td>—</td><td class="num">CH₄ 100% ×72 · C₂H₄ 100% ×53 · CH₄/N₂ 40/60 ×49 · C₂H₄/N₂ 30/70 ×30</td><td>row-1 header <code>MFCA3 Gas</code> enum; also experimental table</td><td><span class="pill yes">enum</span></td></tr>
+      <tr class="key-p"><td>Fuel concentration (N₂ dilution)</td><td>vol frac</td><td class="num">0.25 · 0.3 · 0.4 · 0.5 · 0.7 · 0.8 · 1.0</td><td><code>_VoltageSweep.txt</code> → <code>concentrationInitial/Final</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Fuel jet velocity</td><td class="m">m/s</td><td class="num">0.09 – 0.43 <span class="foot">(21 distinct)</span></td><td>same → <code>velocityMixIgnitionMPerSec</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Coflow air velocity</td><td class="m">m/s</td><td class="num">0 ×126 (gas-jet) · 0.031 ×72 (coflow) · 0.19 · 0.31</td><td>same → <code>velocityAirIgnitionMPerSec</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Oxidizer composition</td><td>—</td><td class="num">O₂/N₂ 21/79 ×150 · 30/70 ×54</td><td>row-1 header <code>MFCA1 Gas</code> enum</td><td><span class="pill yes">enum</span></td></tr>
+      <tr class="key-p"><td>Burner</td><td>—</td><td class="num">Coflow ×116 · Gas-jet 2.1 mm ×88</td><td>row-1 header <code>Burner: 3|5</code></td><td><span class="pill yes">enum</span></td></tr>
+      <tr class="key-p"><td>Burner geometry</td><td class="m">m²</td><td class="num">coflow inner 3.66e-6 · annulus 4.86e-4</td><td><strong>prose</strong> in interpretation PDF p.8–9 + xlsx formulas</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-p"><td>Gas correction factors</td><td>—</td><td class="num">CH₄ 0.7787 · C₂H₄ 0.6062 · O₂ 0.9779 · N₂ 1</td><td><code>ACMEFlowCalculator.xlsx</code> sheet <code>Tables</code></td><td><span class="pill part">xlsx</span></td></tr>
+      <tr class="key-p"><td>PMT / intensifier gains</td><td class="m">V, counts</td><td class="num">pmt1 3.5–6.75 · pmt2 2.0–7.5 · pmt3 3.25–7.25 · intens. 5500–60000</td><td><code>_VoltageSweep.txt</code> and row-1 CSV header</td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>DataCam exposure</td><td class="m">µs</td><td class="num">500 – 2,000,000</td><td><code>_VoltageSweep.txt</code>; per-image truth in <code>.mdipsug</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Igniter settings</td><td class="m">V, ms</td><td class="num">3.75 V · 2000 ms · position 2410 <span class="foot">(all 200)</span></td><td><code>_VoltageSweep.txt</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-p"><td>Camera lens/filter per day</td><td>counts</td><td class="num">zoom 7500 · focus 17000 · filter 2</td><td><code>AcmeCameraConfigure_FusedSilica_&lt;YYDDD&gt;.txt</code> <span class="foot">(18 files)</span></td><td><span class="pill yes">yes</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <span class="eyebrow">Outputs · measured</span>
+  <h2>Response variables</h2>
+  <p>Every column of <code>_data.csv</code> is <strong>raw volts</strong> — no units, no header units, no
+  embedded conversion. The conversions exist only inside <code>ACME-DOC-010_D.pdf</code> §10.2.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Output</th><th>Units / conversion</th><th>Instrument</th><th>Where stored</th><th>Readable</th></tr></thead>
+    <tbody>
+      <tr class="key-o"><td><strong>Chemi-ion current</strong><br><span class="foot">the headline measurement</span></td><td class="m">µA = 1000 × V / 162 <span class="foot">(±25 µA)</span></td><td>shunt between grid and burner, UEI DNx-AI-207</td><td><code>_data.csv</code> → <code>IonCurrent</code>, 125 Hz</td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-o"><td>Mesh HV, measured</td><td class="m">V = 2486.1795·v + 141.9733</td><td>indirect HV monitor</td><td><code>_data.csv</code> → <code>EfieldVoltage</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-o"><td>Mesh HV, commanded</td><td class="m">quadratic, polarity-specific</td><td>DNx-AO-333</td><td><code>_data.csv</code> → <code>EfieldSetpointOut</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-o"><td>OH* chemiluminescence @310 nm</td><td class="m">W/cm²</td><td>PMT1 + 310 nm bandpass</td><td><code>_data.csv</code> → <code>PMT1</code></td><td><span class="pill part">gain poly</span></td></tr>
+      <tr class="key-o"><td>Broadband luminosity</td><td class="m">W/cm²</td><td>PMT2 + fused-silica/ND window</td><td><code>_data.csv</code> → <code>PMT2</code></td><td><span class="pill part">gain poly</span></td></tr>
+      <tr class="key-o"><td>CH* chemiluminescence @430 nm</td><td class="m">W/cm²</td><td>PMT3 + 430 nm bandpass</td><td><code>_data.csv</code> → <code>PMT3</code></td><td><span class="pill part">gain poly</span></td></tr>
+      <tr class="key-o"><td>Radiant emission, 5 positions</td><td class="m">W/cm², linear per channel</td><td>Dexter thermopiles XP-0055/0156, DX-0869</td><td><code>_data.csv</code> → <code>Radiometer±60</code>, <code>±30</code>, <code>Center</code>, <code>Offset</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-o"><td>Burner temperature</td><td class="m">°C</td><td>Type-K — <strong>round 2 only</strong></td><td><code>_data.csv</code> → <code>TCBurner</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-o"><td>Pressures</td><td class="m">psia = (v − 0.5) × 14.5038 × 10/4</td><td>Measurement Specialties EPRB-2 ×3</td><td><code>_data.csv</code> → <code>PTA1/2/3</code> <span class="foot">(15.23–15.51 psia measured)</span></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-o"><td>Measured gas flows</td><td class="m">SLPM = v/5 × full-scale</td><td>Teledyne Hastings HFC-D-302 ×3</td><td><code>_data.csv</code> → <code>MFCA1StaticMixerFlow</code>, <code>MFCA2BypassFlow</code>, <code>MFCA3FuelFlow</code></td><td><span class="pill yes">yes</span></td></tr>
+      <tr class="key-o"><td>CIR facility pressures &amp; temps</td><td class="m">psia / °C, 1 Hz + 30 Hz</td><td>CIR FOMA Control Unit</td><td><code>_ACME_CAM3_Exposures.txt</code> — a 180-column CSV despite the name. <strong>Only 23 of 228 tests</strong></td><td><span class="pill part">23 tests</span></td></tr>
+      <tr class="key-o"><td>Flame shape / height / lift-off / soot volume fraction</td><td>px → mm</td><td>ACME DataCam 1360×1024 12-bit Bayer</td><td><code>_ACME.zip</code> → <code>.hobj</code> Halcon objects, 2,791,529 B each</td><td><span class="pill no">image analysis</span></td></tr>
+      <tr class="key-o"><td>CH* flame imaging, 23 fps</td><td>—</td><td>CFI intensified camera, Mono16</td><td><code>_Intensifier.zip</code> → <code>.tiff</code></td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-o"><td>Backlit extinction imaging</td><td>—</td><td>HiBMs + collimated red illumination</td><td><code>_HiBMS.zip</code> — PDF warns the mesh bracket <strong>blocked the illumination</strong></td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-o"><td>Ignition / extinction events, image counts</td><td>timestamps</td><td>flight software</td><td><code>_TP.txt</code>, fixed-label text (<code>***</code> = step not reached)</td><td><span class="pill part">regex</span></td></tr>
+      <tr class="key-o"><td>Flame response time to field forcing</td><td class="m">s</td><td>derived from ion current vs. waveform</td><td><strong>not stored</strong> — must be computed</td><td><span class="pill no">derive</span></td></tr>
+      <tr class="key-o"><td>Extinction limits, near-limit lifted flames</td><td>—</td><td>science conclusion</td><td><strong>in no data file</strong> — objective text and publications only</td><td><span class="pill no">no</span></td></tr>
+      <tr class="key-o"><td>Acceleration environment</td><td class="m">g</td><td>CIR 3-axis SAMS head</td><td><strong>not in PSI-22 at all</strong> — <code>pims.grc.nasa.gov/ftp/pad</code></td><td><span class="pill no">external</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <span class="eyebrow">Per-file guide</span>
+  <h2>The four families that matter</h2>
+  <div class="two">
+    <div class="card p"><span class="n">&lt;TESTID&gt;_VoltageSweep.txt</span>
+      <span class="d">~1.7 KB. 60 lines of <code>key:value,</code> — the planned test script. <strong>Two schema
+      variants:</strong> 128 files use <code>bracketingImagesPerExposure…</code>, 72 older files use
+      <code>bracketedExposureStartUsec…</code>. Numbers appear as both <code>0.19</code> and
+      <code>.19</code>, booleans as both <code>false</code> and <code>TRUE</code>.</span></div>
+    <div class="card p"><span class="n">&lt;TESTID&gt;_mfcSetpoints.csv</span>
+      <span class="d">~2 KB. Line 1 is the full config header (fuel enums, polarity, burner, PMT gains,
+      MFC full scales). Rows are event-driven, not periodic. <strong>The cheapest machine-readable source
+      of per-test configuration</strong> — 2 KB versus 8 MB.</span></div>
+    <div class="card p"><span class="n">YYYY-MM-DD_hh-mmACME.log</span>
+      <span class="d"><code>timestamp~category~message</code>. The <strong>authoritative as-run record</strong>
+      — the PDF says the <code>VoltageSweep</code> files "were not always saved as intended and were
+      sometimes corrected after the fact." Timestamp is software start time, not test time.</span></div>
+    <div class="card o"><span class="n">&lt;TESTID&gt;_data.csv</span>
+      <span class="d">~8 MB. Line 1 config header, line 2 the 36 column names, then 125 Hz raw volts with
+      time as <code>HH:MM:SS:mmm</code> and <strong>no date</strong> — take it from line 1. Columns
+      <code>TCA</code>–<code>TCD</code> must be ignored: no thermocouple rake was installed.</span></div>
+  </div>
+  <p class="foot"><strong>Read first:</strong> <code>E-FIELD Flames data interpretation document.pdf</code>
+  (39 pp) is the only narrative data guide — test log table, HOBJ import recipe, QtOMA2 install.
+  <code>ACME-DOC-010_D.pdf</code> (144 pp) is the real data dictionary: §10.1 header enums, §10.2
+  per-column conversions. <code>ACMEFlowCalculator.xlsx</code> sheet <code>HeaderTables</code> holds a
+  complete machine-readable copy of every header enum — the easiest decoder.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Gaps &amp; gotchas</span>
+  <h2>What will bite you</h2>
+  <h3>Missing data</h3>
+  <ol class="gaps">
+    <li><strong>Test day 18274</strong> (1 Oct 2018, 30% C₂H₄ gas-jet, 11 flames) has <strong>no
+      non-imaging data whatsoever</strong> — no <code>data.csv</code>, no <code>mfcSetpoints.csv</code>,
+      no <code>VoltageSweep.txt</code>, no <code>TP.txt</code>, no log. Imagery only.</li>
+    <li><code>ACME.log</code> is <strong>missing for 4 test days</strong> (18073, 18078, 18130, 18274).
+      Since the PDF declares the log authoritative, those days' parameters rest on the admittedly
+      unreliable <code>VoltageSweep.txt</code> files.</li>
+    <li>CIR/FOMA facility data exists for <strong>23 of 228 tests</strong>, all on three days — so
+      facility pressures and chamber thermistors cover ~10% of the campaign.</li>
+    <li>Science-level outputs — flame height, lift-off, soot volume fraction, extinction limits,
+      response times — are <strong>nowhere tabulated</strong>. This is a raw-data deposit.</li>
+    <li>Referenced but absent: the <strong>Final Report</strong>, the <strong>Experimental Procedure</strong>
+      (the only reference for the <code>VoltageSweep</code> field names), and all per-day hand notes.
+      The radiometer and PMT coefficients do survive inside DOC-010 §10.2, so calibration is not lost.</li>
+  </ol>
+  <h3>Manifest traps</h3>
+  <ol class="gaps">
+    <li><code>added</code> on the current version is <strong>0</strong> — you must union all 7 versions.</li>
+    <li>v1's <code>added</code> list contains <strong>86 duplicated paths, up to 15 copies each</strong>
+      (all <code>.log</code>). 3,257 records collapse to <strong>2,554 unique paths</strong>. Dedupe by
+      <code>remote_path</code>.</li>
+    <li><strong>Zero-byte files exist</strong> — including <code>18298D1A_HiBMS</code> with no extension
+      at all. Always check <code>file_size</code> before downloading.</li>
+    <li><strong>Filename typos are everywhere:</strong> <code>_Intentisier.zip</code>,
+      <code>_Intenifier.zip</code>, <code>_Intensifer.zip</code>, <code>_ALl.zip</code>,
+      <code>18290_HIBMS.zip</code>, <code>_CM3_</code> for <code>_CAM3_</code>, and literally
+      <code>18274D1_for 18274D1_ACME.zip</code>. Family regexes need fuzzy matching.</li>
+    <li>130 of 143 HiBMS files carry a <strong>trailing <code>A</code></strong> on the test ID; 13 do not.
+      Don't assume the suffix.</li>
+    <li>3 <code>VoltageSweep.txt</code> files <strong>disagree with their own filename</strong>, and
+      <code>18319U1_VoltageSweep.txt</code> is truncated to a single field.</li>
+  </ol>
+  <h3>Interpretation traps</h3>
+  <ol class="gaps">
+    <li><code>EfieldSetpointOut</code> <strong>parks at 9.99 V when the HV supply is disabled</strong> —
+      applying the quadratic naively yields a phantom "10,561 V". Always gate on
+      <code>EfieldVoltage</code> and <code>EFieldEnable</code> in the log.</li>
+    <li>PMT conversions are <strong>gain-dependent polynomials published only at discrete gains</strong>
+      (3, 4, 5, 5.5 V…). A gain of 4.75 V — common in these tests — has <strong>no published
+      polynomial</strong>.</li>
+    <li>Header fields are bare integer enums with <strong>no legend in the file</strong>
+      (<code>Burner: 5</code>, <code>MFCA3 Gas: 4</code>).</li>
+    <li>DataCam images are <strong>vertically mirrored</strong> (turning mirror), 12-bit in 16-bit
+      containers so they look black, and accumulate radiation hot pixels over the mission — "a star
+      field within the combustion chamber." Zoom is not reproducible, so <strong>spatial scale must be
+      derived per test day from the burner itself</strong>: the usual scaling target was removed because
+      it interfered with the mesh.</li>
+    <li><code>FrameRate</code> in camera metadata (30.0003 fps) <strong>is wrong whenever exposure is
+      long</strong> — 100,000 µs exposure gives ~10 fps actual. Use <code>DeltaMilliseconds</code>.</li>
+    <li>MFC readings are SLPM referenced to 0 °C / 760 torr and calibrated for N₂. Converting to velocity
+      needs the gas correction factor <em>and</em> the burner area, <strong>neither of which is in any
+      data file</strong>. A spot check gave ~0.24 m/s against a commanded 0.19 m/s.</li>
+    <li>The experimental table is a flattened merged-cell Word table: multi-value days spill onto rows
+      with every other field blank, footnotes are stuffed into the <code>Notes</code> column, and the
+      <strong>18319 block is duplicated verbatim</strong>. Forward-fill; don't trust row counts.</li>
+  </ol>
+</section>
+
+<section>
+  <span class="eyebrow">Reproduce it</span>
+  <h2>Verified commands</h2>
+  <pre class="cmd"><span class="cmt"># metadata + full version history (added is 0 on the current version)</span>
+curl -s 'https://psi.nasa.gov/geode-py/ws/repo/investigations/PSI-22/versions' -o versions.json
+
+<span class="cmt"># reconstruct the current manifest: union of per-version `added`, dedup by remote_path</span>
+python3 -I -c "
+import json
+v=json.load(open('versions.json'))['versions']; allf={}
+for ver in v:
+    for f in ver['added']: allf[f['remote_path']]=f
+    for f in ver.get('removed',[]): allf.pop(f['remote_path'],None)
+print(len(allf), sum(f['file_size'] for f in allf.values())/1e9)"
+<span class="cmt"># -> 2554 949.92</span>
+
+<span class="cmt"># single-file download; file= takes the BARE file_name</span>
+dl(){ curl -s -L -G --data-urlencode "file=$1" \
+       'https://psi.nasa.gov/geode-py/ws/studies/PSI-22/download' -o "$2"; }
+
+dl 'E-FIELD Flames data interpretation document.pdf' data_interp.pdf   <span class="cmt"># read this first</span>
+dl 'ACMEFlowCalculator.xlsx'                         calc.xlsx         <span class="cmt"># enum decoder</span>
+dl '18319A1_data.csv'                                18319A1_data.csv  <span class="cmt"># the V-I curve above</span>
+dl '2018-10-17_12-26ACME.log'                        acme.log
+
+<span class="cmt"># bulk-pull every parameter file: 201 + 204 files, ~1.6 MB total</span>
+cat vs_list.txt | xargs -P 10 -I{} sh -c \
+  'curl -s -L -G --data-urlencode "file={}" \
+   "https://psi.nasa.gov/geode-py/ws/studies/PSI-22/download" -o "vs/{}"'</pre>
+</section>
+
+<hr>
+<p class="foot">Willowisp · NASA Space Apps Challenge 2026 · <i>Flame in Freefall</i>. Audited 2026-11-14
+against PSI record version 7. Every figure above was verified by downloading and reading real files
+(~35 MB across the manifest, experimental table, 2 data dictionaries, 201 <code>VoltageSweep</code>
+files, 204 <code>mfcSetpoints</code> files, 2 full <code>data.csv</code>, logs, camera metadata and
+3 zip listings). Inferences are labelled as such.</p>
+
+</div>
+
+</body></html>

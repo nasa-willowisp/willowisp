@@ -1,0 +1,490 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>PSI Control Tower</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one read-only view on the left, the selected study's card on the right. Agents write the data. */
+:root{
+  --bg:#F2F3EF; --panel:#FFFFFF; --ink:#17222B; --muted:#5D6872; --line:#D8DCD6; --soft:#E8EBE6;
+  --flight:#1D6E8A; --ground:#6A4FA6; --flame:#C9531A; --ok:#2D7A4E;
+  --sans:"IBM Plex Sans",system-ui,sans-serif; --cond:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0F1519; --panel:#161E23; --ink:#E4EAED; --muted:#93A0A9; --line:#2A353C; --soft:#1D272D;
+  --flight:#5DB4D2; --ground:#A893E2; --flame:#F08A4C; --ok:#5FBF86; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F1519; --panel:#161E23; --ink:#E4EAED; --muted:#93A0A9; --line:#2A353C; --soft:#1D272D;
+  --flight:#5DB4D2; --ground:#A893E2; --flame:#F08A4C; --ok:#5FBF86; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px 40px}
+h1,h2,h3{font-family:var(--cond);font-weight:600;margin:0;text-wrap:balance}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--flame);outline-offset:2px}
+.muted{color:var(--muted)}
+.lbl{font:600 11px/1 var(--cond);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+header.top{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;max-width:1400px;margin:0 auto 12px}
+.brand h1{font-size:22px}
+.brand p{margin:0;color:var(--muted);font-size:13px}
+.gate{font:500 13px var(--mono);border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 10px;display:flex;gap:8px;align-items:center}
+.gate b{color:var(--flame);font-weight:500}
+nav.tabs{display:flex;gap:4px;max-width:1400px;margin:0 auto 12px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav.tabs a{padding:8px 14px;text-decoration:none;color:var(--muted);font:600 14px var(--cond);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+nav.tabs a[aria-current="page"]{color:var(--ink);border-color:var(--flame)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;max-width:1400px;margin:0 auto;align-items:start}
+main.nodrawer{grid-template-columns:minmax(0,1fr)}
+@media (max-width:1000px){main{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+.bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+.tog{border:1px solid var(--line);background:transparent;border-radius:6px;padding:3px 9px;font-size:12.5px;display:inline-flex;gap:6px;align-items:center}
+.tog[aria-pressed="true"]{background:var(--soft);border-color:var(--muted)}
+.sw{width:18px;height:0;border-top:2px solid currentColor;display:inline-block}
+select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font-size:13px}
+.scroll{overflow-x:auto}
+svg text{font-family:var(--cond)}
+.node{cursor:pointer}
+.node rect.box{stroke-width:1.2}
+.node.dim{opacity:.22}
+.node.sel rect.box{stroke-width:2.6}
+.edge{fill:none;opacity:var(--o)}
+.edge.off{display:none}
+.edge.dim{opacity:.08}
+.edge.hot{opacity:1;stroke-width:2}
+.note{padding:10px 12px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 18px}
+.empty{padding:48px 20px;text-align:center;color:var(--muted)}
+aside.card{position:sticky;top:env(safe-area-inset-top,0px);max-height:calc(100vh - 24px);overflow:auto}
+@media (max-width:1000px){aside.card{position:static;max-height:none}}
+.hd{padding:14px 16px 10px;border-bottom:1px solid var(--line);display:grid;gap:4px}
+.hd .row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.hd h2{font-size:24px}
+.x{border:none;background:none;font-size:20px;line-height:1;color:var(--muted);padding:2px 6px}
+.tags{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.tag{font:500 11.5px var(--mono);padding:2px 7px;border-radius:4px;background:var(--soft);color:var(--muted)}
+.tag.narrate{color:var(--flame)}
+.sec{padding:12px 16px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.sec:last-child{border-bottom:none}
+.sec p{margin:0}
+.btn{border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:7px;padding:8px 12px;font-weight:500}
+.list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.list li{display:grid;gap:2px}
+.meta{font-size:12px;color:var(--muted)}
+.rel{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:baseline}
+.lnk{font-weight:500;background:none;border:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:2px;text-align:left}
+.rt{font:500 11px var(--mono);padding:1px 6px;border-radius:4px;border:1px solid currentColor;white-space:nowrap}
+.rt.reuse{color:var(--ground)} .rt.series{color:var(--muted)} .rt.analog{color:var(--flame)} .rt.phenomenon{color:var(--flight)}
+.st{font-size:11px;font-weight:600;color:var(--muted)} .st.confirmed{color:var(--ok)}
+details summary{cursor:pointer;font:600 13px var(--cond)}
+details ul{margin:6px 0 0;padding-left:18px;font-size:13px}
+a{color:var(--flight)}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.sum div{background:var(--panel);padding:10px 12px}
+.sum b{display:block;font:500 22px var(--mono)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{font:600 11px var(--cond);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:7px 10px;border-bottom:1px solid var(--soft);vertical-align:top}
+tbody tr.click{cursor:pointer} tbody tr.click:hover{background:var(--soft)}
+tr.fam td{background:var(--bg);font:600 12px var(--cond);letter-spacing:.05em;color:var(--muted)}
+td.c{text-align:center;font-size:15px;line-height:1}
+.mp{color:var(--ok)} .in{color:var(--muted)}
+.pips{display:inline-flex;gap:2px;vertical-align:middle}
+.pips i{width:9px;height:9px;border-radius:2px;border:1px solid var(--ok);display:inline-block}
+.pips i.on{background:var(--ok)}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;z-index:20}
+.copybox{width:100%;min-height:160px;font:12px var(--mono);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+.h3{font:600 15px var(--cond);padding:14px 12px 4px}
+</style>
+
+<header class="top">
+  <div class="brand">
+    <h1>PSI Control Tower</h1>
+    <p>Flame in Freefall · 24 combustion studies · read-only, kept up to date by agents</p>
+  </div>
+  <div class="gate" id="gate"></div>
+</header>
+<nav class="tabs" aria-label="Views">
+  <a href="#map" data-v="map">Physics map</a>
+  <a href="#conditions" data-v="conditions">Conditions</a>
+  <a href="#board" data-v="board">Board</a>
+</nav>
+<main id="main" class="nodrawer">
+  <section class="panel" id="view"><div class="empty">Loading the tower's 24 studies…</div></section>
+  <aside class="panel card" id="card" hidden></aside>
+</main>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const TOWER_URL = "https://claude.ai/artifact/T6YzP57fX6C7L1CdGRXf9W";
+const STAGES = ["Catalogued", "Explored", "Mapped", "In tests", "Physics-checked", "In demo"];
+const STAGE_HINT = ["Metadata only", "Data map or teardown exists", "Table columns mapped to the shared schema", "Rows in the shared test layer", "Physics checked", "Used in the dashboard or pitch"];
+const LANES = [["solid", "Solid fuel"], ["droplet", "Droplets"], ["gas", "Gas flames"], ["smoke", "Smoke"]];
+const COLS = ["Ignition · limits", "Spread · structure", "Soot · smoke", "Detection", "Extinction · suppression"];
+const RTYPES = { reuse: "Data reuse", series: "Series", analog: "Physical analog", phenomenon: "Same phenomenon" };
+const FIELDS = [["fuel", "Fuel"], ["o2", "O₂"], ["p", "Pressure"], ["flow", "Flow"], ["diluent", "Diluent"], ["size", "Size"], ["outcome", "Outcome"]];
+const AXES = { o2_pct: ["O₂, % by volume", false], p_atm: ["Pressure, atm", true], flow_cms: ["Flow, cm/s", false], size_mm: ["Size, mm", false] };
+const GATES = [
+  ["2026-11-14T20:00:00+09:00", "Gate 2", "map + assistant end to end"],
+  ["2026-11-15T12:00:00+09:00", "Gate 3", "feature freeze"],
+  ["2026-11-15T21:00:00+09:00", "Submit", "project page"],
+];
+const S = { studies: new Map(), rel: [], out: [], find: [], tables: [], tests: [], excluded: {}, sel: null, hover: null,
+  edges: { reuse: true, series: true, analog: true, phenomenon: false }, ax: "o2_pct", ay: "p_atm", view: "map", stale: false, ready: false };
+let db = null;
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (k === "class") e.className = v; else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
+  return e;
+}
+function s(tag, attrs, ...kids) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (v == null) continue; if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); }
+  for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+const $ = (id) => document.getElementById(id);
+const num = (id) => parseInt(String(id).replace(/\D/g, ""), 10) || 0;
+const acr = (id) => { const a = S.studies.get(id)?.acr; return a && a !== id ? `${a} (${id})` : id; };
+function nameEl(st) { return [st.acr !== st.id ? st.acr : st.id, st.acr !== st.id ? h("span", { class: "muted", style: "font-weight:400" }, ` (${st.id})`) : null]; }
+function ago(iso) {
+  if (!iso) return "";
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (isNaN(m)) return ""; if (m < 1) return "just now"; if (m < 60) return m + " min ago";
+  const hr = Math.round(m / 60); return hr < 24 ? hr + " h ago" : Math.round(hr / 24) + " d ago";
+}
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2600); }
+function pips(n) { return h("span", { class: "pips", title: STAGES[n | 0] }, [0, 1, 2, 3, 4].map((i) => h("i", { class: i < (n | 0) ? "on" : "" }))); }
+function outLink(o) {
+  const isUrl = /^https?:/.test(o.url || "");
+  return h("span", {}, isUrl ? h("a", { href: o.url, target: "_blank", rel: "noopener" }, o.title) : o.title, " ", h("span", { class: "tag" }, o.kind || "page"),
+    !isUrl && o.url ? h("div", { class: "meta", style: "font-family:var(--mono)" }, o.url) : null);
+}
+
+const KIND_RANK = ["teardown", "data map", "column map", "analysis", "dossier", "board", "media", "notes", "plan"];
+function primaryOut(id) {
+  const outs = S.out.filter((o) => (o.psi || []).includes(id) && /^https?:/.test(o.url || ""));
+  if (!outs.length) return null;
+  const rank = (o) => (o.primary ? -1 : 0) * 100 + (KIND_RANK.indexOf(o.kind) < 0 ? 50 : KIND_RANK.indexOf(o.kind)) + ((o.psi || []).length > 1 ? 20 : 0);
+  return [...outs].sort((a, b) => rank(a) - rank(b) || String(b.at).localeCompare(String(a.at)))[0];
+}
+function renderGate() {
+  const now = Date.now(); const g = GATES.find(([t]) => new Date(t) > now); const el = $("gate");
+  if (!g) { el.textContent = "Hackathon over"; return; }
+  const ms = new Date(g[0]) - now, hr = Math.floor(ms / 3.6e6), mn = Math.floor(ms % 3.6e6 / 6e4);
+  el.replaceChildren(h("span", { class: "lbl" }, "Next"), h("span", {}, g[1] + " · " + g[2]), h("b", {}, (hr ? hr + "h " : "") + mn + "m"));
+}
+
+/* ---------- physics map ---------- */
+const CW = 196, LX = 96, NW = 172, NH = 46, GAP = 9, PAD = 14, HEAD = 34;
+function layout() {
+  const pos = new Map(); let y = HEAD; const lanes = [];
+  for (const [lane, label] of LANES) {
+    const cells = COLS.map(() => []);
+    for (const st of S.studies.values()) if (st.lane === lane) cells[Math.min(4, Math.max(0, st.col | 0))].push(st);
+    cells.forEach((c) => c.sort((a, b) => num(a.id) - num(b.id)));
+    const rows = Math.max(1, ...cells.map((c) => c.length)), hgt = PAD * 2 + rows * NH + (rows - 1) * GAP;
+    cells.forEach((c, ci) => c.forEach((st, i) => pos.set(st.id, { x: LX + ci * CW + (CW - NW) / 2, y: y + PAD + i * (NH + GAP), st })));
+    lanes.push({ label, y, hgt }); y += hgt;
+  }
+  return { pos, lanes, W: LX + COLS.length * CW + 8, H: y + 8 };
+}
+function clip(c, t) {
+  const dx = t.x - c.x, dy = t.y - c.y; if (!dx && !dy) return c;
+  const k = Math.min((NW / 2 + 3) / Math.abs(dx || 1e-9), (NH / 2 + 3) / Math.abs(dy || 1e-9));
+  return { x: c.x + dx * k, y: c.y + dy * k };
+}
+const edgeColor = (t) => ({ reuse: "var(--ground)", series: "var(--muted)", analog: "var(--flame)", phenomenon: "var(--flight)" }[t] || "var(--muted)");
+const edgeDash = (t) => ({ analog: "6 4", phenomenon: "2 3" }[t] || null);
+function renderMap(view) {
+  const bar = h("div", { class: "bar" }, h("span", { class: "lbl" }, "Links"),
+    Object.entries(RTYPES).map(([k, v]) => h("button", { class: "tog", "aria-pressed": String(S.edges[k]), onclick: () => { S.edges[k] = !S.edges[k]; renderViewOnly(); } },
+      h("span", { class: "sw", style: `color:${edgeColor(k)};border-top-style:${edgeDash(k) ? "dashed" : "solid"}` }), v)));
+  const L = layout();
+  const svg = s("svg", { viewBox: `0 0 ${L.W} ${L.H}`, width: "100%", role: "img", "aria-label": "Physics map of the PSI combustion studies", style: `display:block;min-width:${Math.round(L.W * 0.85)}px;max-width:${Math.round(L.W * 1.25)}px;margin:0 auto` });
+  const defs = s("defs");
+  for (const k of ["reuse", "series"]) defs.append(s("marker", { id: "m-" + k, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, s("path", { d: "M1 1L9 5L1 9", fill: "none", style: `stroke:${edgeColor(k)}`, "stroke-width": 1.6, "stroke-linecap": "round" })));
+  svg.append(defs);
+  COLS.forEach((c, i) => svg.append(s("text", { x: LX + i * CW + CW / 2, y: 20, "text-anchor": "middle", style: "fill:var(--muted);font-size:12px;font-weight:600;letter-spacing:.06em" }, c.toUpperCase())));
+  L.lanes.forEach((ln, i) => {
+    svg.append(s("rect", { x: 0, y: ln.y, width: L.W, height: ln.hgt, style: `fill:${i % 2 ? "transparent" : "var(--bg)"}` }));
+    svg.append(s("text", { x: 10, y: ln.y + 22, style: "fill:var(--ink);font-size:13px;font-weight:600" }, ln.label));
+  });
+  for (let i = 1; i < COLS.length; i++) svg.append(s("line", { x1: LX + i * CW, y1: HEAD - 4, x2: LX + i * CW, y2: L.H - 8, style: "stroke:var(--line)", "stroke-dasharray": "2 4" }));
+  const eg = s("g");
+  for (const r of S.rel) {
+    const a = L.pos.get(r.from), b = L.pos.get(r.to); if (!a || !b) continue;
+    const c1 = { x: a.x + NW / 2, y: a.y + NH / 2 }, c2 = { x: b.x + NW / 2, y: b.y + NH / 2 };
+    const dx = c2.x - c1.x, dy = c2.y - c1.y, len = Math.hypot(dx, dy) || 1, bend = Math.min(46, len * 0.22);
+    const ctl = { x: (c1.x + c2.x) / 2 - dy / len * bend, y: (c1.y + c2.y) / 2 + dx / len * bend };
+    const p1 = clip(c1, ctl), p2 = clip(c2, ctl);
+    eg.append(s("path", { class: "edge", "data-from": r.from, "data-to": r.to, "data-type": r.type, d: `M${p1.x} ${p1.y} Q${ctl.x} ${ctl.y} ${p2.x} ${p2.y}`,
+      style: `stroke:${edgeColor(r.type)};--o:${r.status === "confirmed" ? .85 : .55}`, "stroke-width": 1.4, "stroke-dasharray": edgeDash(r.type),
+      "marker-end": r.type === "reuse" || r.type === "series" ? `url(#m-${r.type})` : null }, s("title", {}, `${acr(r.from)} → ${acr(r.to)}: ${r.claim}`)));
+  }
+  svg.append(eg);
+  for (const { x, y, st } of L.pos.values()) {
+    const kc = st.kind === "ground" ? "var(--ground)" : "var(--flight)";
+    const g = s("g", { class: "node", "data-id": st.id, tabindex: 0, role: "button", "aria-label": `${acr(st.id)}, ${STAGES[st.stage | 0]}`,
+      onclick: () => select(st.id), onmouseenter: () => { S.hover = st.id; paintFocus(); }, onmouseleave: () => { S.hover = null; paintFocus(); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(st.id); } } });
+    g.append(s("rect", { class: "box", x, y, width: NW, height: NH, rx: 6, style: `fill:color-mix(in srgb, ${kc} 11%, var(--panel));stroke:${kc}` }));
+    g.append(s("text", { x: x + 9, y: y + 19, style: "fill:var(--ink);font-size:14px;font-weight:600" }, st.acr !== st.id ? st.acr : st.id,
+      st.acr !== st.id ? s("tspan", { style: "fill:var(--muted);font-size:11px;font-weight:500" }, ` (${st.id})`) : null));
+    for (let i = 0; i < 5; i++) g.append(s("rect", { x: x + 9 + i * 10, y: y + 29, width: 7, height: 7, rx: 1.5, style: `fill:${i < (st.stage | 0) ? "var(--ok)" : "transparent"};stroke:var(--ok)`, "stroke-width": 0.9 }));
+    if (st.tier === "narrate") g.append(s("path", { d: `M${x + 62} ${y + 37} l4 -9 l4 9 z`, style: "fill:var(--flame)" }, s("title", {}, "One of the 13 fire-safety studies we narrate")));
+    if (st.owner) g.append(s("g", {}, s("rect", { x: x + 73, y: y + 24.5, width: 30, height: 16, rx: 4, style: "fill:var(--ink)" }),
+      s("text", { x: x + 88, y: y + 36.5, "text-anchor": "middle", style: "fill:var(--panel);font-size:11px;font-weight:600" }, String(st.owner).slice(0, 3)), s("title", {}, "Owner: " + st.owner)));
+    const po = primaryOut(st.id);
+    if (po) {
+      g.append(s("rect", { x: x + NW - 66, y: y + 23, width: 58, height: 19, rx: 9.5, style: "fill:var(--flight)" }));
+      g.append(s("text", { x: x + NW - 37, y: y + 36.5, "text-anchor": "middle", style: "fill:var(--panel);font-size:12.5px;font-weight:600;letter-spacing:.02em" }, "Open ↗"));
+      g.append(s("title", {}, `Opens ${po.title}`));
+      svg.append(s("a", { href: po.url, target: "_blank", rel: "noopener", "aria-label": `${acr(st.id)}: open ${po.title}` }, g));
+    } else svg.append(g);
+  }
+  const ex = Object.entries(S.excluded || {});
+  view.replaceChildren(bar, h("div", { class: "scroll" }, svg), h("div", { class: "note" },
+    h("span", {}, h("b", { style: "color:var(--flight)" }, "■ "), "Flight: ran in microgravity"),
+    h("span", {}, h("b", { style: "color:var(--ground)" }, "■ "), "Ground reanalysis: reuses flight data"),
+    h("span", {}, h("b", { style: "color:var(--ok)" }, "▪▪▪ "), "Progress"),
+    h("span", {}, h("b", { style: "color:var(--flame)" }, "▲ "), "Narrated"),
+    h("span", {}, h("b", {}, "■ "), "Owner"),
+    ex.length ? h("span", {}, "Not combustion: " + ex.map(([k, v]) => `${k} (${v})`).join(", ")) : null));
+  paintFocus();
+}
+function focusSet() {
+  const f = S.hover || S.sel; if (!f) return null; const set = new Set([f]);
+  for (const r of S.rel) { if (r.from === f) set.add(r.to); if (r.to === f) set.add(r.from); }
+  return { f, set };
+}
+function paintFocus() {
+  const F = focusSet();
+  document.querySelectorAll("#view .edge").forEach((e) => {
+    const inc = F && (e.dataset.from === F.f || e.dataset.to === F.f);
+    e.classList.toggle("off", !S.edges[e.dataset.type] && !inc); e.classList.toggle("hot", !!inc); e.classList.toggle("dim", !!F && !inc);
+  });
+  document.querySelectorAll("#view .node").forEach((n) => { n.classList.toggle("sel", S.sel === n.dataset.id); n.classList.toggle("dim", !!F && !F.set.has(n.dataset.id)); });
+}
+
+/* ---------- conditions: the shared test layer ---------- */
+const PALETTE = ["var(--flight)", "var(--ground)", "var(--flame)", "var(--ok)", "#B08A1E", "#8A4F6B", "#3F7F8C", "#6B6B2F"];
+function niceTicks(a, b) {
+  const span = b - a, step = Math.pow(10, Math.floor(Math.log10(span / 5 || 1))), m = span / step;
+  const st = step * (m > 35 ? 10 : m > 15 ? 5 : m > 7 ? 2 : 1); const out = [];
+  for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) out.push(+v.toFixed(6));
+  return out;
+}
+function renderConditions(view) {
+  const avail = Object.keys(AXES).filter((k) => S.tests.some((t) => (t.fields || []).includes(k)));
+  if (!avail.includes(S.ax)) S.ax = avail[0] || "o2_pct";
+  if (!avail.includes(S.ay) || S.ay === S.ax) S.ay = avail.find((k) => k !== S.ax) || "p_atm";
+  const ylog = AXES[S.ay]?.[1];
+  const series = [...S.tests].sort((a, b) => num(a.psi) - num(b.psi)).map((t, i) => {
+    const xi = (t.fields || []).indexOf(S.ax), yi = (t.fields || []).indexOf(S.ay);
+    const pts = xi < 0 || yi < 0 ? [] : (t.rows || []).map((r) => [r[xi], r[yi]]).filter(([a, b]) => typeof a === "number" && typeof b === "number" && (!ylog || b > 0));
+    return { t, pts, color: PALETTE[i % PALETTE.length] };
+  });
+  const all = series.flatMap((x) => x.pts);
+  const W = 760, H = 400, ml = 58, mr = 18, mt = 22, mb = 46;
+  const xmax = all.length ? Math.max(...all.map((p) => p[0])) * 1.08 : 1;
+  const ymin = ylog ? 0.4 : 0, ymax = all.length ? Math.max(...all.map((p) => p[1])) * (ylog ? 1.2 : 1.08) : 1;
+  const X = (v) => ml + (v / xmax) * (W - ml - mr);
+  const Y = (v) => H - mb - (ylog ? Math.log(v / ymin) / Math.log(ymax / ymin) : v / ymax) * (H - mt - mb);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Tests in the shared test layer", style: "display:block;min-width:560px" });
+  const xt = niceTicks(0, xmax), yt = ylog ? [0.5, 0.7, 1, 1.5, 2, 3, 5, 10].filter((v) => v <= ymax) : niceTicks(0, ymax);
+  for (const v of xt) { svg.append(s("line", { x1: X(v), x2: X(v), y1: mt, y2: H - mb, style: "stroke:var(--soft)" })); svg.append(s("text", { x: X(v), y: H - mb + 16, "text-anchor": "middle", style: "fill:var(--muted);font-size:11px;font-family:var(--mono)" }, v)); }
+  for (const v of yt) { svg.append(s("line", { x1: ml, x2: W - mr, y1: Y(v), y2: Y(v), style: "stroke:var(--soft)" })); svg.append(s("text", { x: ml - 8, y: Y(v) + 4, "text-anchor": "end", style: "fill:var(--muted);font-size:11px;font-family:var(--mono)" }, v)); }
+  svg.append(s("text", { x: (ml + W - mr) / 2, y: H - 8, "text-anchor": "middle", style: "fill:var(--ink);font-size:12px;font-weight:600" }, AXES[S.ax]?.[0] || S.ax));
+  svg.append(s("text", { x: 8, y: 13, style: "fill:var(--ink);font-size:12px;font-weight:600" }, (AXES[S.ay]?.[0] || S.ay) + (ylog ? " (log)" : "")));
+  if (S.ax === "o2_pct" && S.ay === "p_atm" && xmax > 30) {
+    const top = Math.min(0.694, ymax);
+    svg.append(s("rect", { x: X(30), y: Y(top), width: X(xmax) - X(30), height: Y(ymin) - Y(top), style: "fill:color-mix(in srgb, var(--flame) 14%, transparent);stroke:var(--flame)", "stroke-dasharray": "4 3" }));
+    svg.append(s("text", { x: X(xmax) - 6, y: Y(ymin) - 8, "text-anchor": "end", style: "fill:var(--flame);font-size:12px;font-weight:600" }, "Moon Base air: ≥30% O₂, ≤10.2 psi"));
+    svg.append(s("circle", { cx: X(21), cy: Y(1), r: 5, style: "fill:none;stroke:var(--ink)", "stroke-width": 1.5 }));
+    svg.append(s("text", { x: X(21) - 8, y: Y(1) - 9, "text-anchor": "end", style: "fill:var(--ink);font-size:11.5px" }, "Earth air"));
+  }
+  for (const { t, pts, color } of series) {
+    if (!pts.length) continue;
+    const g = s("g", { style: `fill:${color};cursor:pointer`, onclick: () => select(t.psi), opacity: S.sel && S.sel !== t.psi ? .18 : .85 });
+    for (const [a, b] of pts) g.append(s("circle", { cx: X(a), cy: Y(b), r: 3 }));
+    g.append(s("title", {}, `${acr(t.psi)}: ${pts.length} tests`)); svg.append(g);
+  }
+  const axSel = (id, val, on) => h("select", { id, "aria-label": id === "x-axis" ? "Horizontal axis" : "Vertical axis", onchange: (e) => { on(e.target.value); renderViewOnly(); } }, avail.map((k) => h("option", { value: k, selected: k === val }, AXES[k][0])));
+  const shown = series.filter((x) => x.pts.length);
+  const bar = h("div", { class: "bar" }, h("span", { class: "lbl" }, "Plot"), axSel("y-axis", S.ay, (v) => (S.ay = v)), h("span", { class: "muted" }, "against"), axSel("x-axis", S.ax, (v) => (S.ax = v)),
+    shown.map(({ t, pts, color }) => h("button", { class: "tog", "aria-pressed": String(S.sel === t.psi), onclick: () => select(t.psi) }, h("b", { style: `color:${color}` }, "●"), `${acr(t.psi)} · ${pts.length}`)));
+  const total = S.tables.reduce((a, t) => a + (t.rows | 0), 0);
+  const inTests = S.tests.reduce((a, t) => a + (t.rows || []).length, 0);
+  const started = S.tables.filter((t) => Object.values(t.fields || {}).includes("mapped")).length;
+  const sum = h("div", { class: "sum" },
+    h("div", {}, h("span", { class: "lbl" }, "Test rows in PSI"), h("b", {}, total)),
+    h("div", {}, h("span", { class: "lbl" }, "In shared layer"), h("b", {}, inTests)),
+    h("div", {}, h("span", { class: "lbl" }, "Tables started"), h("b", {}, `${started}/${S.tables.length}`)));
+  const tb = h("tbody");
+  for (const t of [...S.tables].sort((a, b) => (a.order ?? 99) - (b.order ?? 99))) {
+    tb.append(h("tr", { class: "click", onclick: () => select(t.psi), style: S.sel === t.psi ? "background:var(--soft)" : "" },
+      h("td", {}, h("b", {}, t.label), h("div", { class: "meta" }, t.psi)),
+      h("td", { class: "num" }, t.rows), h("td", { class: "meta" }, t.per),
+      FIELDS.map(([k]) => { const v = (t.fields || {})[k]; return h("td", { class: "c " + (v === "mapped" ? "mp" : "in"), title: v === "mapped" ? "In the shared layer" : v ? "In the NASA table, not converted yet" : "Not in this table" }, v === "mapped" ? "●" : v ? "○" : "·"); }),
+      h("td", { class: "meta" }, t.join), h("td", { class: "meta" }, t.note || "")));
+  }
+  const cov = h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Table", "Rows", "One row is"].map((x) => h("th", {}, x)), FIELDS.map(([, l]) => h("th", { style: "text-align:center" }, l)), h("th", {}, "Links to raw files"), h("th", {}, "Watch out"))), tb));
+  view.replaceChildren(sum, bar, h("div", { class: "scroll", style: "padding:8px 4px" }, svg),
+    h("div", { class: "h3" }, "What each NASA table can add"), cov,
+    h("div", { class: "note" }, h("span", {}, h("b", { class: "mp" }, "● "), "in the shared layer"), h("span", {}, h("b", { class: "in" }, "○ "), "in the NASA table, not converted yet"), h("span", {}, "· not in the table"),
+      h("span", {}, "Shared layer: one row per test, same units for all studies (O₂ %, atm, cm/s, mm), plus fuel, diluent and outcome.")));
+}
+
+/* ---------- board ---------- */
+function renderBoard(view) {
+  const list = [...S.studies.values()];
+  const counts = STAGES.map((_, i) => list.filter((x) => (x.stage | 0) === i).length);
+  const sum = h("div", { class: "sum" }, STAGES.map((n, i) => h("div", {}, h("span", { class: "lbl" }, n), h("b", {}, counts[i]))));
+  const tb = h("tbody");
+  for (const f of [...new Set(list.map((x) => x.family))]) {
+    tb.append(h("tr", { class: "fam" }, h("td", { colspan: 7 }, f)));
+    for (const x of list.filter((y) => y.family === f).sort((a, b) => num(a.id) - num(b.id))) {
+      const no = S.out.filter((o) => (o.psi || []).includes(x.id)).length, nf = S.find.filter((o) => o.psi === x.id).length;
+      tb.append(h("tr", { class: "click", onclick: () => select(x.id), style: S.sel === x.id ? "background:var(--soft)" : "" },
+        h("td", {}, h("b", {}, nameEl(x)), x.tier === "narrate" ? h("span", { style: "color:var(--flame)" }, " ▲") : null),
+        h("td", { style: "white-space:nowrap" }, x.owner || h("span", { class: "muted" }, "—")),
+        h("td", { style: "white-space:nowrap" }, pips(x.stage), " ", h("span", { class: "meta" }, STAGES[x.stage | 0])),
+        h("td", {}, x.next || h("span", { class: "muted" }, "—")), h("td", { class: "num" }, no), h("td", { class: "num" }, nf),
+        h("td", { class: "meta", style: "white-space:nowrap" }, ago(x.updatedAt))));
+    }
+  }
+  const team = S.out.filter((o) => !(o.psi || []).length);
+  view.replaceChildren(sum, h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Study", "Owner", "Stage", "Next", "Linked work", "Findings", "Updated"].map((t) => h("th", {}, t)))), tb)),
+    team.length ? h("div", { class: "sec", style: "border-top:1px solid var(--line)" }, h("span", { class: "lbl" }, "Team-wide pages"), h("ul", { class: "list" }, team.map((o) => h("li", {}, outLink(o))))) : null);
+}
+
+/* ---------- study card (read-only) ---------- */
+function select(id) {
+  S.sel = S.sel === id ? null : id;
+  history.replaceState(null, "", "#" + (S.sel || S.view));
+  render();
+}
+function sect(title, items) { return h("div", { class: "sec" }, h("span", { class: "lbl" }, title), items.length ? h("ul", { class: "list" }, items) : h("span", { class: "meta" }, "None yet")); }
+function renderCard() {
+  const card = $("card"), main = $("main"), st = S.sel && S.studies.get(S.sel);
+  if (!st) { card.hidden = true; main.classList.add("nodrawer"); return; }
+  card.hidden = false; main.classList.remove("nodrawer");
+  const rels = S.rel.filter((r) => r.from === st.id || r.to === st.id);
+  const outs = S.out.filter((o) => (o.psi || []).includes(st.id));
+  const finds = S.find.filter((f) => f.psi === st.id);
+  const tabs = S.tables.filter((t) => t.psi === st.id);
+  card.replaceChildren(
+    h("div", { class: "hd" },
+      h("div", { class: "row" }, h("span", { class: "lbl" }, st.kind === "ground" ? "Ground reanalysis" : "Flight experiment"), h("button", { class: "x", "aria-label": "Close", onclick: () => select(st.id) }, "×")),
+      h("h2", {}, nameEl(st)), h("div", { class: "muted", style: "font-size:13px" }, st.title),
+      h("div", { class: "tags" }, st.owner ? h("span", { class: "tag" }, "Owner: " + st.owner) : null, h("span", { class: "tag" }, st.family), st.tier === "narrate" ? h("span", { class: "tag narrate" }, "narrated") : null, h("a", { href: st.url, target: "_blank", rel: "noopener", style: "font-size:12px" }, "PSI page ↗"))),
+    (() => { const po = primaryOut(st.id); return po ? h("div", { class: "sec" }, h("a", { class: "btn", href: po.url, target: "_blank", rel: "noopener", style: "text-decoration:none;text-align:center" }, `Open ${po.title} ↗`)) : null; })(),
+    h("div", { class: "sec" }, h("p", {}, st.what), h("p", { class: "muted" }, st.why)),
+    h("div", { class: "sec" },
+      h("div", {}, pips(st.stage), " ", h("b", {}, STAGES[st.stage | 0]), h("span", { class: "meta" }, " · " + STAGE_HINT[st.stage | 0])),
+      h("div", {}, h("span", { class: "lbl" }, "Next "), st.next || h("span", { class: "muted" }, "not set")),
+      h("button", { class: "btn", onclick: () => copyContext(st) }, "Copy brief for an agent"), h("div", { id: "copyfall" })),
+    sect(`Mapping and analysis · ${outs.length}`, outs.map((o) => h("li", {}, outLink(o), o.note ? h("span", { class: "meta" }, o.note) : null))),
+    sect(`Connected studies · ${rels.length}`, rels.map((r) => {
+      const other = r.from === st.id ? r.to : r.from;
+      return h("li", { class: "rel" }, h("span", { class: "rt " + r.type }, RTYPES[r.type] || r.type),
+        h("span", {}, h("button", { class: "lnk", onclick: () => select(other) }, `${r.from === st.id ? "→" : "←"} ${acr(other)}`), " ", h("span", { class: "st " + r.status }, r.status)),
+        h("span", {}), h("span", { class: "meta" }, r.claim));
+    })),
+    sect(`Findings · ${finds.length}`, finds.map((f) => h("li", {}, h("span", {}, f.text), f.source ? h("span", { class: "meta" }, f.source) : null))),
+    sect(`Test tables · ${tabs.length}`, tabs.map((t) => h("li", {}, h("span", {}, h("b", {}, t.label), ` · ${t.rows} rows, one ${String(t.per).replace("per ", "per ")}`),
+      h("span", { class: "meta" }, FIELDS.map(([k, l]) => (t.fields || {})[k] ? `${l} ${t.fields[k] === "mapped" ? "●" : "○"}` : null).filter(Boolean).join("   ") || "no condition columns")))),
+    h("div", { class: "sec" },
+      h("details", {}, h("summary", {}, `What was varied · ${(st.vars || []).length}`), h("ul", {}, (st.vars || []).map((v) => h("li", {}, v)))),
+      h("details", {}, h("summary", {}, `What was measured · ${(st.outs || []).length}`), h("ul", {}, (st.outs || []).map((v) => h("li", {}, v)))),
+      (st.flags || []).length ? h("details", {}, h("summary", {}, `Metadata warnings · ${st.flags.length}`), h("ul", {}, st.flags.map((v) => h("li", {}, v)))) : null));
+}
+function contextText(st) {
+  const rels = S.rel.filter((r) => r.from === st.id || r.to === st.id), outs = S.out.filter((o) => (o.psi || []).includes(st.id));
+  const finds = S.find.filter((f) => f.psi === st.id), tabs = S.tables.filter((t) => t.psi === st.id);
+  const L = (arr, f) => arr.length ? arr.map((x) => "- " + f(x)).join("\n") : "- none yet";
+  return `Team Flame in Freefall (NASA Space Apps 2026): a dashboard that helps engineers use NASA's microgravity fire experiments for crew fire safety.
+Study: ${acr(st.id)}: ${st.title}
+PSI page: ${st.url}
+Control tower: ${TOWER_URL}#${st.id}
+
+What it is: ${st.what}. Why it matters: ${st.why}
+Type: ${st.kind === "ground" ? "ground reanalysis (reuses flight data, no new fire)" : "flight experiment (ran in microgravity)"} · ${st.family}
+Owner: ${st.owner || "not set"}
+Status: ${STAGES[st.stage | 0]} (${STAGE_HINT[st.stage | 0]}); next: ${st.next || "not set"}
+Varied:
+${L(st.vars || [], (x) => x)}
+Measured:
+${L(st.outs || [], (x) => x)}
+Test tables (local copies in data/psi/tables/${st.id}/):
+${L(tabs, (t) => `tables/${t._id}: ${t.label}, ${t.rows} rows, one ${t.per}; columns ${Object.entries(t.fields || {}).filter(([, v]) => v).map(([k, v]) => k + "=" + v).join(", ") || "none"}${t.note ? "; " + t.note : ""}`)}
+Known data issues:
+${L([...(st.flags || []), ...finds.map((f) => f.text)], (x) => x)}
+Connected studies:
+${L(rels, (r) => `${r.from === st.id ? "→" : "←"} ${acr(r.from === st.id ? r.to : r.from)} [${RTYPES[r.type]}, ${r.status}]: ${r.claim}`)}
+Existing mapping and analysis:
+${L(outs, (o) => `${o.title}: ${o.url}`)}
+
+Rules:
+- Use only PSI data and the work above. If a number isn't there, say "not in PSI data". Cite the PSI id and URL. Label numbers measured, modeled or unknown.
+- Title any artifact you publish "${st.id} · <what it is>".
+
+Record your results in the control tower. People only read it; agents write it.
+If you have the ArtifactData tool, write to ${TOWER_URL} (psi-tower skill has the details):
+- outputs (add one per mapping or analysis you make): {title, url, psi: ["${st.id}"], kind: "data map"|"teardown"|"column map"|"analysis"|"notes", note, at}
+- findings (add): {psi: "${st.id}", text, source, at}
+- relations (add): {from, to, type: "reuse"|"series"|"analog"|"phenomenon", claim, status: "proposed", at}
+- studies/${st.id} (update, pin if_version): {stage: 0-5, next, updatedAt}
+- tests/<table key> and tables/<table key>: when you convert a table into the shared layer (units: o2_pct, p_atm, flow_cms, size_mm).
+If you don't have that tool, end your answer with one JSON block {"outputs": [], "findings": [], "relations": [], "study": {}} so someone can hand it to an agent that does.`;
+}
+function copyContext(st) {
+  const txt = contextText(st);
+  const fall = () => { $("copyfall").replaceChildren(h("textarea", { class: "copybox", id: "copytxt", readonly: true }, txt)); const t = $("copytxt"); t.focus(); t.select(); toast("Select all and copy"); };
+  try { navigator.clipboard.writeText(txt).then(() => toast("Copied. Paste it into a new agent chat."), fall); } catch (e) { fall(); }
+}
+
+/* ---------- shell ---------- */
+function renderViewOnly() {
+  const view = $("view");
+  if (!S.studies.size) {
+    view.replaceChildren(h("div", { class: "empty" }, S.ready && !db ? "Open this page in claude.ai while signed in to load the tower." : S.stale ? "Can't reach the tower data yet. It will appear when the connection returns." : "Loading the tower's 24 studies…"));
+    return;
+  }
+  if (S.view === "conditions") renderConditions(view); else if (S.view === "board") renderBoard(view); else renderMap(view);
+}
+function render() {
+  const hv = location.hash.slice(1);
+  if (["map", "conditions", "board"].includes(hv)) S.view = hv;
+  else if (hv && S.studies.has(hv)) S.sel = hv;
+  document.querySelectorAll("nav.tabs a").forEach((a) => a.setAttribute("aria-current", a.dataset.v === S.view ? "page" : "false"));
+  renderGate(); renderViewOnly(); renderCard();
+}
+window.addEventListener("hashchange", render);
+setInterval(renderGate, 30000);
+render();
+
+(async () => {
+  db = await (window.claude?.use ? window.claude.use("db") : null);
+  S.ready = true;
+  if (!db) { render(); return; }
+  const timer = setTimeout(() => { S.stale = true; render(); }, 10000);
+  const done = (snap) => { if (!snap.metadata.fromCache) { clearTimeout(timer); S.stale = false; } };
+  const onErr = () => { clearTimeout(timer); S.stale = true; render(); };
+  const rows = (snap) => snap.docs.map((d) => ({ ...d.data(), _id: d.id }));
+  db.collection("studies").onSnapshot((snap) => { S.studies = new Map(rows(snap).map((x) => [x.id || x._id, x])); done(snap); render(); }, onErr);
+  db.collection("relations").onSnapshot((snap) => { S.rel = rows(snap); render(); }, onErr);
+  db.collection("outputs").onSnapshot((snap) => { S.out = rows(snap); render(); }, onErr);
+  db.collection("findings").onSnapshot((snap) => { S.find = rows(snap).sort((a, b) => String(b.at).localeCompare(String(a.at))); render(); }, onErr);
+  db.collection("tables").onSnapshot((snap) => { S.tables = rows(snap); render(); }, onErr);
+  db.collection("tests").onSnapshot((snap) => { S.tests = rows(snap); render(); }, onErr);
+  db.doc("meta/excluded").onSnapshot((d) => { S.excluded = d.exists ? d.data() : {}; render(); }, onErr);
+})();
+</script>
+
+</body></html>
