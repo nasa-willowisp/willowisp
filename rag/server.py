@@ -69,7 +69,11 @@ def _cache_key(req) -> str:
 
 
 def _client_ip(request) -> str:
-    # Behind Tailscale Funnel the real visitor is in X-Forwarded-For.
+    # Behind Cloudflare Tunnel, CF-Connecting-IP is set by Cloudflare and cannot be spoofed by the
+    # visitor (the first X-Forwarded-For entry can be). Fall back to X-Forwarded-For for Tailscale Funnel.
+    cf = request.headers.get("cf-connecting-ip", "").strip()
+    if cf:
+        return cf
     fwd = request.headers.get("x-forwarded-for", "")
     return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "?")
 

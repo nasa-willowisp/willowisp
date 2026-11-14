@@ -1,12 +1,14 @@
 # Install CPU-only torch first:
 #   uv pip install --extra-index-url https://download.pytorch.org/whl/cpu torch
+# Versions pinned to the ones that built data/chroma (embeddings must match the index).
 torch
-sentence-transformers
-chromadb
-pymupdf
-anthropic
-bm25s
-fastapi
-uvicorn
+sentence-transformers==5.7.0
+transformers==4.57.6
+chromadb==1.5.9
+pymupdf==2.1
+anthropic==2.6.0
+bm25s==0.3.16
+fastapi==0.162.2
+uvicorn==0.54.0
 # optional: screenshot checks of the web pages (python -m playwright install chromium)
 playwright

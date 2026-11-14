@@ -1,5 +1,5 @@
 # Data: PDFs, indexes, caches, databases, logs (~3.8 GB) — local only
-data/
+/data
 
 # Secrets
 .env
