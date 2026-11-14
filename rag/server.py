@@ -358,6 +358,7 @@ GRAPH = config.ROOT / "graph"
 _GRAPH_ASSET = re.compile(r"/graph/([\w./-]+\.(?:js|css|json))(?=[\"'])")
 
 
+@app.get("/lab")
 @app.get("/graph")
 def graph_page():
     """The page, with each of its own asset URLs stamped with that file's modification time (see _page)."""
@@ -366,6 +367,40 @@ def graph_page():
         return f"{m.group(0)}?v={int(f.stat().st_mtime)}" if f.is_file() else m.group(0)
     html = (GRAPH / "index.html").read_text(encoding="utf-8")
     return Response(_GRAPH_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+SIM = config.ROOT / "simulation" / "mir"
+
+
+@app.get("/simulation")
+def simulation_page():
+    """The simulation team's 3D viewer of the Mir Kvant-1 fire. Their built page is served when it exists
+    (viewer/dist, made by simulation/mir/run.py); otherwise it is assembled here the way viewer/build.py does,
+    from the committed geometry and conditions, without results."""
+    built = SIM / "viewer" / "dist" / "index.html"
+    if built.is_file():
+        return FileResponse(built, headers={"Cache-Control": "no-cache"})
+    template = SIM / "viewer" / "template.html"
+    if not template.is_file():
+        raise HTTPException(404, "no simulation viewer")
+    html = template.read_text(encoding="utf-8")
+    for key, rel in (("__SCENE__", "geometry/cad/scene.json"), ("__PARAMS__", "geometry/parts.json"), ("__COND__", "simulation/conditions.json"),
+                     ("__REPORT__", "geometry/cad/report.json"), ("__RESULTS__", "analysis/out/results.json")):
+        f = SIM / rel
+        html = html.replace(key, json.dumps(json.loads(f.read_text()), separators=(",", ":")).replace("</", "<\\/") if f.is_file() else "{}")
+    page = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            "<title>Willowisp · Simulation</title><style>body{margin:0}[hidden]{display:none!important}</style></head><body>" + html + "</body></html>")
+    return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/flow/{path:path}")
+def simulation_flow(path: str):
+    """3D flow snapshots the viewer fetches relative to its page (viewer/dist/flow/)."""
+    root = (SIM / "viewer" / "dist" / "flow").resolve()
+    p = (root / path).resolve()
+    if not p.is_relative_to(root) or not p.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(p)
 
 
 @app.get("/play")

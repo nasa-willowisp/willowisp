@@ -184,6 +184,18 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
 .col:has(#empty) .composer textarea { min-height: 52px; padding: 15px 18px; font-size: 16px; }
 .col:has(#empty) .composer .row { padding: 9px 9px 9px 0; }
 .col:has(#empty) { position: relative; }
+/* Home-screen style shortcuts under the question box. */
+.dock { position: absolute; left: 0; right: 0; top: calc(38vh + 118px); display: flex; justify-content: center; gap: 46px; }
+.tile { display: grid; justify-items: center; gap: 9px; text-decoration: none; color: var(--ink-2); font-size: 12.5px; font-weight: 500; }
+.tile-i { width: 68px; height: 68px; border-radius: 22.5%; display: grid; place-items: center; position: relative; overflow: hidden;
+  box-shadow: 0 8px 22px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(0,0,0,.18); transition: transform .16s ease, filter .16s ease; }
+.tile-i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(255,255,255,.16), transparent 46%); pointer-events: none; }
+.tile-i svg { width: 60%; height: 60%; filter: drop-shadow(0 1px 1.500px rgba(0,0,0,.25)); }
+.tile-i.lab { background: linear-gradient(160deg, #5b8cff, #2a4fd8); }
+.tile-i.sim { background: linear-gradient(160deg, #ff9d45, #e2472f); }
+.tile-i.paper { background: linear-gradient(160deg, #3fd39a, #14906f); }
+.tile:hover .tile-i { transform: scale(1.06); filter: brightness(1.08); } .tile:active .tile-i { transform: scale(.95); }
+.tile:hover { color: var(--ink); }
 </style>
 </head>
 <body>
@@ -221,7 +233,11 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
   <div class="col">
     <button class="side-toggle" id="side-toggle" type="button" aria-controls="side" aria-expanded="true"></button>
     <main class="thread" id="thread">
-      <section id="empty"></section>
+      <section id="empty" class="dock">
+        <a class="tile" href="/lab"><span class="tile-i lab"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M19 9h10M21 9v11L11.5 36.5A3 3 0 0 0 14.1 41h19.8a3 3 0 0 0 2.6-4.5L27 20V9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.2 31h15.6l3 5.4a1.6 1.6 0 0 1-1.4 2.4H14.6a1.6 1.6 0 0 1-1.4-2.4z" fill="#fff" opacity=".9"/><circle cx="22" cy="26" r="1.5" fill="#fff"/><circle cx="26.5" cy="23" r="1.1" fill="#fff"/></svg></span><span class="tile-n">Lab</span></a>
+        <a class="tile" href="/simulation"><span class="tile-i sim"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 7l14.5 8.2v17.6L24 41 9.5 32.800V15.2z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M9.5 15.2L24 23.500l14.500-8.300M24 23.500V41" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 23.500l14.500-8.300v17.600L24 41z" fill="#fff" opacity=".28"/></svg></span><span class="tile-n">Simulation</span></a>
+        <a class="tile" href="/investigations"><span class="tile-i paper"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 7h14l8 8v23a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z" fill="#fff"/><path d="M28 7v6a2 2 0 0 0 2 2h6z" fill="#000" opacity=".22"/><path d="M16.500 22h15M16.500 27.500h15M16.500 33h9.500" stroke="#000" stroke-opacity=".38" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="tile-n">Paper</span></a>
+      </section>
     </main>
 
     <div class="composer">
@@ -249,7 +265,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
   <div class="dlg-h">
     <div class="title"><span id="play-title"></span><div class="sub" id="play-sub"></div></div>
     <button class="btn" id="play-record">Test record</button>
-    <a id="play-graph" target="_blank" rel="noopener">Open in Graph ↗</a>
+    <a id="play-graph" target="_blank" rel="noopener">Open in Lab ↗</a>
     <button class="btn" id="play-close" aria-label="Close" autofocus>Close</button>
   </div>
   <iframe id="play-frame" title="Animated replay of the test"></iframe>
@@ -616,7 +632,7 @@ function linkTests(root, refs) {
   }
 }
 
-// A dot on the answer's graph: replay that test's animation when the Graph page has one for it, else open its record.
+// A dot on the answer's graph: replay that test's animation when the Lab page has one for it, else open its record.
 const _graphData = {};
 $("#play-close").onclick = () => $("#play").close();
 $("#play").addEventListener("click", (e) => { if (e.target === $("#play")) $("#play").close(); });
@@ -633,7 +649,7 @@ async function pickTest(t, ref) {
   const dlg = $("#play");
   $("#play-title").textContent = `${t.acronym || sets[key].name} · test ${t.test}`;
   $("#play-sub").textContent = sets[key].title;
-  $("#play-graph").href = `/graph?d=${key}`;
+  $("#play-graph").href = `/lab?d=${key}`;
   $("#play-record").hidden = !ref; $("#play-record").onclick = () => { dlg.close(); openTestRef(ref); };
   $("#play-frame").src = `/play?d=${key}&t=${encodeURIComponent(t.test)}`;
   dlg.showModal();

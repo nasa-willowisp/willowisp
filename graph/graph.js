@@ -180,7 +180,7 @@
   // ---- controls -----------------------------------------------------------------------------------------------
   function buildControls() {
     // page chrome that depends on the dataset, and the switch between datasets (a plain link: each dataset is its own page load)
-    document.title = `Willowisp · Graph · ${DS.name}`;
+    document.title = `Willowisp · Lab · ${DS.name}`;
     $(".intro h1").textContent = DS.title; $("#lede").textContent = DS.lede; $(".src").textContent = DS.where; $(".foot").textContent = DS.foot + (DS.clips ? " Camera frames: NASA's archive, fetched on request." : "") + (MODEL ? " Predictions: random forests fitted to these tests (graph/build_model.py), scored on tests they had not seen." : "");
     $("#type-l").textContent = DS.typeLabel; $("#group-l").textContent = DS.groupLabel || "";
     $("#type").closest(".ctl").hidden = TYPE_KEYS.length < 2; $("#fuels").closest(".ctl").hidden = !FUELS.length; $("#addpoint").hidden = !!DS.noUser;
@@ -188,7 +188,7 @@
     const pick = $("#dataset"); pick.replaceChildren();
     const num = (d) => +d.id.replace(/\D+/, "").split(/\D/)[0];
     for (const [k, d] of Object.entries(window.WW_DATASETS).sort((a, b) => num(a[1]) - num(b[1]))) { const o = h("option", "", `${d.id} · ${d.name} · ${d.pick}`); o.value = k; o.selected = d === DS; pick.append(o); }
-    pick.onchange = () => { location.href = "/graph?d=" + pick.value; };
+    pick.onchange = () => { location.href = location.pathname + "?d=" + pick.value; };
     $("#predict").hidden = !MODEL;
     const typeBox = $("#type"); typeBox.replaceChildren();
     for (const [k, v] of Object.entries(TYPES)) {

@@ -1,7 +1,7 @@
 // Shared page chrome: top bar (brand, tabs, live corpus stats) and presentation mode.
 // Usage: <header class="top" data-page="ask"></header> then <script src="/static/ww.js"></script>
 (function () {
-  const PAGES = [["ask", "/", "Ask"], ["graph", "/graph", "Graph"], ["investigations", "/investigations", "Investigations"],
+  const PAGES = [["ask", "/", "Ask"], ["graph", "/lab", "Lab"], ["investigations", "/investigations", "Investigations"],
                  ["gaps", "/gaps", "Knowledge gaps"], ["explore", "/explore", "Flight data"]];
   const LOGO = `<svg viewBox="0 0 32 32" aria-hidden="true"><defs><radialGradient id="wisp" cx="50%" cy="55%" r="50%">
     <stop offset="0" stop-color="#9fc0ff"/><stop offset=".45" stop-color="#2457d6"/><stop offset="1" stop-color="#2457d6" stop-opacity="0"/></radialGradient></defs>
