@@ -278,3 +278,9 @@ html, body { overflow-x: clip; }
 .path-a { border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 20%, var(--panel)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent), 0 10px 30px rgba(0, 0, 0, .35); }
 .path-a .path-k { color: var(--accent); font-weight: 600; }
 .path-a p, .path.vertical .path-a p { font-size: 16.5px; line-height: 1.42; font-weight: 600; color: #fff; }
+
+/* highlight colour: a warm marker yellow, the one colour on the page that means "read this" */
+:root { --hl: #ffd84d; }
+.path-a { border-color: var(--hl); background: color-mix(in srgb, var(--hl) 13%, var(--panel)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--hl) 14%, transparent), 0 10px 30px rgba(0, 0, 0, .35); }
+.path-a .path-k { color: var(--hl); }
+.path-a p, .path.vertical .path-a p { color: #fff; }
