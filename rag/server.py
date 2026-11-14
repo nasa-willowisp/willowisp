@@ -364,6 +364,47 @@ def db_all_tests_csv():
                     headers={"Content-Disposition": 'attachment; filename="willowisp_all_tests.csv"'})
 
 
+@app.get("/api/clips")
+def api_clips(investigation: str, tests: str = Query(..., max_length=400)):
+    """Stop-motion frames for up to 3 of the given tests (comma-separated ids, nearest first): those with a recorded
+    flame and a science-camera image archive in PSI. Missing ones are queued for preparation (rag.clips)."""
+    from . import clips, exptables
+    con = _db()
+    try:
+        t = exptables.resolve(con, investigation)
+        if not t:
+            raise HTTPException(404, "no such experiment")
+        cols = {c["column_name"] for c in exptables.columns(con, t["table_name"])}
+        if not {"test_id", "flame_duration_s", "ignition_gmt"} <= cols:
+            return {"clips": [], "note": "no per-test flame timing for this experiment"}
+        pick = lambda c: c if c in cols else "NULL"  # noqa: E731
+        out = []
+        for raw in [x for x in tests.split(",") if x.strip()][:12]:
+            r = con.execute(f"SELECT test_id, ignition_gmt, flame_duration_s, {pick('fuel')} AS fuel, {pick('outcome_raw')} AS outcome "
+                            f"FROM {t['table_name']} WHERE test_id = ?", (clips.norm(raw),)).fetchone()
+            if not r or not r["flame_duration_s"]:
+                continue   # no flame in this test: nothing to watch
+            st = clips.request(t["investigation"], r["test_id"], r["ignition_gmt"], r["flame_duration_s"])
+            if st["status"] == "unavailable" and "busy" not in st.get("detail", ""):
+                continue
+            out.append({k: v for k, v in st.items() if k not in ("source_file", "camera", "t0_is", "frames_in_archive", "bytes", "took_s")}
+                       | {"fuel": r["fuel"], "outcome": r["outcome"], "flame_s": r["flame_duration_s"]})
+            if len(out) == 3:
+                break
+        return {"investigation": t["investigation"], "acronym": t["acronym"], "clips": out}
+    finally:
+        con.close()
+
+
+@app.get("/frame/{acc}/{test}/{name}")
+def frame_file(acc: str, test: str, name: str):
+    from . import clips
+    p = (clips.FRAMES / acc / test / name).resolve()
+    if not p.is_relative_to(clips.FRAMES.resolve()) or p.suffix != ".jpg" or not p.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
 @app.get("/api/db/exp-tables")
 def db_exp_tables():
     """Experiments with a detail table, and whether each has enough numeric columns for the 3D chart."""

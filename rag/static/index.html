@@ -46,9 +46,12 @@
 .inv.empty { opacity: .5; }
 
 .col { min-width: 0; display: flex; flex-direction: column; }
-.side-toggle { position: sticky; top: 60px; z-index: 5; align-self: flex-start; margin: 10px 0 -8px 12px; font-size: 12px; padding: 3px 9px;
-  display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
-.side-toggle:hover { color: var(--ink); }
+.side-toggle { position: sticky; top: 46vh; z-index: 6; align-self: flex-start; width: 18px; height: 44px; margin: 0 0 -44px -10px; padding: 0;
+  display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--muted);
+  font-size: 13px; line-height: 1; cursor: pointer; }
+.side-toggle:hover { color: var(--accent); border-color: var(--accent-line); }
+body.side-folded .side-toggle { margin-left: 2px; }
+@media (max-width: 980px) { .side-toggle { position: static; width: 44px; height: 22px; margin: 6px auto -4px; } }
 body.side-folded .app { grid-template-columns: minmax(0, 1fr); max-width: 1600px; }
 body.side-folded .side { display: none; }
 .thread { flex: 1; width: 100%; max-width: 1560px; margin: 0 auto; padding: 28px 28px 24px; }
@@ -163,7 +166,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
   </aside>
 
   <div class="col">
-    <button class="btn side-toggle" id="side-toggle" type="button" aria-controls="side" aria-expanded="true"></button>
+    <button class="side-toggle" id="side-toggle" type="button" aria-controls="side" aria-expanded="true"></button>
     <main class="thread" id="thread">
       <section class="hero" id="empty">
         <div class="eyebrow">NASA Physical Science Informatics · Combustion Science</div>
@@ -285,7 +288,9 @@ function savePrefs() {
 function setSide(folded) {
   document.body.classList.toggle("side-folded", folded);
   const b = $("#side-toggle");
-  b.textContent = folded ? "▸ Show panel" : "◂ Hide panel";
+  b.textContent = folded ? "›" : "‹";
+  b.title = folded ? "Show the scope and pipeline panel" : "Hide this panel";
+  b.setAttribute("aria-label", b.title);
   b.setAttribute("aria-expanded", String(!folded));
   try { localStorage.setItem("ww-side", folded ? "folded" : "open"); } catch {}
   window.dispatchEvent(new Event("resize"));  // charts re-fit to the new width
@@ -475,6 +480,13 @@ function addChart(turn, spec, testRefs) {
   if (!window.WW || !window.Plotly) { $(".panel-f", card).textContent += " (chart library failed to load)"; return; }
   if (spec.type === "conditions_3d") {
     WW.experimentChart(plot, spec, { height: 400 });
+    const vid = document.createElement("div");   // stop-motion of the ringed tests, under the chart
+    vid.className = "panel"; vid.hidden = true;
+    vid.innerHTML = `<div class="panel-h"><h3>What the nearby tests looked like</h3><span class="meta">NASA science-camera frames</span></div>
+      <div class="flame-clips"></div><div class="panel-f">Real images of the tests nearest your condition that had a flame: 16 frames from ignition
+      to flame-out, played in a loop. The small sphere is the burner. Click a picture to pause; drag the bar to step through.</div>`;
+    box.append(vid);
+    WW.nearbyClips(vid, spec);
     return;
   }
   if (spec.type === "flammability_map") {

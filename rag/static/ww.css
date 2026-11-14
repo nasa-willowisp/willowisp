@@ -188,3 +188,15 @@ html, body { overflow-x: clip; }
 .sides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
 .sides.one { grid-template-columns: 1fr; border-top: 0; margin-top: 0; padding-top: 0; }
 @media (max-width: 700px) { .sides { grid-template-columns: 1fr; } }
+
+/* stop-motion frames of nearby tests */
+.flame-clips { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 10px 12px 12px; }
+.flame-clips figure { margin: 0; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.stopmo { position: relative; background: #000; border-radius: 6px; overflow: hidden; line-height: 0; }
+.stopmo img, .clip-wait { width: 100%; aspect-ratio: 1360 / 1024; display: block; background: #000; cursor: pointer; }
+.stopmo .t { position: absolute; left: 6px; top: 6px; font: 500 11px/1.4 var(--mono); color: #fff; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 4px; }
+.stopmo.paused .t::after { content: " · paused"; }
+.stopmo input[type=range] { width: 100%; margin: 0; height: 14px; accent-color: #9fb6ff; background: #000; display: block; }
+.clip-wait { display: grid; place-items: center; text-align: center; color: #b9bcc6; font-size: 12px; line-height: 1.4; padding: 10px; border-radius: 6px; cursor: default; }
+.flame-clips figcaption { display: grid; gap: 1px; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.flame-clips figcaption b { font-family: var(--mono); font-size: 12px; color: var(--ink); }

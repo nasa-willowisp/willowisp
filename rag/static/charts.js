@@ -407,5 +407,56 @@
     if (!spec) reload();
   }
 
-  window.WW = { STATES, PHASES, flammabilityMap, o2Limits, conditionsMap, conditions3d, conditionsSides, experimentChart, openExpRow };
+  // "What the nearby tests looked like": stop-motion of NASA's science-camera frames for the tests nearest the
+  // asked-about condition. Frames are prepared on the server the first time a test is needed, so this polls until ready.
+  function nearbyClips(el, spec) {
+    const ids = (spec.nearest || []).map((t) => String(t).replace(/\s+/g, ""));
+    if (!ids.length) { el.hidden = true; return; }
+    const tips = Object.fromEntries(spec.points.map((p) => [String(p.id).replace(/\s+/g, ""), p]));
+    const url = `/api/clips?investigation=${encodeURIComponent(spec.investigation)}&tests=${encodeURIComponent(ids.join(","))}`;
+    const axes = AXES.filter((k) => spec.axes[k]);
+    const box = el.querySelector(".flame-clips"), cards = new Map();
+    let tries = 0;
+    function player(c) {   // frames shown in turn, with the time since ignition; click to pause, drag the bar to scrub
+      const wrap = document.createElement("div"), img = new Image(), t = document.createElement("span"), bar = document.createElement("input");
+      wrap.className = "stopmo"; t.className = "t"; bar.type = "range"; bar.min = 0; bar.max = c.frames.length - 1; bar.value = 0;
+      bar.setAttribute("aria-label", "Frame"); img.alt = `Flame in test ${c.test}`;
+      for (const f of c.frames) new Image().src = f.url;   // preload
+      let i = 0, playing = true;
+      const show = (k) => { i = k; img.src = c.frames[k].url; t.textContent = `t = ${Math.max(0, c.frames[k].t).toFixed(0)} s`; bar.value = k; };
+      const timer = setInterval(() => { if (playing && wrap.isConnected) show((i + 1) % c.frames.length); else if (!wrap.isConnected) clearInterval(timer); }, 450);
+      img.onclick = () => { playing = !playing; wrap.classList.toggle("paused", !playing); };
+      bar.oninput = () => { playing = false; wrap.classList.add("paused"); show(+bar.value); };
+      show(0); wrap.append(img, t, bar);
+      return wrap;
+    }
+    const render = (d) => {
+      if (!d || !d.clips.length) { el.hidden = true; return; }
+      el.hidden = false;
+      for (const c of d.clips) {
+        const prev = cards.get(c.test);
+        if (prev && prev.dataset.status === c.status) continue;   // keep a playing card as it is
+        const card = document.createElement("figure"), p = tips[c.test];
+        card.dataset.status = c.status;
+        const where = p ? axes.map((k) => withUnit(axOf(spec, k), p[k])).join(" · ") : "";
+        const cap = document.createElement("figcaption");
+        cap.innerHTML = `<b>${safe(d.acronym)} ${safe(c.test)}</b><span>${safe([c.fuel, where].filter(Boolean).join(" · "))}</span>` +
+          `<span>${safe(c.outcome || "")}${c.flame_s ? ` after ${sig(c.flame_s)} s` : ""}</span>`;
+        if (c.status === "ready") card.append(player(c));
+        else {
+          const w = document.createElement("div"); w.className = "clip-wait";
+          w.textContent = c.status === "failed" ? "This test's images could not be prepared." : "Fetching frames from NASA's image archive… (under a minute, first time only)";
+          card.append(w);
+        }
+        card.append(cap);
+        if (prev) prev.replaceWith(card); else box.append(card);
+        cards.set(c.test, card);
+      }
+      if (d.clips.some((c) => c.status === "queued" || c.status === "preparing") && tries++ < 60) setTimeout(load, 5000);
+    };
+    const load = () => fetch(url).then((r) => (r.ok ? r.json() : null)).then(render).catch(() => {});
+    load();
+  }
+
+  window.WW = { nearbyClips, STATES, PHASES, flammabilityMap, o2Limits, conditionsMap, conditions3d, conditionsSides, experimentChart, openExpRow };
 })();
