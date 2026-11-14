@@ -374,6 +374,18 @@ SIM = config.ROOT / "simulation" / "mir"
 
 
 @app.get("/simulation")
+def simulation_shell():
+    """The viewer in a frame, with the site's side rail beside it (the viewer's own layout fills its window)."""
+    rail = int((STATIC / "rail.js").stat().st_mtime)
+    page = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            "<title>Willowisp · Simulation</title><style>html,body{margin:0;height:100%;background:#0b0c10;overflow:hidden}"
+            "iframe{display:block;width:100%;height:100vh;border:0}</style></head><body>"
+            '<iframe src="/simulation/view" title="Kvant-1 fire simulation viewer"></iframe>'
+            f'<script src="/static/rail.js?v={rail}" defer></script></body></html>')
+    return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/simulation/view")
 def simulation_page():
     """The simulation team's 3D viewer of the Mir Kvant-1 fire. Their built page is served when it exists
     (viewer/dist, made by simulation/mir/run.py); otherwise it is assembled here the way viewer/build.py does,
@@ -390,12 +402,12 @@ def simulation_page():
         f = SIM / rel
         html = html.replace(key, json.dumps(json.loads(f.read_text()), separators=(",", ":")).replace("</", "<\\/") if f.is_file() else "{}")
     page = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            "<title>Willowisp · Simulation</title><style>body{margin:0}[hidden]{display:none!important}</style></head><body>" + html +
-            f'<script src="/static/back.js?v={int((STATIC / "back.js").stat().st_mtime)}" defer></script></body></html>')
+            "<title>Willowisp · Simulation</title><style>body{margin:0}[hidden]{display:none!important}</style></head><body>" + html + "</body></html>")
     return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/flow/{path:path}")
+@app.get("/simulation/flow/{path:path}")
 def simulation_flow(path: str):
     """3D flow snapshots the viewer fetches relative to its page (viewer/dist/flow/)."""
     root = (SIM / "viewer" / "dist" / "flow").resolve()
