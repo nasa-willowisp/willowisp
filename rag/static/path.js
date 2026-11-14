@@ -77,8 +77,8 @@
     const right = h("div", "path-col path-right"), a = h("div", "path-a");
     a.append(h("span", "path-k", "Result"), h("p", "", spec.bottom_line));
     const slot = opts.graph ? h("div", "path-slot") : null;   // the graph sits in the top right, above the bottom line, inside the same diagram
-    if (slot) right.append(slot);
-    right.append(a);
+    if (slot) { right.append(slot); left.prepend(a); }   // with a graph: the result leads the left column and the graph fills the right
+    else right.append(a);
     root.classList.toggle("with-graph", !!slot);
     root.append(wires, left, mid, right);
 
@@ -111,7 +111,7 @@
       const curve = (x1, y1, x2, y2) => { const dx = (x2 - x1) * 0.5; return `M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`; };
       spec.studies.forEach((u, i) => {
         const C = box(cards.get(u.id)), spread = (i - (n - 1) / 2) * Math.min(9, 44 / n);
-        for (const d of [curve(Q.r + 2, Q.cy + spread, C.l - 3, C.cy), curve(C.r + 2, C.cy, A.l - 3, A.cy + spread)]) {
+        for (const d of slot ? [curve(Q.r + 2, Q.cy + spread, C.l - 3, C.cy)] : [curve(Q.r + 2, Q.cy + spread, C.l - 3, C.cy), curve(C.r + 2, C.cy, A.l - 3, A.cy + spread)]) {
           const el = s("path", { d, class: "wire role-" + u.role, "marker-end": "url(#path-arrow)" });
           wires.append(el); paths.push({ el, ids: [u.id] });
         }

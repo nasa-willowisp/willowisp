@@ -284,3 +284,8 @@ html, body { overflow-x: clip; }
 .path-a { border-color: var(--hl); background: color-mix(in srgb, var(--hl) 13%, var(--panel)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--hl) 14%, transparent), 0 10px 30px rgba(0, 0, 0, .35); }
 .path-a .path-k { color: var(--hl); }
 .path-a p, .path.vertical .path-a p { color: #fff; }
+
+/* result at the top left; the graph alone fills the right column */
+.path.with-graph { grid-template-columns: minmax(280px, 0.95fr) minmax(330px, 1.3fr) minmax(400px, 1.45fr); column-gap: 56px; }
+.path.with-graph .path-left { align-content: start; gap: 14px; }
+.path.with-graph .path-left .path-a p { font-size: 15.5px; }
