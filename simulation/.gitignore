@@ -1,0 +1,5 @@
+# FDS output and derived files: regenerate with `python simulation/mir/run.py`
+*/runs/*
+!*/runs/README.md
+*/analysis/out/
+*/viewer/dist/

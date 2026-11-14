@@ -1,0 +1,482 @@
+{
+ "format": "mir_geometry.conditions/1",
+ "title": "Kvant-1 TGK fire, baseline simulation conditions",
+ "units": "SI (m, s, kg, kW, degC)",
+ "note": "Every value is tagged. Nothing here is fire-day telemetry: the only Mir cabin reading found is from 10 Apr 1997 (fire_scene.md). The HRR is a calibration knob: the reproduction target is a ~1 m flame lasting minutes, not a prediction.",
+ "initial_conditions": {
+  "pressure_pa": {
+   "value": 101325,
+   "tag": "ESTIMATED",
+   "source": "Mir nominal; 748-755 mmHg on 10 Apr 1997 (fire_scene.md)"
+  },
+  "temperature_c": {
+   "value": 25,
+   "tag": "ESTIMATED",
+   "source": "range 22-28 C (fire_scene.md)"
+  },
+  "o2_volume_fraction": {
+   "value": 0.21,
+   "tag": "ESTIMATED",
+   "source": "ppO2 156-159 mmHg / ~752 mmHg on 10 Apr 1997 = 0.21 (fire_scene.md)"
+  },
+  "velocity_m_s": {
+   "value": 0.0,
+   "tag": "ESTIMATED",
+   "source": "start quiescent; the fan then sets up the background flow during a pre-fire spin-up"
+  },
+  "gravity_m_s2": {
+   "value": [
+    0,
+    0,
+    0
+   ],
+   "tag": "CONFIRMED",
+   "source": "orbit (microgravity)"
+  }
+ },
+ "boundaries": {
+  "walls": {
+   "type": "adiabatic inert wall (FDS INERT)",
+   "tag": "ESTIMATED",
+   "source": "panel thermal properties unknown; charring not modelled"
+  },
+  "core_open": {
+   "type": "OPEN (pressure outlet / inlet)",
+   "where": "forward end of a 1 m stub of the core working compartment RO, x = -4.2 m",
+   "tag": "ESTIMATED",
+   "source": "the rest of the 90 m3 core module is treated as an open boundary"
+  },
+  "soyuz": {
+   "type": "connected volume, descent-module hatch closed",
+   "tag": "ESTIMATED",
+   "source": "Kvant-Soyuz TM-24 hatch open (fire_scene.md); descent module not modelled"
+  },
+  "cabin_fan": {
+   "type": "supply vent (intermodule ventilation duct)",
+   "where": "Kvant-1 neck bulkhead above the core hatch, x = 0, z = 0.5-0.7 m, blowing +x",
+   "volume_flow_m3_s": 0.1,
+   "tag": "ESTIMATED",
+   "source": "ISS Russian segment proxy: 480 m3/h per fan, 0.1-0.4 m/s cabin air; Mir values unpublished (v2_ventilation_layout.md)"
+  }
+ },
+ "fire_source": {
+  "where": "one cell on the room-facing end of the TGK unit (x = 2.8 m, z = -0.9 m, 0.4 m out from the left panel), releasing fuel surrogate and O2, jet toward -y",
+  "o2_jet": {
+   "o2_total_kg": {
+    "value": 0.857,
+    "tag": "CONFIRMED",
+    "source": "600 L O2 per cartridge (Wikipedia Vika) x 1.429 g/L at STP"
+   },
+   "temperature_c": {
+    "value": 480,
+    "tag": "SECONDARY",
+    "source": "cartridge runs at 450-500 C (Wikipedia Vika)"
+   },
+   "patch_m": {
+    "value": "one grid cell",
+    "tag": "ESTIMATED",
+    "source": "40 mm breach inflated to one cell, same mass flow"
+   }
+  },
+  "flame": {
+   "hrr_kw": {
+    "value": 20,
+    "tag": "ESTIMATED",
+    "source": "calibration knob; tune until the visible flame is ~1 m (NASA 25 Years Ago: about 3 ft)"
+   },
+   "fuel_surrogate": {
+    "value": "ETHYLENE",
+    "tag": "ESTIMATED",
+    "source": "stand-in for latex / canister contents; real fuel unknown"
+   },
+   "soot_yield": {
+    "value": 0.1,
+    "tag": "ESTIMATED",
+    "source": "rubber-like sooty fuel; dense smoke reported"
+   },
+   "co_yield": {
+    "value": 0.05,
+    "tag": "ESTIMATED",
+    "source": "rubber-like fuel"
+   },
+   "heat_of_combustion_kj_kg": {
+    "value": 43400,
+    "tag": "ESTIMATED",
+    "source": "effective value FDS reported for the ethylene surrogate in the smoke test (20 kW / 4.61e-4 kg/s)"
+   }
+  },
+  "timing": {
+   "fan_spinup_s": {
+    "value": 30,
+    "tag": "ESTIMATED",
+    "source": "let the fan flow develop before ignition"
+   },
+   "ramp_s": {
+    "value": 5,
+    "tag": "ESTIMATED",
+    "source": "burn-through is abrupt"
+   },
+   "burn_s": {
+    "value": 300,
+    "tag": "SECONDARY",
+    "source": "'several minutes' (NASA); reported 90 s to 14 min"
+   },
+   "t_end_s": {
+    "value": 600,
+    "tag": "ESTIMATED",
+    "source": "5 min of fire + 4.5 min of smoke spread; cut from 900 s to fit the hackathon"
+   }
+  }
+ },
+ "outputs": {
+  "devices": [
+   {
+    "id": "core_hatch",
+    "xyz": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "core_ro",
+    "xyz": [
+     -3.8,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "soyuz_hatch",
+    "xyz": [
+     5.8,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "soyuz_om",
+    "xyz": [
+     7.86,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "opposite_wall",
+    "xyz": [
+     2.8,
+     -1.45,
+     -0.9
+    ]
+   },
+   {
+    "id": "module_center",
+    "xyz": [
+     3.0,
+     0.0,
+     0.0
+    ]
+   }
+  ],
+  "quantities": [
+   "TEMPERATURE",
+   "VISIBILITY",
+   "VOLUME FRACTION:OXYGEN",
+   "VOLUME FRACTION:O2_JET",
+   "VOLUME FRACTION:CARBON MONOXIDE"
+  ],
+  "slices": [
+   {
+    "axis": "z",
+    "at": -0.9
+   },
+   {
+    "axis": "x",
+    "at": 2.8
+   },
+   {
+    "axis": "y",
+    "at": 0.0
+   }
+  ]
+ },
+ "scenarios": {
+  "baseline": {
+   "changes": {}
+  },
+  "fan_off": {
+   "changes": {
+    "boundaries.cabin_fan.volume_flow_m3_s": 0.0
+   }
+  },
+  "short_90s": {
+   "changes": {
+    "fire_source.timing.burn_s": 90
+   }
+  },
+  "long_14min": {
+   "changes": {
+    "fire_source.timing.burn_s": 840
+   }
+  },
+  "hrr_40kw": {
+   "changes": {
+    "fire_source.flame.hrr_kw": 40
+   }
+  }
+ },
+ "extinguisher": {
+  "note": "Local inert-gas discharge at the TGK fire. Off unless a scenario sets extinguisher.enabled; the ext_* scenarios are built from 'sweeps'. Design and FLEX evidence: experiments/2026-11-14_extinguisher_sweep/.",
+  "enabled": false,
+  "position": null,
+  "agent": null,
+  "flow": null,
+  "discharge": {
+   "start_s": {
+    "value": 60,
+    "tag": "ESTIMATED",
+    "source": "30 s after ignition (ignition at fan_spinup_s = 30 s): the flame is steady after the 5 s ramp; crew reaction time not modelled"
+   },
+   "duration_s": {
+    "value": 20,
+    "tag": "ESTIMATED",
+    "source": "one short local burst; flow level x duration sets the agent mass"
+   },
+   "ramp_s": {
+    "value": 1,
+    "tag": "ESTIMATED",
+    "source": "valve opening and closing"
+   },
+   "temperature_c": {
+    "value": 25,
+    "tag": "ESTIMATED",
+    "source": "agent leaves at cabin temperature; expansion cooling of a CO2 bottle not modelled"
+   }
+  },
+  "nozzle_cell_m": {
+   "value": 0.1,
+   "tag": "ESTIMATED",
+   "source": "one fire-zone cell (10 x 10 cm), the smallest opening the 0.1 m fire-zone mesh resolves; the P1 ring (0.12 m2) and the P6 duct outlet (0.04 m2) are larger"
+  },
+  "flows": {
+   "q2": {
+    "value": 0.002,
+    "tag": "ESTIMATED",
+    "source": "volume flow at 25 C, 1 atm (m3/s); ~1/3 of the 20 kW flame's air demand (5.8 L/s)"
+   },
+   "q6": {
+    "value": 0.006,
+    "tag": "ESTIMATED",
+    "source": "about the flame's own air demand (5.8 L/s)"
+   },
+   "q20": {
+    "value": 0.02,
+    "tag": "ESTIMATED",
+    "source": "3x the flame's air demand"
+   },
+   "q60": {
+    "value": 0.06,
+    "tag": "ESTIMATED",
+    "source": "60 % of the 0.1 m3/s cabin fan"
+   }
+  },
+  "agents": {
+   "CO2": {
+    "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='CARBON DIOXIDE', VOLUME_FRACTION(1)=1. /",
+    "molar_mass_g_mol": {
+     "value": 44.01,
+     "tag": "CONFIRMED",
+     "source": "standard atomic weights"
+    },
+    "flex": "PSI-69 table, 1 atm: heptane still burned at X_O2 0.17 with 20 % CO2 (Dext/D0 0.97, at the limit); methanol at 0.14 with 36 % CO2 (0.87)"
+   },
+   "N2": {
+    "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='NITROGEN', VOLUME_FRACTION(1)=1. /",
+    "molar_mass_g_mol": {
+     "value": 28.013,
+     "tag": "CONFIRMED",
+     "source": "standard atomic weights"
+    },
+    "flex": "PSI-69 table, 1 atm, N2-only balance: heptane burned down to X_O2 0.13 (Dext/D0 0.98), methanol to 0.12 (0.73)"
+   },
+   "He": {
+    "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='HELIUM', VOLUME_FRACTION(1)=1. /",
+    "molar_mass_g_mol": {
+     "value": 4.003,
+     "tag": "CONFIRMED",
+     "source": "standard atomic weights"
+    },
+    "flex": "PSI-69 table, 1 atm: heptane still burned well at X_O2 0.16 with 25 % He (Dext/D0 0.46); methanol at 0.13 with 40 % He (0.99, at the limit)"
+   }
+  },
+  "positions": {
+   "P1": {
+    "label": "co-flow ring",
+    "kind": "ring",
+    "dir": "-y",
+    "about": "10 cm ring on the panel around the TGK unit, blowing along the flame jet (0.12 m2). Analog: SPICE / SLICE / CLD co-flow burners"
+   },
+   "P2": {
+    "label": "upstream bracket",
+    "kind": "bracket",
+    "dir": "+x",
+    "gap_m": 0.5,
+    "about": "nozzle on a bracket 0.5 m upstream (fan side) of the TGK unit, level with its face, blowing +x across the jet base with the fan flow"
+   },
+   "P3": {
+    "label": "floor",
+    "kind": "face",
+    "dir": "+z",
+    "about": "nozzle in the floor panel just in front of the TGK face, blowing up across the jet base"
+   },
+   "P4": {
+    "label": "opposed",
+    "kind": "face",
+    "dir": "+y",
+    "about": "nozzle in the opposite (right) panel, blowing back into the flame jet. Analog: PSI-142 counterflow"
+   },
+   "P5": {
+    "label": "downstream bracket",
+    "kind": "bracket",
+    "dir": "-x",
+    "gap_m": 0.5,
+    "about": "nozzle on a bracket 0.5 m downstream of the TGK unit, blowing -x against the fan flow"
+   },
+   "P6": {
+    "label": "fan duct",
+    "kind": "fan",
+    "dir": "+x",
+    "about": "agent released beside the cabin-fan duct at the core hatch, carried through the module by the fan (0.04 m2)"
+   }
+  },
+  "extinction": {
+   "critical_flame_temperature_c": {
+    "value": 1420,
+    "tag": "ESTIMATED",
+    "source": "stoichiometric ethylene flame temperature at the FLEX N2-only limit (methanol burned at X_O2 0.12, PSI-69 table, 1 atm), mean cp 300-1700 K; experiments/2026-11-14_extinguisher_sweep/flex_limits.py"
+   },
+   "auto_ignition_temperature_c": {
+    "value": 200,
+    "tag": "CALIBRATED",
+    "source": "FDS default is -273 C: fuel and O2 burn wherever they meet, so every cell the agent extinguished re-ignited as soon as the cloud passed (stage 1 of 2026-11-14_extinguisher_sweep, run before this was set; FDS User Guide 6.11 sec. 13.2.6). Ethylene's real AIT (490 C) puts the fire out at this 0.1 m grid, as the guide warns for coarse grids: 400 C never lit, 490 C with a pilot zone gave 1-14 kW. 200 C is the highest tried that keeps the no-discharge fire at its design 20 kW (18.9 kW mean over 40-120 s vs ~19 without an AIT); the 480 C candle jet lights itself, fuel cooled below 200 C by agent or cabin air cannot re-ignite"
+   }
+  },
+  "fire_zone_mesh": {
+   "x0_m": 1.8,
+   "x1_m": 3.8,
+   "dx_m": {
+    "value": 0.1,
+    "tag": "ESTIMATED",
+    "source": "half the screening grid around the fire and the nozzles; the extinction model needs more than one cell across the flame. All of y and z, so the viewer's x-slab layout still holds"
+   }
+  },
+  "probes": [
+   {
+    "id": "flame_base",
+    "xyz": [
+     2.45,
+     0.75,
+     -0.95
+    ],
+    "about": "centre of the hottest fire-zone cell in the no-discharge fire (ext_control with AIT 200 C, PLOT3D at 100 and 120 s): 0.25 m out from the TGK face and 0.25 m upstream of the jet axis, where the fan's air meets the fuel jet. The flame-side gas to compare with the FLEX oxidizer limits"
+   },
+   {
+    "id": "jet_core",
+    "xyz": [
+     2.7,
+     0.85,
+     -0.9
+    ],
+    "about": "15 cm in front of the TGK face on the jet axis (the flame_base point of stage 1 before 2026-11-14 evening): inside the ~450 C fuel jet, not the flame"
+   }
+  ],
+  "probe_quantities": [
+   "TEMPERATURE",
+   "VOLUME FRACTION:OXYGEN",
+   "VOLUME FRACTION:AGENT",
+   "VOLUME FRACTION:CARBON DIOXIDE"
+  ],
+  "crew_probes": [
+   "core_hatch",
+   "module_center",
+   "soyuz_hatch"
+  ],
+  "crew_quantities": [
+   "VOLUME FRACTION:AGENT",
+   "VOLUME FRACTION:CARBON DIOXIDE"
+  ]
+ },
+ "sweeps": {
+  "note": "Expanded into scenarios by simulation/scenarios.py (ext_<position>_<agent>_<flow>[_<variant>]). Stage 2 positions and the stage 3 base are provisional: replace them with the stage-1 winners, then rerun 'inputs'.",
+  "base_changes": {
+   "extinguisher.enabled": true,
+   "fire_source.timing.t_end_s": 360
+  },
+  "stage0": {
+   "name": "ext_control",
+   "about": "extinction on, fire-zone mesh, no discharge"
+  },
+  "stage1": {
+   "positions": [
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5",
+    "P6"
+   ],
+   "agents": [
+    "CO2"
+   ],
+   "flows": [
+    "q20"
+   ]
+  },
+  "stage2": {
+   "positions": [
+    "P1",
+    "P2"
+   ],
+   "agents": [
+    "CO2",
+    "N2",
+    "He"
+   ],
+   "flows": [
+    "q2",
+    "q6",
+    "q20",
+    "q60"
+   ],
+   "provisional": "P1 and P2 are the design's guesses; set them to the two best stage-1 positions"
+  },
+  "stage3": {
+   "base": {
+    "position": "P1",
+    "agent": "CO2",
+    "flow": "q20"
+   },
+   "provisional": "set to the best stage-2 run",
+   "variants": {
+    "fan_off": {
+     "boundaries.cabin_fan.volume_flow_m3_s": 0.0
+    },
+    "late": {
+     "extinguisher.discharge.start_s": 150
+    },
+    "hrr40": {
+     "fire_source.flame.hrr_kw": 40
+    }
+   }
+  }
+ },
+ "mesh": {
+  "dx_m": 0.2,
+  "n_mpi": 2,
+  "nframes": 300,
+  "tag": "ESTIMATED",
+  "source": "coarse screening grid: ~32k cells, 2 MPI ranks per scenario so all 5 run at once on 10 cores. dx = 0.1 m (~260k cells) takes ~6 s wall per simulated second; keep it for a confirmation run",
+  "dt_plot3d_s": 20
+ }
+}

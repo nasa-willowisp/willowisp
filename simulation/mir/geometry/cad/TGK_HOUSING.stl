@@ -1,0 +1,86 @@
+solid TGK_HOUSING
+ facet normal 0.000000e+00 0.000000e+00 -1.000000e+00
+  outer loop
+   vertex 2.895000 1.100000 -0.995000
+   vertex 2.705000 1.100000 -0.995000
+   vertex 2.705000 1.530000 -0.995000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 -1.000000e+00
+  outer loop
+   vertex 2.895000 1.100000 -0.995000
+   vertex 2.705000 1.530000 -0.995000
+   vertex 2.895000 1.530000 -0.995000
+  endloop
+ endfacet
+ facet normal 1.000000e+00 0.000000e+00 0.000000e+00
+  outer loop
+   vertex 2.895000 1.100000 -0.805000
+   vertex 2.895000 1.100000 -0.995000
+   vertex 2.895000 1.530000 -0.995000
+  endloop
+ endfacet
+ facet normal 1.000000e+00 -0.000000e+00 0.000000e+00
+  outer loop
+   vertex 2.895000 1.100000 -0.805000
+   vertex 2.895000 1.530000 -0.995000
+   vertex 2.895000 1.530000 -0.805000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 1.000000e+00
+  outer loop
+   vertex 2.705000 1.100000 -0.805000
+   vertex 2.895000 1.100000 -0.805000
+   vertex 2.895000 1.530000 -0.805000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 1.000000e+00
+  outer loop
+   vertex 2.705000 1.100000 -0.805000
+   vertex 2.895000 1.530000 -0.805000
+   vertex 2.705000 1.530000 -0.805000
+  endloop
+ endfacet
+ facet normal -1.000000e+00 0.000000e+00 0.000000e+00
+  outer loop
+   vertex 2.705000 1.100000 -0.995000
+   vertex 2.705000 1.100000 -0.805000
+   vertex 2.705000 1.530000 -0.805000
+  endloop
+ endfacet
+ facet normal -1.000000e+00 0.000000e+00 0.000000e+00
+  outer loop
+   vertex 2.705000 1.100000 -0.995000
+   vertex 2.705000 1.530000 -0.805000
+   vertex 2.705000 1.530000 -0.995000
+  endloop
+ endfacet
+ facet normal -0.000000e+00 1.000000e+00 0.000000e+00
+  outer loop
+   vertex 2.705000 1.530000 -0.805000
+   vertex 2.895000 1.530000 -0.805000
+   vertex 2.895000 1.530000 -0.995000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 1.000000e+00 0.000000e+00
+  outer loop
+   vertex 2.705000 1.530000 -0.995000
+   vertex 2.705000 1.530000 -0.805000
+   vertex 2.895000 1.530000 -0.995000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 -1.000000e+00 0.000000e+00
+  outer loop
+   vertex 2.895000 1.100000 -0.995000
+   vertex 2.895000 1.100000 -0.805000
+   vertex 2.705000 1.100000 -0.805000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 -1.000000e+00 0.000000e+00
+  outer loop
+   vertex 2.895000 1.100000 -0.995000
+   vertex 2.705000 1.100000 -0.805000
+   vertex 2.705000 1.100000 -0.995000
+  endloop
+ endfacet
+endsolid TGK_HOUSING
