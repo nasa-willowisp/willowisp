@@ -60,6 +60,7 @@ body.side-folded .side { display: none; }
 
 .hero { padding: 12px 0 8px; }
 .hero .kpis { margin: 22px 0 26px; }
+.side, .side-toggle { display: none !important; }
 .examples { display: grid; gap: 8px; margin: 0 0 6px; }
 .examples button { text-align: left; border: 1px solid var(--line-2); background: var(--panel); border-radius: 10px; padding: 10px 14px; cursor: pointer; font-size: 14.5px; }
 .examples button:hover { border-color: var(--accent-line); background: var(--accent-soft); }
@@ -204,8 +205,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
           <button type="button">What does a butane flame do at 40% oxygen and 2 bar in microgravity?</button>
           <button type="button">Can an ethane flame hold in ordinary air, 21% oxygen at 1 atm, without gravity?</button>
         </div>
-        <div class="note"><span class="tag accent">tip</span><span>Pick an investigation on the left to search only its documents.
-          Click any <span class="tag accent" style="padding:0 4px">n</span> citation to see the source page.</span></div>
+        <div class="note"><span class="tag accent">tip</span><span>Click any <span class="tag accent" style="padding:0 4px">n</span> citation in an answer to see the source page.</span></div>
       </section>
     </main>
 
@@ -276,8 +276,7 @@ async function init() {
   models = r.models; model = r.default_model;
   try {
     const saved = JSON.parse(localStorage.getItem("ww-prefs") || "{}");
-    if (saved.model && models.some(m => m.id === saved.model)) model = saved.model;
-    if (typeof saved.tests === "boolean") $("#tests").checked = saved.tests;
+    void saved;   // model and test-sheet choices are no longer offered, so earlier saved choices are not applied
   } catch {}
   for (const m of models) {
     const b = document.createElement("button");
@@ -320,7 +319,7 @@ function setSide(folded) {
   window.dispatchEvent(new Event("resize"));  // charts re-fit to the new width
 }
 $("#side-toggle").onclick = () => setSide(!document.body.classList.contains("side-folded"));
-{ let f = false; try { f = localStorage.getItem("ww-side") === "folded"; } catch {} setSide(f); }
+setSide(true);   // the Ask page has no left panel any more; its controls stay in the page, hidden, at their defaults
 $("#inv").onchange = syncScope;
 $("#tests").onchange = () => { savePrefs(); syncScope(); };
 
