@@ -198,7 +198,10 @@ def find_relevant_experiments(con, args: dict) -> dict:
         return math.sqrt(d) if used else None
 
     out = []
-    for inv, rows in groups.items():
+    for inv, all_rows in groups.items():
+        # Where official / verified rows exist, ranges and distances use only those: Claude's scan readings can be
+        # garbled (e.g. an inverse-flame burner O2 of 85% read as an atmosphere). Others fall back to every row.
+        rows = [r for r in all_rows if r["verified"]] or all_rows
         fuels = {}
         for r in rows:
             fuels[r["fuel"] or "?"] = fuels.get(r["fuel"] or "?", 0) + 1
@@ -207,12 +210,13 @@ def find_relevant_experiments(con, args: dict) -> dict:
         scored = [(near(r), r) for r in rows]
         # nearest first; among near-equal distances prefer official / verified rows over Claude-read scans
         scored = sorted([x for x in scored if x[0] is not None], key=lambda x: (round(x[0], 1), not x[1]["verified"]))
-        n_near = sum(1 for dist, _ in scored if dist <= 1.0)
+        n_near = sum(1 for dist, _ in scored if dist <= 1.5)
         best = scored[0] if scored else None
         o2s = [r["o2_pct"] for r in rows if r["o2_pct"] is not None and "burner (oxidizer) stream" not in (r.get("notes") or "")]
         ps = [r["pressure_kpa"] for r in rows if r["pressure_kpa"]]
         out.append({
-            "investigation": inv, "acronym": rows[0]["acronym"], "tests": len(rows),
+            "investigation": inv, "acronym": rows[0]["acronym"], "tests": len(all_rows),
+            "ranges_from": "official/verified rows" if rows is not all_rows else "all rows (Claude-extracted)",
             "fuel_phases": sorted({r["fuel_phase"] for r in rows if r["fuel_phase"]}),
             "top_fuels": [f for f, _ in sorted(fuels.items(), key=lambda kv: -kv[1])[:6]],
             "tests_matching_fuel": len(fuel_hits) if fuel else None,
@@ -223,15 +227,15 @@ def find_relevant_experiments(con, args: dict) -> dict:
                                                    "pressure_kpa": best[1]["pressure_kpa"], "outcome": best[1]["outcome"],
                                                    "distance": round(best[0], 2)},
             "has_detail_table_for_3d": inv in detail,
-            "_rank": (not phase_ok, -(n_near + (2 * len(fuel_hits) if fuel_hits and n_near else 0)),
-                      best[0] if best else 99, -len(fuel_hits)),
+            # same fuel phase first, then (if a fuel was named) experiments that burned it, then most tests nearby
+            "_rank": (not phase_ok, bool(fuel) and not fuel_hits, -n_near, best[0] if best else 99),
         })
     out.sort(key=lambda r: r["_rank"])
     for r in out:
         del r["_rank"]
     return {"asked": {k: v for k, v in (("o2_pct", o2), ("pressure_kpa", p), ("flow_cm_s", flow), ("fuel_contains", fuel or None),
                                         ("fuel_phase", phase)) if v is not None},
-            "how_ranked": "tests within about 5 O2 points and a factor of 1.5 in pressure count as near; fuel matches break ties",
+            "how_ranked": "same fuel phase first, then experiments that burned the named fuel, then most tests near the condition (near = within about 7 O2 points and a factor of ~1.8 in pressure combined)",
             "experiments": out[:8]}
 
 
