@@ -651,7 +651,7 @@ function addChart(turn, spec, testRefs) {
     const ev = spec.evidence && spec.evidence.points.length && window.WW && window.Plotly ? spec.evidence : null;
     const card = document.createElement("div"); card.className = "panel pathcard" + (ev ? " one" : "");
     card.innerHTML = `<div class="panel-b"><div></div></div>`;
-    turn.classList.add("has-path");
+    turn.classList.add("has-path"); turn._pathInvs = (spec.studies || []).map((u) => u.id);
     $(".turn-body", turn).before(card);
     const view = WWPath.answerPath($(".panel-b > div", card), spec, { graph: !!ev, onCite: (n) => { const s = (turn._sources || []).find((x) => x.n === n); if (s) openSource(s); } });
     if (ev) {
@@ -768,7 +768,8 @@ const NEXT_ICON = { lab: $(".tile-i.lab svg")?.outerHTML || "", paper: $(".tile-
 function addNext(turn, sources, text) {
   const cited = new Set([...text.matchAll(/\[(\d+)/g)].map((m) => +m[1])), count = {};
   for (const s of sources) if (cited.has(s.n)) for (const a of s.accessions || []) count[a] = (count[a] || 0) + 1;
-  const accs = Object.keys(count).sort((a, b) => count[b] - count[a]);
+  // the diagram's own ranking first (most important study first), then the rest by how often they were cited
+  const ranked = (turn._pathInvs || []).filter(Boolean), accs = [...new Set([...ranked, ...Object.keys(count).sort((a, b) => count[b] - count[a])])];
   if (!accs.length) return;
   const sets = window.WW_DATASETS || {}, name = (a) => invNames[a] || a;
   const labs = accs.map((a) => [a, Object.keys(sets).find((k) => sets[k].id === a)]).filter((x) => x[1]).slice(0, 3);
