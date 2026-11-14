@@ -111,6 +111,23 @@
       for (const d of grid.querySelectorAll(".path-dot.on")) d.classList.toggle("hot", d.dataset.id === id);
     }
     for (const d of grid.querySelectorAll(".path-dot.on")) { d.onmouseenter = () => focus(d.dataset.id); d.onmouseleave = () => focus(null); }
+    // Below the diagram: the real test data of each study used, one small chart per study, with pickers for the axes.
+    // Tests the answer relied on are ringed. Only studies whose data table has enough numeric columns get a chart.
+    if (opts.dataBox && window.WW && window.Plotly) fetch("/api/db/exp-tables").then((r) => (r.ok ? r.json() : null)).then((d) => {
+      const ok = new Set(((d && d.tables) || []).filter((t) => t.chartable).map((t) => t.investigation));
+      const list = spec.studies.filter((u) => ok.has(u.id)).slice(0, 3);
+      if (!list.length) return;
+      const box = opts.dataBox; box.hidden = false;
+      box.append(h("span", "path-k", "The data behind it · every dot is one test · change the axes to explore"));
+      const row = h("div", "path-data"); row.style.gridTemplateColumns = `repeat(${list.length}, minmax(0, 1fr))`; box.append(row);
+      for (const u of list) {
+        const cell = h("div", "path-plot"), head = h("div", "path-plot-h"), plot = h("div");
+        cell.style.setProperty("--lane", `var(--lane-${u.lane})`);
+        head.append(h("b", "", u.acr), h("span", "", u.test_ids && u.test_ids.length ? `${u.test_ids.length} tests used in the answer are ringed` : "all its tests"));
+        cell.append(head, plot); row.append(cell);
+        WW.experimentChart(plot, null, { investigation: u.id, start3d: false, height: 330, compact: true, ring: u.test_ids || [], ringLabel: "Used in the answer" });
+      }
+    }).catch(() => {});
     new ResizeObserver(draw).observe(root);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
     draw();

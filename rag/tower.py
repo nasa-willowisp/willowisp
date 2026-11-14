@@ -73,7 +73,7 @@ def path_spec(args: dict, question: str, tally) -> tuple[dict, dict]:
             "role": item.get("role") if item.get("role") in ROLES else "supporting",
             "takeaway": " ".join(str(item.get("takeaway") or "").split())[:220],
             "cites": [int(c) for c in (item.get("cites") or []) if isinstance(c, int)][:8],
-            "tests": tally(s["id"], ids) if ids else None, "n_tests": len(ids),
+            "tests": tally(s["id"], ids) if ids else None, "n_tests": len(ids), "test_ids": ids,
         })
     ids = {u["id"] for u in used}
     name = {s["id"]: s["acr"] for s in T["studies"]}

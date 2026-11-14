@@ -471,10 +471,10 @@ function addChart(turn, spec, testRefs) {
   if (spec.type === "answer_path") {   // how the answer was built: question -> studies used -> bottom line, across the full width above the answer
     if (!window.WWPath) return;
     const card = document.createElement("div"); card.className = "panel pathcard";
-    card.innerHTML = `<div class="panel-h"><h3>How this answer was built</h3><span class="meta">click a study for its card</span></div><div class="panel-b"><div></div></div>`;
+    card.innerHTML = `<div class="panel-h"><h3>How this answer was built</h3><span class="meta">click a study for its card</span></div><div class="panel-b"><div></div><div class="path-databox" hidden></div></div>`;
     turn.classList.add("has-path");   // the diagram uses the full width, with or without charts below it
     $(".turn-body", turn).before(card);
-    WWPath.answerPath($(".panel-b > div", card), spec, { onCite: (n) => { const s = (turn._sources || []).find((x) => x.n === n); if (s) openSource(s); } });
+    WWPath.answerPath($(".panel-b > div", card), spec, { dataBox: $(".path-databox", card), onCite: (n) => { const s = (turn._sources || []).find((x) => x.n === n); if (s) openSource(s); } });
     return;
   }
   turn.classList.add("has-charts");  // wide screens: answer left, chart right

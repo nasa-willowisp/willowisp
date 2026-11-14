@@ -294,7 +294,7 @@
         marker: { size: flat ? 9 : 6, symbol: g.symbol, color: g.symbol.includes("open") ? "rgba(0,0,0,0)" : g.color, opacity: flat ? 0.7 : 0.85,
                   line: { color: g.color, width: g.symbol.includes("open") ? 1.5 : 0 } }, _points: g.pts }));
       const np = spec.points.filter((p) => near.has(p.id));
-      if (np.length) traces.push({ type: "scatter", mode: "markers", name: `Nearby tests (${np.length})`, x: np.map((p) => p[a]), y: np.map((p) => p[b]),
+      if (np.length) traces.push({ type: "scatter", mode: "markers", name: `${opts.ringLabel || "Nearby tests"} (${np.length})`, x: np.map((p) => p[a]), y: np.map((p) => p[b]),
         hoverinfo: "skip", marker: { size: flat ? 17 : 12, symbol: "circle-open", color: warn, line: { color: warn, width: 2 } } });
       const layout = baseLayout(flat ? opts.flatHeight || 440 : opts.height || 200);
       layout.showlegend = flat;
@@ -304,6 +304,7 @@
         ax.tickfont = { size: flat ? 12 : 10, color: css("--muted") }; ax.ticksuffix = axOf(spec, k).unit === "%" ? "%" : "";
         if (!flat) ax.nticks = 5;
       }
+      if (flat && opts.compact) { layout.legend = { orientation: "h", x: 0, y: -0.2, yanchor: "top", font: { color: css("--muted"), size: 10.5 }, entrywidth: 0 }; layout.margin.b = 40; }   // small chart: legend under the plot
       layout.shapes = [];
       const line = { color: warn, width: 2, dash: "dash" };
       if (q[a] != null && q[b] != null) {
@@ -357,7 +358,11 @@
     const onPick = (p) => openExpRow(state.spec, p);
     const state = { spec, filters: spec ? spec.filters || [] : [] };
     const draw = () => {
-      conditionsSides(sides, state.spec, { onPick, flatHeight: opts.height ? opts.height + 40 : 440 });
+      if (opts.ring && opts.ring.length) {   // ring the tests an answer relied on (ids compared without spaces or punctuation)
+        const want = new Set(opts.ring.map((t) => String(t).replace(/\W/g, "").toUpperCase()));
+        state.spec.nearest = state.spec.points.filter((p) => want.has(String(p.id).replace(/\W/g, "").toUpperCase())).map((p) => p.id);
+      }
+      conditionsSides(sides, state.spec, { onPick, flatHeight: opts.height ? opts.height + 40 : 440, ringLabel: opts.ringLabel, compact: opts.compact });
       plot._wwPick = false; Plotly.purge(plot);
       if (opts.onSpec) opts.onSpec(state.spec);
       plot.hidden = !state.spec.axes.z;
