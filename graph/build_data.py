@@ -88,5 +88,88 @@ def main():
           "· cool flames:", sum("cool" in t for t in out))
 
 
+MOLAR = {"ethylene": 28.05, "propane": 44.10, "oxygen": 32.00, "nitrogen": 28.01}
+
+
+def flame_design():
+    """PSI-10 (ACME Flame Design): same burner, chamber and record layout as CFI-G, so the same keys.
+    Pressure is given in atm (converted to bar). 68 tests ramped the flow: NASA's table prints RAMP there, so the
+    flow is the measured value at flame start and the burner mole fraction is computed from the two measured flows
+    (`rampFilled`); their computed Tad and Zst stay empty."""
+    rows = list(csv.DictReader(open(ROOT / "data_preprocessed" / "psi-10_preprocess.csv", encoding="utf-8-sig")))
+    out = []
+    for r in rows:
+        r = {k: (v or "").strip() for k, v in r.items()}
+        N = r["Flame Type"].lower() == "normal"
+        base = "propane" if "C3H8" in r["Fuel"] else "ethylene"
+        ign, end, dur = r["ignited_raw"], r["end_type_raw"], num(r["flame_duration_s"])
+        outcome = end.lower() if ign == "yes" and end in ("SE", "FT") else "none"
+        p_atm = num(r["pmean (atm)"]) or num(r["pinit (atm)"])
+        xb, m, filled = num(r["X_burner"]), num(r["m_reactant (mg/s)"]), False
+        m0, n0 = num(r["m_reactant_start_mg_s"]), num(r["m_N2_start_mg_s"])
+        if m is None and m0 is not None:
+            m, filled = m0, True
+        if xb is None and m0 and n0 is not None:
+            mol = m0 / MOLAR[base if N else "oxygen"]
+            xb, filled = mol / (mol + n0 / MOLAR["nitrogen"]), True
+        t = {
+            "id": r["test_id"], "date": r["date"], "type": "N" if N else "I", "fuel": base, "base": base, "inTable": r["in_table"] == "yes",
+            "xa": num(r["X_ambient (init)"]), "p": None if p_atm is None else round(p_atm * 1.01325, 4), "xb": None if xb is None else round(xb, 4),
+            "m": m, "tad": num(r["Tad (K)"]), "zst": num(r["mean Zst"]), "rampFilled": filled, "ramped": r["flow_profile"] == "ramped",
+            "out": outcome, "outFrom": "raw" if ign else "none", "ign": ign or None, "dur": dur, "segs": num(r["n_flame_segments"]),
+            "span": num(r["flame_span_s"]), "gaps": nums(r["dark_gaps_s"]), "flow": num(r["flow_duration_s"]),
+            "outVsFlow": num(r["flame_out_minus_flow_off_s"]), "tPeak": num(r["burner_T_peak_C"]), "tOut": num(r["burner_T_at_flame_out_C"]),
+            "xaAfter": num(r["X_ambient (final)"]), "endDetail": text(r["end_detail"]), "rawNote": text(r["raw_notes"]),
+            "mOut": num(r["m_reactant_at_out_mg_s"]), "frames": bool(dur and r["ignition_gmt"]),
+        }
+        if not ign:   # no raw sensor file and NASA's table has no outcome column: nothing to colour by, so it is left out of the chart
+            t["xa"] = None
+        out.append({k: v for k, v in t.items() if not (v is None or v is False or v == [])})
+    return out
+
+
+GEOMETRY = {"thin film": "thin film", "thick slab": "thick slab", "rod": "rod", "fabric sheet": "fabric"}
+
+
+def bass2():
+    """PSI-25 (BASS-II): solid samples burned in a small flow duct. One record per burn; `type` is the flow direction
+    (O opposed, C concurrent, S stagnation). Outcome: ft = lit and burned to the end of the sample, the flow being
+    turned off, or the crew ending it; se = lit, then went out or was blown off while it could have gone on; none = brief or no ignition."""
+    rows = list(csv.DictReader(open(ROOT / "data_preprocessed" / "psi-25_preprocess.csv", encoding="utf-8-sig")))
+    out = []
+    for r in rows:
+        r = {k: (v or "").strip() for k, v in r.items()}
+        ign, end = r["ignition"], r["end_mode"]
+        outcome = "none" if ign in ("brief", "no") else "se" if end in ("self_extinguished", "blowoff") else "ft" if ign == "yes" else None
+        size = num(r["thickness_mm"]) or num(r["rod_diameter_mm"])
+        speeds = nums(r["air_cm_s_sequence"])
+        t = {
+            "id": r["test_id"], "date": r["date"], "type": {"Opposed": "O", "Concurrent": "C", "Stagnation": "S"}.get(r["flow_config"]),
+            "fuel": r["tbl Fuel Sample Material"] or r["fuel"], "base": GEOMETRY.get(r["geometry"], "other"), "material": r["fuel"], "geometry": r["geometry"],
+            "o2": num(r["O2_init_pct"]), "air": num(r["air_cm_s_first"]), "airMax": max(speeds) if speeds else None, "airSeq": speeds,
+            "size": size, "sizeIs": "rod diameter" if num(r["rod_diameter_mm"]) else "thickness" if size else None, "width": num(r["width_cm"]),
+            "out": outcome, "ign": ign or None, "endMode": text(end.replace("_", " ")), "blowoff": text(r["blowoff_attempt"]),
+            "dO2": num(r["dO2_consumed_pct"]), "dCO2": num(r["dCO2_pct"]), "dCO": num(r["dCO_ppm"]), "o2After": num(r["O2_final_pct"]),
+            "spread": nums(r["rep_spread_rate_mm_s"]), "burnMin": num(r["rep_burn_time_min"]) or num(r["obs_burn_time_min"]),
+            "comment": text(r["appx_observations"]), "note": text(r["table_vs_report"]), "rawNote": text(r["notes"]), "pi": r["tbl PI"],
+        }
+        if outcome is None or t["type"] is None:
+            t["o2"] = None if outcome is None else t["o2"]
+        out.append({k: v for k, v in t.items() if not (v is None or v is False or v == [])})
+    return out
+
+
+def write(name, src, inv, tests, need):
+    p = ROOT / "graph" / "data" / f"{name}.json"
+    p.write_text(json.dumps({"source": src, "investigation": inv, "tests": tests}, ensure_ascii=False, separators=(",", ":")))
+    by = {}
+    for t in tests:
+        if all(k in t for k in need):
+            by[(t.get("type"), t["out"])] = by.get((t.get("type"), t["out"]), 0) + 1
+    print(f"{len(tests)} tests -> graph/data/{name}.json ({p.stat().st_size / 1e3:.0f} kB); placeable by type and outcome: {dict(sorted(by.items(), key=str))}")
+
+
 if __name__ == "__main__":
     main()
+    write("psi-10", "data_preprocessed/psi-10_preprocess.csv", "PSI-10", flame_design(), ("xa", "p", "xb", "m", "type"))
+    write("psi-25", "data_preprocessed/psi-25_preprocess.csv", "PSI-25", bass2(), ("o2", "air", "type"))

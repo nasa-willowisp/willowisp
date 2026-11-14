@@ -1,10 +1,11 @@
-// Willowisp /graph: every test point of ACME CFI-G (PSI-159) in one linked view.
+// Willowisp /graph: every test point of one investigation in one linked view. Which investigation, and everything
+// particular to it, comes from graph/datasets.js (?d=psi-159 | psi-10 | psi-25).
 //   stage      the tests projected from n dimensions onto the screen by a 3-row orthonormal frame F (x, y, depth).
 //              Named views are axis-aligned frames (real ticks and units); the tour and dragging rotate F smoothly,
 //              so every picture is an honest linear projection of the same normalized data.
 //   parallel   one vertical axis per dimension; brushing an axis filters the stage, the summary and the table.
 //   panel      what the current selection did, and the full record (with NASA camera frames) of one test.
-// Data: graph/data/psi-159.json, built by graph/build_data.py from data_preprocessed/psi-159_preprocess.csv.
+// Data: graph/data/<dataset>.json, built by graph/build_data.py from data_preprocessed/.
 (async function () {
   "use strict";
   const $ = (s, root = document) => root.querySelector(s);
@@ -16,42 +17,27 @@
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const data = await fetch(document.body.dataset.src).then((r) => r.json());
+  const DKEY = new URLSearchParams(location.search).get("d"), DS = window.WW_DATASETS[DKEY] || window.WW_DATASETS["psi-159"];
+  const data = await fetch(DS.src).then((r) => r.json());
   const TESTS = data.tests;
-  const MODEL = await fetch(document.body.dataset.model).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const MODEL = DS.model ? await fetch(DS.model).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   const COL = { ft: css("--ft"), se: css("--se"), none: css("--none"), cool: css("--cool"), bg: css("--bg"), ink: css("--ink"), ink2: css("--ink-2"), muted: css("--muted"), faint: css("--faint") };
-  const OUT = {
-    ft: { label: "Burned until the flow was cut", short: "Burned until flow cut" },
-    se: { label: "Went out by itself", short: "Went out by itself" },
-    none: { label: "No sustained flame", short: "No sustained flame" },
-  };
   const ORDER = ["ft", "se", "none"];
-  const FUELS = ["ethane", "propane", "butane"];
-  const TYPES = { N: { label: "Normal flames", blurb: "fuel flows out of the burner into an oxygen atmosphere" },
-                  I: { label: "Inverse flames", blurb: "oxygen flows out of the burner into a fuel atmosphere" } };
+  const OUT = Object.fromEntries(ORDER.map((o) => [o, { label: DS.out[o][0], short: DS.out[o][1] }]));
+  const FUELS = DS.groups, TYPES = DS.types, TYPE_KEYS = Object.keys(TYPES);
+  const cap = (w) => w[0].toUpperCase() + w.slice(1);
 
   // ---- dimensions ---------------------------------------------------------------------------------------------
-  // Each dimension maps a value to [-1, 1] over a fixed, rounded domain. Normal and inverse flames swap what the
-  // chamber and the burner hold, so those axes carry a different name and domain per flame type.
-  const DIMS = [
-    { key: "xa", role: "in", k: 100, unit: "%", dec: 1,
-      N: { label: "Chamber O₂", domain: [16, 42] }, I: { label: "Chamber fuel", domain: [0, 45] } },
-    { key: "p", role: "in", unit: "bar", dec: 2, scale: "log", label: "Pressure", domain: [0.4, 4.4], ticks: [0.5, 1, 2, 3], steps: true },
-    { key: "xb", role: "in", k: 100, unit: "%", dec: 0, steps: true,
-      N: { label: "Fuel in burner gas", domain: [0, 100] }, I: { label: "O₂ in burner gas", domain: [0, 90] } },
-    { key: "m", role: "in", unit: "mg/s", dec: 2, steps: true,
-      N: { label: "Fuel flow", domain: [0, 3.5] }, I: { label: "O₂ flow", domain: [0, 10] } },
-    { key: "tad", role: "in", unit: "K", dec: 0, label: "Flame temperature", note: "adiabatic, computed", domain: [1300, 3000] },
-    { key: "zst", role: "in", unit: "", dec: 2, label: "Mixture fraction Zst", note: "stoichiometric, computed", domain: [0, 0.8] },
-    { key: "dur", role: "out", unit: "s", dec: 0, scale: "sqrt", label: "Flame duration", domain: [0, 320], ticks: [0, 10, 50, 100, 200, 300] },
-    { key: "tPeak", role: "out", unit: "°C", dec: 0, label: "Peak burner temp.", domain: [0, 700] },
-  ];
+  // Each dimension maps a value to [-1, 1] over a fixed, rounded domain; a dimension can carry a different name and
+  // domain per test type (ACME normal and inverse flames swap what the chamber and the burner hold).
+  const DIMS = DS.dims;
   const D = DIMS.length;
   const IN = DIMS.map((d, j) => (d.role === "in" ? j : -1)).filter((j) => j >= 0);
+  const SET = DIMS.map((d, j) => (d.set ? j : -1)).filter((j) => j >= 0);   // what the experimenters set: sliders, model inputs, nearness
   const J = Object.fromEntries(DIMS.map((d, j) => [d.key, j]));
   const spec = (j, type) => ({ ...DIMS[j], ...(DIMS[j][type] || {}) });
   const SCALES = {};
-  for (const type of ["N", "I"]) SCALES[type] = DIMS.map((d, j) => {
+  for (const type of TYPE_KEYS) SCALES[type] = DIMS.map((d, j) => {
     const s = spec(j, type);
     return (s.scale === "log" ? d3.scaleLog() : s.scale === "sqrt" ? d3.scaleSqrt() : d3.scaleLinear()).domain(s.domain).range([-1, 1]);
   });
@@ -63,37 +49,25 @@
   };
   const fmt = (j, v) => (v == null ? "—" : v.toFixed(DIMS[j].dec));
   const withUnit = (j, v) => (v == null ? "—" : fmt(j, v) + (DIMS[j].unit ? (DIMS[j].unit === "%" ? "%" : " " + DIMS[j].unit) : ""));
+  const radius = (v) => (J[DS.size] == null ? 5.5 : 3 + 8 * Math.sqrt(Math.min(v ?? 0, DS.sizeMax) / DS.sizeMax));   // dot size = flame duration, where there is one
 
   for (const t of TESTS) {
-    t.inSpace = t.xa != null;
+    t.inSpace = !!TYPES[t.type] && !!OUT[t.out] && SET.every((j) => t[DIMS[j].key] != null);   // placeable: every set condition and an outcome on record
     t.val = DIMS.map((_, j) => raw(t, j));
-    t.nv = t.val.map((v, j) => (v == null ? 0 : SCALES[t.type][j](v)));
+    t.nv = t.val.map((v, j) => (v == null || !SCALES[t.type] ? 0 : SCALES[t.type][j](v)));
     t.a = 0; t.sx = t.sy = t.sw = 0;
-    t.r0 = t.r = t.out === "none" ? 3.4 : 3 + 8 * Math.sqrt(Math.min(t.val[J.dur] ?? 0, 320) / 320);
+    t.r0 = t.r = t.out === "none" ? 3.4 : radius(t.val[J[DS.size]]);
   }
   const byId = new Map(TESTS.map((t) => [t.id, t]));
 
   // ---- state --------------------------------------------------------------------------------------------------
-  const VIEWS = [
-    { id: "atmosphere", label: "Atmosphere", axes: ["xa", "p", "m"],
-      N: "The gas each flame burned in. The shaded corner is the atmosphere planned for a Moon base or rover.",
-      I: "Inverse flames: here the chamber holds the fuel, and oxygen is what flows out of the burner." },
-    { id: "flame", label: "Flame physics", axes: ["zst", "tad", "p"],
-      N: "Two computed numbers scientists use to compare flames: how hot it could get, and where it sits between fuel and oxygen.",
-      I: "Two computed numbers scientists use to compare flames: how hot it could get, and where it sits between fuel and oxygen." },
-    { id: "supply", label: "Burner supply", axes: ["m", "xb", "xa"],
-      N: "What the burner delivered: how much fuel per second, and how diluted with nitrogen.",
-      I: "What the burner delivered: how much oxygen per second, and how diluted with nitrogen." },
-    { id: "result", label: "What happened", axes: ["dur", "tPeak", "tad"],
-      N: "The two measured results: how long the flame lasted, and how hot it made the burner.",
-      I: "The two measured results: how long the flame lasted, and how hot it made the burner." },
-  ];
-  const TOUR_CAPTION = "A slow rotation through all six conditions at once. Each arrow shows which way one of them increases. Drag to steer.";
+  const VIEWS = DS.views;
+  const TOUR_CAPTION = `A slow rotation through all ${IN.length} conditions at once. Each arrow shows which way one of them increases. Drag to steer.`;
   const FREE_CAPTION = "A free rotation. Each arrow shows which way one condition increases. Pick a view to snap back to labelled axes.";
   const unit = (j) => { const v = new Float64Array(D); v[j] = 1; return v; };
   const frameOf = (view) => view.axes.map((k) => unit(J[k]));
 
-  const S = { type: "N", view: "atmosphere", tour: false, hover: null, pin: null, fuels: new Set(FUELS), outs: new Set(ORDER), brushes: {},
+  const S = { type: TYPE_KEYS[0], view: VIEWS[0].id, tour: false, hover: null, pin: null, fuels: new Set(FUELS), outs: new Set(ORDER), brushes: {},
               predict: true, F: frameOf(VIEWS[0]), V: [0, 1, 2].map(() => new Float64Array(D)), anim: null, dirty: true, drag: null, touched: false };
 
   function orthonormalize(F) {
@@ -134,9 +108,9 @@
     for (const t of trees) { let n = 0; while (t.f[n] >= 0) n = x[t.f[n]] <= t.t[n] ? t.l[n] : t.r[n]; s += t.v[n]; }
     return s / trees.length;
   }
-  function predict(type, xaPct, p, xbPct, m, base) {
+  function predict(type, val, base) {   // val: display values indexed like DIMS; the model takes the set conditions in order, then the group code
     const M = MODEL && MODEL.types[type]; if (!M) return null;
-    const x = [xaPct / 100, Math.log(p), xbPct / 100, m, MODEL.carbon[base] || 3], hold = forest(M.hold, x), self = forest(M.self, x);
+    const x = SET.map((j) => val[j]).concat([MODEL.base[base] ?? 0]), hold = M.hold ? forest(M.hold, x) : M.hold_const, self = forest(M.self, x);
     return { ft: hold * (1 - self), se: hold * self, none: 1 - hold };
   }
   const likeliest = (pr) => ORDER.reduce((a, o) => (pr[o] > pr[a] ? o : a), "ft");
@@ -145,24 +119,24 @@
   // What the shading holds fixed: the two conditions not on the axes, and the fuel. Taken from the reader's point,
   // else the pinned test, else a middle-of-the-road setting.
   function slice() {
-    const src = S.user || (S.pin && S.pin.inSpace && S.pin.base ? S.pin : null), d = START[S.type];
-    return src ? { val: src.val.slice(0, 4), base: src.base, from: src.custom ? "your point" : "test " + src.id } : { val: [d.xa, d.p, d.xb, d.m], base: "propane", from: null };
+    const src = S.user || (S.pin && S.pin.inSpace && S.pin.base ? S.pin : null), d = DS.start[S.type];
+    return src ? { val: src.val.slice(), base: src.base, from: src.custom ? "your point" : "test " + src.id } : { val: DIMS.map((x) => d[x.key] ?? null), base: d.base, from: null };
   }
   let field = null, fieldKey = "";
   function ensureField(ax, ay, pl, X, Y) {
-    const sl = slice(), key = [S.type, ax.j, ay.j, Math.round(W), Math.round(H), sl.base, sl.val.map((v, j) => (j === ax.j || j === ay.j ? "" : v.toFixed(3))).join(",")].join("|");
+    const sl = slice(), key = [S.type, ax.j, ay.j, Math.round(W), Math.round(H), sl.base, SET.map((j) => (j === ax.j || j === ay.j ? "" : sl.val[j].toFixed(3))).join(",")].join("|");
     if (key === fieldKey) return field;
     fieldKey = key;
     const nx = 72, ny = 48, c = document.createElement("canvas"); c.width = nx; c.height = ny;
     const g = c.getContext("2d"), img = g.createImageData(nx, ny), sc = SCALES[S.type];
     const rgb = { ft: d3.rgb(COL.ft), se: d3.rgb(COL.se), none: d3.rgb(COL.none) };
-    const pool = TESTS.filter(inType), nvU = [0, 1, 2, 3].map((j) => sc[j](sl.val[j]));
+    const pool = TESTS.filter(inType);
     for (let iy = 0; iy < ny; iy++) for (let ix = 0; ix < nx; ix++) {
       const nxv = ((pl.l + (ix + 0.5) / nx * (pl.r - pl.l)) - X(0)) / (X(1) - X(0)), nyv = ((pl.t + (iy + 0.5) / ny * (pl.b - pl.t)) - Y(0)) / (Y(1) - Y(0));
       const v = sl.val.slice(), i = (iy * nx + ix) * 4;
       if (Math.abs(nxv) > 1 || Math.abs(nyv) > 1) { img.data[i + 3] = 0; continue; }
       v[ax.j] = sc[ax.j].invert(nxv); v[ay.j] = sc[ay.j].invert(nyv);
-      const pr = predict(S.type, v[0], v[1], v[2], v[3], sl.base), o = likeliest(pr);
+      const pr = predict(S.type, v, sl.base), o = likeliest(pr);
       // fade the shading out where no test was run nearby on the two axes shown: the model has nothing to go on there
       let near = 9; for (const t of pool) { const d = Math.hypot(t.nv[ax.j] - nxv, t.nv[ay.j] - nyv); if (d < near) near = d; }
       const trust = 1 - smooth(0.18, 0.5, near);
@@ -203,6 +177,14 @@
 
   // ---- controls -----------------------------------------------------------------------------------------------
   function buildControls() {
+    // page chrome that depends on the dataset, and the switch between datasets (a plain link: each dataset is its own page load)
+    document.title = `Willowisp · Graph · ${DS.name}`;
+    $(".intro h1").textContent = DS.title; $("#lede").textContent = DS.lede; $(".src").textContent = DS.where; $(".foot").textContent = DS.foot + " Camera frames: NASA's archive, fetched on request. Predictions, where shown: random forests fitted to these tests (graph/build_model.py), scored on tests they had not seen.";
+    $("#type-l").textContent = DS.typeLabel; $("#group-l").textContent = DS.groupLabel; $("#tour .lbl").textContent = `Tour all ${IN.length}`;
+    const pick = $("#dataset"); pick.replaceChildren();
+    for (const [k, d] of Object.entries(window.WW_DATASETS)) { const o = h("option", "", `${d.name} · ${d.id} · ${d.pick}`); o.value = k; o.selected = d === DS; pick.append(o); }
+    pick.onchange = () => { location.href = "/graph?d=" + pick.value; };
+    $("#predict").hidden = !MODEL;
     const typeBox = $("#type"); typeBox.replaceChildren();
     for (const [k, v] of Object.entries(TYPES)) {
       const b = h("button", "", v.label); b.type = "button"; b.setAttribute("role", "radio"); b.dataset.k = k; b.title = v.blurb;
@@ -225,14 +207,15 @@
     for (const b of $("#type").children) b.setAttribute("aria-checked", String(b.dataset.k === S.type));
     for (const b of $("#views").children) b.setAttribute("aria-checked", String(b.dataset.k === S.view && !S.tour));
     $("#tour").setAttribute("aria-pressed", String(S.tour));
-    $("#tour .lbl").textContent = S.tour ? "Pause tour" : "Tour all six";
+    $("#tour .lbl").textContent = S.tour ? "Pause tour" : `Tour all ${IN.length}`;
     const view = VIEWS.find((v) => v.id === S.view);
-    $("#caption").textContent = S.tour ? TOUR_CAPTION : view ? view[S.type] : FREE_CAPTION;
+    $("#caption").textContent = S.tour ? TOUR_CAPTION : view ? view[S.type] || view.all : FREE_CAPTION;
 
     const pool = TESTS.filter(inType);
     const fuels = $("#fuels"); fuels.replaceChildren();
     for (const f of FUELS) {
-      const b = h("button", "chip", f[0].toUpperCase() + f.slice(1)); b.type = "button"; b.setAttribute("aria-pressed", String(S.fuels.has(f)));
+      if (!pool.some((t) => t.base === f)) continue;
+      const b = h("button", "chip", cap(f)); b.type = "button"; b.setAttribute("aria-pressed", String(S.fuels.has(f)));
       b.append(h("small", "", String(pool.filter((t) => t.base === f).length)));
       b.onclick = () => { toggle(S.fuels, f, FUELS); syncControls(); refilter(); };
       fuels.append(b);
@@ -299,8 +282,8 @@
   // hide each other. Dots are nudged apart just enough to all be visible, mostly along the stepped axis; the exact
   // values stay on hover and in the table. Rotated views use the plain projection.
   let layoutKey = "", G = null;
-  const mean = { N: new Float64Array(D), I: new Float64Array(D) };
-  for (const type of ["N", "I"]) { const pool = TESTS.filter((t) => t.type === type && t.inSpace); for (let j = 0; j < D; j++) mean[type][j] = d3.mean(pool, (t) => t.nv[j]); }
+  const mean = Object.fromEntries(TYPE_KEYS.map((k) => [k, new Float64Array(D)]));
+  for (const type of TYPE_KEYS) { const pool = TESTS.filter((t) => t.type === type && t.inSpace); for (let j = 0; j < D; j++) mean[type][j] = d3.mean(pool, (t) => t.nv[j]) || 0; }
   function ensureLayout(ax, ay, cx, cy, kx1, ky1) {
     const key = [S.type, ax.j, ax.sign, ay.j, ay.sign, Math.round(W), Math.round(H), filterVer].join("|");
     if (key === layoutKey) return;
@@ -329,11 +312,11 @@
 
     // predicted outcome behind the dots, when both axes are conditions the model takes
     S.fieldOn = false;
-    if (MODEL && S.predict && A > 0.9 && ax.j < 4 && ay.j < 4 && ax.sign > 0 && ay.sign > 0) {
+    if (MODEL && S.predict && A > 0.9 && MODEL.types[S.type] && SET.includes(ax.j) && SET.includes(ay.j) && ax.sign > 0 && ay.sign > 0) {
       const f = ensureField(ax, ay, pl, X, Y);
       ctx.globalAlpha = A; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
       ctx.drawImage(f.canvas, pl.l, pl.t, pl.r - pl.l, pl.b - pl.t);
-      const held = [0, 1, 2, 3].filter((j) => j !== ax.j && j !== ay.j).map((j) => `${spec(j, S.type).label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} ${withUnit(j, f.sl.val[j])}`).join(", ");
+      const held = SET.filter((j) => j !== ax.j && j !== ay.j).map((j) => `${spec(j, S.type).label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} ${withUnit(j, f.sl.val[j])}`).join(", ");
       ctx.font = SANS(11.5); ctx.fillStyle = COL.muted; ctx.textAlign = "left"; ctx.textBaseline = "middle";
       ctx.fillText(pl.r - pl.l > 860 ? `Shading: the model's predicted outcome for ${f.sl.base}, ${held}` + (f.sl.from ? ` (from ${f.sl.from})` : "") + ". Stronger color = more sure."
         : `Shading: the model's predicted outcome for ${f.sl.base}` + (f.sl.from ? ` at ${f.sl.from}'s burner settings` : ""), pl.l, pl.t - 5);
@@ -369,12 +352,12 @@
     }
 
     // reference lines and the exploration-atmosphere corner (normal flames, where the chamber gas is an atmosphere)
-    const guides = S.type === "N" ? { xa: [[20.9, "Earth air"], [30, "Moon base: 30% or more"]], p: [[1.013, "1 atm"], [0.703, "10.2 psi"]] } : { p: [[1.013, "1 atm"]] };
-    if (S.type === "N" && A > 0.01 && ax.j === J.xa && ay.j === J.p && ax.sign > 0 && ay.sign > 0) {
-      const x0 = X(sc[J.xa](30)), y0 = Y(sc[J.p](0.703));
+    const guides = (DS.guides || {})[S.type] || {}, reg = (DS.region || {})[S.type];
+    if (reg && A > 0.01 && ax.j === J[reg.x] && ay.j === J[reg.y] && ax.sign > 0 && ay.sign > 0) {
+      const x0 = X(sc[ax.j](reg.from)), y0 = Y(sc[ay.j](reg.to));
       ctx.globalAlpha = A; ctx.fillStyle = "rgba(255,255,255,.045)"; ctx.fillRect(x0, y0, pl.r - x0, pl.b - y0);
-      ctx.font = SANS(12, 500); ctx.fillStyle = COL.ink2; ctx.textAlign = "left"; ctx.fillText("Moon base and rover atmosphere", x0 + 9, pl.b - 28);
-      ctx.font = SANS(11.5); ctx.fillStyle = COL.muted; ctx.fillText("30% O₂ or more, at 10.2 psi or less", x0 + 9, pl.b - 12);
+      ctx.font = SANS(12, 500); ctx.fillStyle = COL.ink2; ctx.textAlign = "left"; ctx.fillText(reg.title, x0 + 9, pl.b - 28);
+      ctx.font = SANS(11.5); ctx.fillStyle = COL.muted; ctx.fillText(reg.sub, x0 + 9, pl.b - 12);
     }
     for (const [o, al, horiz] of [[ox, ax, false], [oy, ay, true]]) {
       const g = guides[DIMS[al.j].key];
@@ -491,7 +474,7 @@
         ctx.beginPath(); ctx.moveTo(gx, pl.b); ctx.lineTo(gx, gy); ctx.lineTo(pl.l, gy); ctx.stroke();
         if (Math.hypot(t.sx - t.bx, t.sy - t.by) > t.r + 5) { ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(t.sx, t.sy); ctx.stroke(); }
         ctx.font = MONO(11);
-        const est = (j) => (t.custom && j > 3 ? "~" : ""), bx = est(ax.j) + fmt(ax.j, t.val[ax.j]), by = est(ay.j) + fmt(ay.j, t.val[ay.j]), wx = ctx.measureText(bx).width + 10, wy = ctx.measureText(by).width + 10;
+        const est = (j) => (t.custom && !SET.includes(j) ? "~" : ""), bx = est(ax.j) + fmt(ax.j, t.val[ax.j]), by = est(ay.j) + fmt(ay.j, t.val[ay.j]), wx = ctx.measureText(bx).width + 10, wy = ctx.measureText(by).width + 10;
         ctx.fillStyle = COL.bg; ctx.fillRect(t.bx - wx / 2 - 8, pl.b + 4, wx + 16, 20); ctx.fillRect(pl.l - 14 - wy, t.by - 16, wy + 9, 32);
         ctx.fillStyle = COL.ink; ctx.fillRect(t.bx - wx / 2, pl.b + 5, wx, 18); ctx.fillRect(pl.l - 6 - wy, t.by - 9, wy, 18);
         ctx.fillStyle = COL.bg; ctx.textAlign = "center"; ctx.fillText(bx, t.bx, pl.b + 14.5); ctx.textAlign = "right"; ctx.fillText(by, pl.l - 11, t.by + 0.5);
@@ -518,7 +501,7 @@
     const o = h("div", "o"); o.append(icon(t.out), document.createTextNode(outcomeLine(t)));
     tip.append(head, o);
     if (t.cool) { const c = h("div", "o"); c.append(icon("cool"), document.createTextNode("Cool flame seen")); tip.append(c); }
-    tip.append(h("div", "m", `${withUnit(J.xa, t.val[J.xa])} ${spec(J.xa, t.type).label.toLowerCase()} · ${withUnit(J.p, t.val[J.p])}`));
+    tip.append(h("div", "m", SET.slice(0, 2).map((j) => `${spec(j, t.type).label.toLowerCase()} ${withUnit(j, t.val[j])}`).join(" · ")));
     tip.hidden = false;
     const w = tip.offsetWidth, hh = tip.offsetHeight;
     tip.style.left = clamp(t.sx + 16, 6, W - w - 6) + "px";
@@ -526,6 +509,7 @@
   }
   const secs = (v) => (v == null ? "" : v >= 10 ? `${Math.round(v)} s` : `${v.toFixed(1)} s`);
   function outcomeLine(t) {
+    if (J.dur == null) return t.out === "none" ? (t.ign === "brief" ? "Only a brief flame" : "Did not ignite") : OUT[t.out].label + (t.endMode ? `: ${t.endMode}` : "");
     const d = t.val[J.dur];
     if (t.out === "ft") return `Burned ${secs(d)}, until the flow was cut`;
     if (t.out === "se") return `Went out by itself after ${secs(d)}`;
@@ -628,7 +612,7 @@
       c.font = MONO(10.5); c.textAlign = "left"; c.textBaseline = "middle";
       t.val.forEach((v, j) => {
         if (v == null) return;
-        const y = pcY(t.nv[j]), label = (t.custom && j > 3 ? "~" : "") + fmt(j, v), w = c.measureText(label).width + 8;
+        const y = pcY(t.nv[j]), label = (t.custom && !SET.includes(j) ? "~" : "") + fmt(j, v), w = c.measureText(label).width + 8;
         c.fillStyle = COL.ink; c.fillRect(PC.x[j] + 5, y - 8, w, 16); c.fillStyle = COL.bg; c.fillText(label, PC.x[j] + 9, y + 0.5);
       });
       break;
@@ -640,7 +624,7 @@
   function renderSel() {
     const box = $("#sel"), pool = TESTS.filter(inType), on = pool.filter((t) => t.on);
     box.replaceChildren();
-    const top = h("div", "sel-h"); top.append(h("div", "eyebrow", filtered() ? "Your selection" : "All " + TYPES[S.type].label.toLowerCase()));
+    const top = h("div", "sel-h"); top.append(h("div", "eyebrow", filtered() ? "Your selection" : "All " + TYPES[S.type].label.toLowerCase() + (DS.diagram === "duct" ? " flow" : "")));
     if (filtered()) { const b = h("button", "", "Clear filters"); b.type = "button"; b.id = "reset"; b.onclick = clearFilters; top.append(b); }
     box.append(top);
     const n = h("div", "n", String(on.length)); n.append(h("small", "", filtered() ? `of ${pool.length} tests` : "tests"));
@@ -652,7 +636,7 @@
       rows.append(icon(o), h("span", "", OUT[o].label), h("span", "v", String(c)), h("span", "p", on.length ? Math.round(100 * c / on.length) + "%" : ""));
     }
     box.append(stack, rows);
-    const flames = on.filter((t) => t.out !== "none" && t.val[J.dur] != null);
+    const flames = J.dur == null ? [] : on.filter((t) => t.out !== "none" && t.val[J.dur] != null);
     if (flames.length) {
       const med = h("div", "med");
       med.append(document.createTextNode("Median flame "), h("b", "", secs(d3.median(flames, (t) => t.val[J.dur]))),
@@ -666,12 +650,13 @@
   // ---- panel: one test ----------------------------------------------------------------------------------------
   let clipToken = 0, clipTimer = null, playTimer = null, diagramOf = null;
   // what the diagram plays while no test is picked: an ordinary flame of each type that lit and went out by itself
-  const EXAMPLE = { N: byId.get("21137A5"), I: TESTS.find((t) => t.type === "I" && t.out === "se" && t.dur > 25 && t.flow) };
+  const EXAMPLE = Object.fromEntries(TYPE_KEYS.map((k) => [k, byId.get((DS.example || {})[k]) || TESTS.find((t) => t.type === k && t.inSpace && t.out === "se" && (J.dur == null || (t.dur > 25 && t.flow))) || TESTS.find((t) => t.type === k && t.inSpace)]));
+  const Diagram = (window.WWDiagrams || {})[DS.diagram];
   function renderDetail() {
     const box = $("#detail"), t = S.pin || S.hover;
     clearTimeout(clipTimer); clearInterval(playTimer); clipToken++;
-    if (!t && S.user) { const key = "user" + S.user.rev; if (key !== diagramOf) { diagramOf = key; if (window.WWDiagram) WWDiagram.show(S.user, false, false, false); } renderUser(box); return; }
-    if (window.WWDiagram) { const shown = t || EXAMPLE[S.type]; const pinned = !!S.pin && shown === S.pin, play = pinned && S.clicked, key = shown.id + pinned + play; if (key !== diagramOf) { diagramOf = key; WWDiagram.show(shown, !t, play, pinned); } }
+    if (!t && S.user) { const key = "user" + S.user.rev; if (key !== diagramOf) { diagramOf = key; if (Diagram) Diagram.show(S.user, false, false, false); } renderUser(box); return; }
+    if (Diagram && (t || EXAMPLE[S.type])) { const shown = t || EXAMPLE[S.type]; const pinned = !!S.pin && shown === S.pin, play = pinned && S.clicked, key = shown.id + pinned + play; if (key !== diagramOf) { diagramOf = key; Diagram.show(shown, !t, play, pinned); } }
     box.replaceChildren();
     if (!t) {
       box.append(h("div", "eyebrow", "One test"));
@@ -681,7 +666,7 @@
       return;
     }
     const head = h("div", "d-h"), left = h("div");
-    left.append(h("h2", "", t.id), h("div", "when", `${new Date(t.date + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} · ${TYPES[t.type].label.slice(0, -1).toLowerCase()}`));
+    left.append(h("h2", "", t.id), h("div", "when", `${new Date(t.date + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} · ${TYPES[t.type] ? TYPES[t.type].label.toLowerCase() + (DS.diagram === "duct" ? " flow" : "") : "flow direction not recorded"}`));
     head.append(left);
     if (S.pin === t) { const x = h("button", "", "Unpin"); x.type = "button"; x.onclick = () => pin(null); head.append(x); }
     box.append(head);
@@ -689,7 +674,7 @@
     box.append(h("div", "sub", outcomeLine(t) + (t.outFrom === "table" ? " (from NASA's table; no sensor file)" : "")));
 
     // camera frames: only for a pinned test, because fetching them makes the server read NASA's archive
-    if (S.pin === t) {
+    if (S.pin === t && DS.clips) {
       const clip = h("div", "clip"); box.append(clip);
       if (t.frames) loadClip(t, clip, clipToken);
       else { clip.classList.add("none"); clip.append(h("div", "wait", t.out === "none" && !t.dur ? "No flame was recorded, so there is nothing to show." : "NASA's archive has no camera frames for this test.")); }
@@ -720,10 +705,12 @@
       for (const [k, v, note] of pairs) { if (v == null || v === "—") continue; const dd = h("dd", "", v); if (note) dd.append(h("small", "", " " + note)); dl.append(h("dt", "", k), dd); }
       if (dl.childElementCount) box.append(h("h3", "k", title), dl);
     };
-    const psi = t.p != null ? `${(t.p * 14.5038).toFixed(1)} psi` : null;
+    const burner = DS.diagram === "burner", psi = t.p != null ? `${(t.p * 14.5038).toFixed(1)} psi` : null;
     kv("Set before ignition", [
-      [t.type === "N" ? "Fuel from the burner" : "Fuel in the chamber", t.fuel],
-      ...["xa", "p", "xb", "m", "tad", "zst"].map((k) => [spec(J[k], t.type).label, withUnit(J[k], t.val[J[k]]), k === "p" ? psi : DIMS[J[k]].note ? "computed" : ""]),
+      [burner ? (t.type === "N" ? "Fuel from the burner" : "Fuel in the chamber") : "Sample", t.fuel],
+      ...IN.map((j) => [spec(j, t.type).label, withUnit(j, t.val[j]), DIMS[j].key === "p" ? psi : DIMS[j].note ? "computed" : DIMS[j].key === "size" ? t.sizeIs : t.rampFilled && (DIMS[j].key === "m" || DIMS[j].key === "xb") ? "measured at flame start" : ""]),
+      ["Air speeds visited", t.airSeq && t.airSeq.length > 1 ? t.airSeq.join(", ") + " cm/s" : null],
+      ["Sample width", t.width != null ? t.width + " cm" : null],
     ]);
     kv("Measured", [
       ["Flame duration", t.dur != null ? secs(t.dur) : null, "sensors"],
@@ -731,9 +718,14 @@
       ["Peak burner temperature", t.tPeak != null ? `${Math.round(t.tPeak)} °C` : null],
       ["Burner temperature at flame-out", t.tOut != null ? `${Math.round(t.tOut)} °C` : null],
       [(t.type === "N" ? "Chamber O₂" : "Chamber fuel") + " after", t.xaAfter != null ? (t.xaAfter * 100).toFixed(1) + "%" : null],
+      ["Flow just before flame-out", t.mOut != null ? t.mOut.toFixed(2) + " mg/s" : null],
       ["Flame color", t.color && t.color !== "limit" ? t.color : null],
+      ["How it ended", t.endMode], ["Blow-off attempt", t.blowoff],
+      ["Oxygen after", t.o2After != null ? t.o2After.toFixed(1) + "%" : null, t.dO2 != null ? `used ${t.dO2.toFixed(2)} pts` : ""],
+      ["CO₂ produced", t.dCO2 != null ? t.dCO2.toFixed(2) + " % pts" : null], ["CO change", t.dCO != null ? Math.round(t.dCO) + " ppm" : null],
+      ["Spread rate", t.spread && t.spread.length ? t.spread.join(", ") + " mm/s" : null, "report"], ["Burn time", t.burnMin != null ? t.burnMin + " min" : null, "report"],
     ]);
-    for (const [txt, who] of [[t.comment, "Operator comment, NASA table"], [t.note, "Table and sensors disagree"], [t.rawNote, "About the raw files"]])
+    for (const [txt, who] of [[t.comment, burner ? "Operator comment, NASA table" : "Crew observations, Summary Report Appendix A"], [t.note, "Table and sensors disagree"], [t.rawNote, "About the raw files"]])
       if (txt) { const q = h("div", "quote", txt); q.append(h("span", "", who)); box.append(q); }
   }
 
@@ -743,7 +735,7 @@
     let tries = 0;
     const poll = async () => {
       let d = null;
-      try { const r = await fetch(`/api/clips?investigation=PSI-159&tests=${encodeURIComponent(t.id)}`); d = r.ok ? await r.json() : null; } catch { d = null; }
+      try { const r = await fetch(`/api/clips?investigation=${DS.id}&tests=${encodeURIComponent(t.id)}`); d = r.ok ? await r.json() : null; } catch { d = null; }
       if (token !== clipToken) return;
       const c = d && d.clips && d.clips[0];
       if (!c) { box.classList.add("none"); wait("No camera frames", " could be loaded for this test.", false); return; }
@@ -772,11 +764,10 @@
   // Nothing is predicted by a model: the page finds the real tests nearest to that setting (distance over the four
   // settings, each scaled to its axis) and reports what those did. The other axes are distance-weighted averages of
   // the same neighbours and are marked "~" wherever they are shown.
-  const SET = [0, 1, 2, 3], K = 8;
-  const START = { N: { xa: 34, p: 0.7, xb: 30, m: 1 }, I: { xa: 10, p: 1.1, xb: 85, m: 5.5 } };   // normal flames start at the Moon-base atmosphere
+  const K = 8;
   function setUser(on) {
-    if (on) { const s = START[S.type]; S.user = { custom: true, id: "Your point", type: S.type, inSpace: true, on: true, base: "propane", out: "none", r: 7, rev: 0,
-      val: [s.xa, s.p, s.xb, s.m, null, null, null, null], nv: new Array(D).fill(0), near: [] }; if (S.pin) pin(null); }
+    if (on) { const s = DS.start[S.type]; S.user = { custom: true, id: "Your point", type: S.type, inSpace: true, on: true, base: s.base, out: "none", r: 7, rev: 0,
+      val: DIMS.map((d) => s[d.key] ?? null), nv: new Array(D).fill(0), near: [] }; if (S.pin) pin(null); }
     else S.user = null;
     $("#addpoint").setAttribute("aria-pressed", String(!!S.user));
     $("#addpoint .lbl").textContent = S.user ? "Remove your point" : "Try your own point";
@@ -785,17 +776,18 @@
   function updateUser() {
     const U = S.user, sc = SCALES[U.type];
     for (const j of SET) { const [lo, hi] = spec(j, U.type).domain; U.val[j] = clamp(U.val[j], lo, hi); U.nv[j] = sc[j](U.val[j]); }
-    U.xa = U.val[0] / 100; U.p = U.val[1]; U.xb = U.val[2] / 100; U.m = U.val[3];
+    for (const j of SET) U[DIMS[j].key] = U.val[j] / (DIMS[j].k || 1);   // the same fields a test record has, for the diagram
     const all = TESTS.filter((t) => t.type === U.type && t.inSpace), same = all.filter((t) => t.base === U.base);
     U.sameFuel = same.length >= K;
     const dist = (t) => Math.sqrt(d3.sum(SET, (j) => (t.nv[j] - U.nv[j]) ** 2));
     U.near = (U.sameFuel ? same : all).map((t) => [dist(t), t]).sort((a, b) => a[0] - b[0]).slice(0, K).map(([d, t]) => { t.du = d; return t; });
-    for (let j = 4; j < D; j++) {   // the axes the reader does not set: weighted by closeness, from the same neighbours
+    for (let j = 0; j < D; j++) {   // the axes the reader does not set: weighted by closeness, from the same neighbours
+      if (SET.includes(j)) continue;
       const have = U.near.filter((t) => t.val[j] != null), w = (t) => 1 / (t.du * t.du + 0.002);
       U.val[j] = have.length ? d3.sum(have, (t) => w(t) * t.val[j]) / d3.sum(have, w) : null;
       U.nv[j] = U.val[j] == null ? 0 : sc[j](U.val[j]);
     }
-    U.pred = predict(U.type, U.val[0], U.val[1], U.val[2], U.val[3], U.base);
+    U.pred = predict(U.type, U.val, U.base);
     const tally = ORDER.map((o) => [o, U.near.filter((t) => t.out === o).length]).filter(([, c]) => c).sort((a, b) => b[1] - a[1]);
     U.story = (U.pred ? `The model's call: ${OUT[likeliest(U.pred)].label.toLowerCase()} (${Math.round(100 * U.pred[likeliest(U.pred)])}%). ` : "") + `Of the ${K} nearest tests: ` + tally.map(([o, c]) => `${c} ${OUT[o].label.toLowerCase()}`).join(", ") + ".";
     U.rev++; S.dirty = true; drawPC(); syncUserBox(); renderDetail();
@@ -809,11 +801,11 @@
   function buildUserBox() {
     const box = $("#userbox"); box.hidden = !S.user; box.replaceChildren();
     if (!S.user) return;
-    const U = S.user, N = U.type === "N";
+    const U = S.user;
     const fuel = h("label"), sel = h("select"); fuel.style.flex = "0 0 auto"; fuel.style.minWidth = "0";
-    for (const f of FUELS) { const o = h("option", "", f[0].toUpperCase() + f.slice(1)); o.value = f; sel.append(o); }
+    for (const f of FUELS) { const o = h("option", "", cap(f)); o.value = f; sel.append(o); }
     sel.value = U.base; sel.onchange = () => { U.base = sel.value; updateUser(); };
-    fuel.append(document.createTextNode(N ? "Fuel" : "Fuel in the chamber"), sel); box.append(fuel);
+    fuel.append(document.createTextNode(DS.groupLabel), sel); box.append(fuel);
     for (const j of SET) {
       const s = spec(j, U.type), lab = h("label"), val = h("b"), r = h("input");
       r.type = "range"; r.min = 0; r.max = 1000; r.dataset.j = j; val.dataset.j = j;
@@ -841,6 +833,7 @@
       box.append(bars);
       if (rec) box.append(h("div", "fine", `A model's estimate, not a measurement. When it was this sure (${Math.round(rec.from * 100)}–${Math.round(rec.to * 100)}%) about tests it had not seen, it was right ${Math.round(rec.right * 100)}% of the time (${rec.n} tests).`));
     }
+    else { const badge = h("div", "badge"); badge.append(icon(counts[0][0]), document.createTextNode(`${counts[0][1]} of the ${K} nearest tests: ${OUT[counts[0][0]].label.toLowerCase()}`)); box.append(badge); }
     box.append(h("h3", "k", "What the nearest tests did"));
     box.append(h("div", "sub", counts.map(([o, c]) => `${c} ${OUT[o].label.toLowerCase()}`).join(" · ")));
     if (far > 0.3) box.append(h("div", "warn", `No test was run close to this setting (the nearest differs by about ${Math.round(far * 50)}% of an axis). The prediction is least reliable here.`));
@@ -849,17 +842,17 @@
     const list = h("div", "near");
     for (const t of near) {
       const b = h("button", "", t.id); b.type = "button"; b.onclick = () => pin(t);
-      list.append(icon(t.out), b, h("span", "m", `${withUnit(0, t.val[0])} · ${withUnit(1, t.val[1])} · ${withUnit(3, t.val[3])}`), h("span", "d", outcomeShort(t)));
+      list.append(icon(t.out), b, h("span", "m", SET.slice(0, 3).map((j) => withUnit(j, t.val[j])).join(" · ")), h("span", "d", outcomeShort(t)));
     }
     box.append(list);
     const dl = h("dl", "kv");
     for (const j of SET) dl.append(h("dt", "", spec(j, U.type).label), h("dd", "", withUnit(j, U.val[j])));
     box.append(h("h3", "k", "Your setting"), dl);
     const dl2 = h("dl", "kv");
-    for (let j = 4; j < D; j++) if (U.val[j] != null) dl2.append(h("dt", "", spec(j, U.type).label), h("dd", "", "~" + withUnit(j, U.val[j])));
+    for (let j = 0; j < D; j++) if (!SET.includes(j) && U.val[j] != null) dl2.append(h("dt", "", spec(j, U.type).label), h("dd", "", "~" + withUnit(j, U.val[j])));
     box.append(h("h3", "k", "Averaged from those tests, not measured"), dl2);
   }
-  const outcomeShort = (t) => (t.out === "none" ? "no flame" : secs(t.val[J.dur]));
+  const outcomeShort = (t) => (t.out === "none" ? "no flame" : J.dur == null ? OUT[t.out].short.toLowerCase() : secs(t.val[J.dur]));
 
   // ---- table view (the same tests as text) ---------------------------------------------------------------------
   const tableBox = $("#tablebox");
@@ -869,14 +862,16 @@
     if (!tableBox.open) return;
     const table = $("#table"); table.replaceChildren();
     const head = h("tr");
-    for (const [label, cls] of [["Test", ""], ["Fuel", "l"], ...DIMS.slice(0, 6).map((d, j) => [spec(j, S.type).label + (d.unit ? `, ${d.unit}` : ""), ""]), ["Outcome", "l"], ["Flame, s", ""], ["Peak burner, °C", ""]]) head.append(h("th", cls, label));
+    const OUTD = DIMS.map((d, j) => (d.role === "out" ? j : -1)).filter((j) => j >= 0);
+    for (const [label, cls] of [["Test", ""], [DS.groupLabel, "l"], ...IN.map((j) => [spec(j, S.type).label + (DIMS[j].unit ? `, ${DIMS[j].unit}` : ""), ""]), ["Outcome", "l"], ...OUTD.map((j) => [spec(j, S.type).label + (DIMS[j].unit ? `, ${DIMS[j].unit}` : ""), ""])]) head.append(h("th", cls, label));
     const thead = h("thead"); thead.append(head);
     const body = h("tbody");
     for (const t of on) {
       const tr = h("tr"); tr.dataset.id = t.id;
       tr.append(h("td", "", t.id), h("td", "l", t.fuel || "—"));
-      for (let j = 0; j < 6; j++) tr.append(h("td", "", fmt(j, t.val[j])));
-      tr.append(h("td", "l", OUT[t.out].short + (t.cool ? " · cool flame" : "")), h("td", "", t.val[J.dur] == null ? "—" : t.val[J.dur].toFixed(1)), h("td", "", t.tPeak == null ? "—" : String(Math.round(t.tPeak))));
+      for (const j of IN) tr.append(h("td", "", fmt(j, t.val[j])));
+      tr.append(h("td", "l", (OUT[t.out] ? OUT[t.out].short : "not recorded") + (t.cool ? " · cool flame" : "")));
+      for (const j of OUTD) tr.append(h("td", "", fmt(j, t.val[j])));
       tr.onclick = () => { pin(S.pin === t ? null : t); if (t.inSpace) cv.scrollIntoView({ behavior: "smooth", block: "center" }); };
       body.append(tr);
     }
@@ -888,7 +883,8 @@
   // ---- size key -----------------------------------------------------------------------------------------------
   (function sizeKey() {
     const box = $("#sizekey"); box.append(document.createTextNode("Dot size: flame lasted"));
-    for (const s of [5, 60, 300]) { const w = h("span"), i = h("i"), r = 3 + 8 * Math.sqrt(s / 320); i.style.width = i.style.height = r * 2 + "px"; w.append(i, document.createTextNode(`${s} s`)); box.append(w); }
+    if (J[DS.size] == null) { box.hidden = true; return; }
+    for (const s of [5, 60, 300]) { const w = h("span"), i = h("i"), r = radius(s); i.style.width = i.style.height = r * 2 + "px"; w.append(i, document.createTextNode(`${s} s`)); box.append(w); }
   })();
 
   // ---- loop ---------------------------------------------------------------------------------------------------
@@ -913,7 +909,7 @@
   // ?type=N&fuel=propane&xa=34&p=0.7&xb=30&m=1 opens the page with that setting marked (the Ask page links here); embed=1 trims the chrome
   const Q = new URLSearchParams(location.search), qn = (k) => (Q.has(k) && isFinite(+Q.get(k)) ? +Q.get(k) : null);
   if (Q.get("embed")) document.body.classList.add("embed");
-  const asked = qn("xa") != null && qn("p") != null ? { type: Q.get("type") === "I" ? "I" : "N", fuel: FUELS.includes(Q.get("fuel")) ? Q.get("fuel") : "propane" } : null;
+  const asked = DS.diagram === "burner" && qn("xa") != null && qn("p") != null ? { type: Q.get("type") === "I" ? "I" : "N", fuel: FUELS.includes(Q.get("fuel")) ? Q.get("fuel") : FUELS[0] } : null;
   if (asked) { S.type = asked.type; S.pin = null; }
   resize(); buildPC(); syncControls(); refilter(); renderDetail();
   new ResizeObserver(() => { resize(); buildPC(); }).observe($("#stage"));

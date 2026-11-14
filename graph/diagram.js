@@ -5,7 +5,7 @@
 // The test's own timeline is replayed in a few seconds and repeated. What is drawn from data: gas mix, pressure,
 // burner gas, flow rate, when the flame lit and went out, when the flow was cut, and whether a cool flame followed.
 // What is only illustrative: the flame's size and color (flame size was measured for the cool-flame tests alone).
-window.WWDiagram = (function () {
+(window.WWDiagrams = window.WWDiagrams || {}).burner = (function () {
   "use strict";
   const root = document.getElementById("diagram");
   if (!root) return { show() {} };

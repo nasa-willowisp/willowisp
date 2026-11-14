@@ -82,7 +82,7 @@ def _cache_version() -> str:
     """Changes whenever the instructions, tools, embedder, search index or test database change:
     answers saved before such a change are not replayed (their files stay on disk, unused)."""
     from . import answer, chat
-    parts = [CHART_SPEC_VERSION, answer.SYSTEM, chat.SYSTEM, chat.EVIDENCE_GUIDE, json.dumps(chat.EVIDENCE_TOOL), chat.PATH_GUIDE, json.dumps(chat.PATH_TOOL), chat.SEARCH_GUIDE, chat.catalog(), json.dumps(chat.SEARCH_TOOL), json.dumps(chat.TOOLS, sort_keys=True), config.EMBEDDER, config.RETRIEVAL_MODE]
+    parts = [CHART_SPEC_VERSION, answer.SYSTEM, answer.HIGHLIGHT, chat.SYSTEM, chat.EVIDENCE_GUIDE, json.dumps(chat.EVIDENCE_TOOL), chat.PATH_GUIDE, json.dumps(chat.PATH_TOOL), chat.SEARCH_GUIDE, chat.catalog(), json.dumps(chat.SEARCH_TOOL), json.dumps(chat.TOOLS, sort_keys=True), config.EMBEDDER, config.RETRIEVAL_MODE]
     for f in (config.CHUNKS, testdb.DB_PATH):
         parts.append(str(int(f.stat().st_mtime)) if f.exists() else "-")
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:12]

@@ -17,7 +17,7 @@ import re
 import anthropic
 
 from . import config, exptables, testdb, tower
-from .answer import SYSTEM as BASE_SYSTEM, format_context
+from .answer import HIGHLIGHT, SYSTEM as BASE_SYSTEM, format_context
 from .retrieve import Hit
 
 SYSTEM = BASE_SYSTEM + """
@@ -512,7 +512,7 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
     messages = [{"role": "user", "content": user}]
     cat = catalog() if search else ""
     path = tower.available()
-    system = SYSTEM + EVIDENCE_GUIDE + (PATH_GUIDE if path else "") + (SEARCH_GUIDE + cat if cat else "")
+    system = SYSTEM + EVIDENCE_GUIDE + (PATH_GUIDE if path else "") + (SEARCH_GUIDE + cat if cat else "") + HIGHLIGHT
     tools = TOOLS + [EVIDENCE_TOOL] + ([PATH_TOOL] if path else []) + ([SEARCH_TOOL] if cat else [])
     known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
     for _ in range(max_rounds):

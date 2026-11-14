@@ -25,6 +25,12 @@ Never tell the reader that the excerpts, sources or data "do not cover", "do not
 The readers are aerospace researchers, engineers and students. Be precise about test conditions (oxygen concentration, pressure, flow velocity, fuel and sample geometry, gravity level) and about which investigation a result comes from. When results from different investigations differ, point out the differing conditions. Per-test data sheets are often fragmentary tables; interpret them cautiously."""
 
 
+# Appended last to the system prompt (here and in rag.chat), so it is the freshest instruction when the answer is written.
+HIGHLIGHT = """
+
+Required formatting of the written answer: highlight its key results. Wrap three to six short phrases in double equals signs, ==like this==, so the page can mark them for a reader who only skims. Choose the results themselves: a number with its condition, an outcome, the one-line conclusion ("==7 of the 15 nearest flames went out by themselves==", "==no test was run at 0.70 bar=="). Each at most about twelve words; never a whole paragraph, a heading, a citation marker or a table cell. Someone who reads only the marked phrases should come away with the answer. An answer with no ==marked== phrase is incomplete."""
+
+
 def format_context(hits: list[Hit], start: int = 1) -> str:
     blocks = []
     for n, h in enumerate(hits, start):
@@ -53,7 +59,7 @@ def stream_answer(client: anthropic.Anthropic, question: str, hits: list[Hit], m
     with client.beta.messages.stream(
         model=model,
         max_tokens=config.LLM_MAX_TOKENS,
-        system=SYSTEM,
+        system=SYSTEM + HIGHLIGHT,
         messages=[{"role": "user", "content": user}],
         output_config={"effort": config.LLM_EFFORT},
         # Server-side refusal fallback: if a request is declined by a safety

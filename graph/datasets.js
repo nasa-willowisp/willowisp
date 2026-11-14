@@ -1,0 +1,92 @@
+// The datasets the /graph page can show, chosen with ?d=<key>. Everything that differs between them lives here:
+// what the page is called, how tests are grouped, which dimensions exist (with domain and unit), the labelled views,
+// where "your own point" starts, reference lines, and which diagram replays a test. graph.js holds no dataset names.
+//   dims[].key      field of a test record in data/<key>.json; k converts it to the unit shown (mole fraction -> %)
+//   dims[].set      a condition the experimenters set: the reader's own point has one slider per set dimension, the
+//                   prediction model takes exactly these (in this order) plus the group code, and nearness is measured over them
+//   <type letter>   per-type overrides of a dimension's label and domain (ACME normal / inverse flames swap chamber and burner)
+window.WW_DATASETS = {
+  "psi-159": {
+    pick: "gas flames, cool flames", id: "PSI-159", name: "ACME CFI-G", title: "Cool Flames Investigation with Gases", src: "/graph/data/psi-159.json", model: "/graph/data/psi-159-model.json",
+    where: "NASA PSI-159 · ACME CFI-G · International Space Station, 2021",
+    lede: "Each dot is one test: a flame lit on a small spherical burner inside a sealed chamber in orbit. Where a dot sits shows the conditions chosen before ignition. Its color shows what the flame did.",
+    typeLabel: "Flame type", types: { N: { label: "Normal flames", blurb: "fuel flows out of the burner into an oxygen atmosphere" }, I: { label: "Inverse flames", blurb: "oxygen flows out of the burner into a fuel atmosphere" } },
+    groupLabel: "Fuel", groups: ["ethane", "propane", "butane"],
+    out: { ft: ["Burned until the flow was cut", "Burned until flow cut"], se: ["Went out by itself", "Went out by itself"], none: ["No sustained flame", "No sustained flame"] },
+    dims: [
+      { key: "xa", role: "in", set: true, k: 100, unit: "%", dec: 1, N: { label: "Chamber O₂", domain: [16, 42] }, I: { label: "Chamber fuel", domain: [0, 45] } },
+      { key: "p", role: "in", set: true, unit: "bar", dec: 2, scale: "log", label: "Pressure", domain: [0.4, 4.4], ticks: [0.5, 1, 2, 3], steps: true },
+      { key: "xb", role: "in", set: true, k: 100, unit: "%", dec: 0, steps: true, N: { label: "Fuel in burner gas", domain: [0, 100] }, I: { label: "O₂ in burner gas", domain: [0, 90] } },
+      { key: "m", role: "in", set: true, unit: "mg/s", dec: 2, steps: true, N: { label: "Fuel flow", domain: [0, 3.5] }, I: { label: "O₂ flow", domain: [0, 10] } },
+      { key: "tad", role: "in", unit: "K", dec: 0, label: "Flame temperature", note: "adiabatic, computed", domain: [1300, 3000] },
+      { key: "zst", role: "in", unit: "", dec: 2, label: "Mixture fraction Zst", note: "stoichiometric, computed", domain: [0, 0.8] },
+      { key: "dur", role: "out", unit: "s", dec: 0, scale: "sqrt", label: "Flame duration", domain: [0, 320], ticks: [0, 10, 50, 100, 200, 300] },
+      { key: "tPeak", role: "out", unit: "°C", dec: 0, label: "Peak burner temp.", domain: [0, 700] },
+    ],
+    size: "dur", sizeMax: 320,
+    views: [
+      { id: "atmosphere", label: "Atmosphere", axes: ["xa", "p", "m"], N: "The gas each flame burned in. The shaded corner is the atmosphere planned for a Moon base or rover.", I: "Inverse flames: here the chamber holds the fuel, and oxygen is what flows out of the burner." },
+      { id: "flame", label: "Flame physics", axes: ["zst", "tad", "p"], all: "Two computed numbers scientists use to compare flames: how hot it could get, and where it sits between fuel and oxygen." },
+      { id: "supply", label: "Burner supply", axes: ["m", "xb", "xa"], N: "What the burner delivered: how much fuel per second, and how diluted with nitrogen.", I: "What the burner delivered: how much oxygen per second, and how diluted with nitrogen." },
+      { id: "result", label: "What happened", axes: ["dur", "tPeak", "tad"], all: "The two measured results: how long the flame lasted, and how hot it made the burner." },
+    ],
+    start: { N: { xa: 34, p: 0.7, xb: 30, m: 1, base: "propane" }, I: { xa: 10, p: 1.1, xb: 85, m: 5.5, base: "propane" } },
+    guides: { N: { xa: [[20.9, "Earth air"], [30, "Moon base: 30% or more"]], p: [[1.013, "1 atm"], [0.703, "10.2 psi"]] }, I: { p: [[1.013, "1 atm"]] } },
+    region: { N: { x: "xa", from: 30, y: "p", to: 0.703, title: "Moon base and rover atmosphere", sub: "30% O₂ or more, at 10.2 psi or less" } },
+    example: { N: "21137A5" }, diagram: "burner", clips: true,
+    foot: "Conditions and scored outcomes: NASA's PSI-159 experimental tables. Flame duration, end type and burner temperatures: derived by Team Willowisp from the 125 Hz raw sensor files and checked against NASA's table. Cool-flame radii: Kim et al., Proc. Combust. Inst. 39 (2023) 1647. Adiabatic flame temperature and stoichiometric mixture fraction are computed values, not measurements.",
+  },
+  "psi-10": {
+    pick: "gas flames, extinction", id: "PSI-10", name: "ACME Flame Design", title: "Flame Design: when does a flame go out?", src: "/graph/data/psi-10.json", model: "/graph/data/psi-10-model.json",
+    where: "NASA PSI-10 · ACME Flame Design · International Space Station, 2019–2022",
+    lede: "Each dot is one test: an ethylene or propane flame on a small spherical burner in a sealed chamber in orbit, built to find where flames stop making soot and where they go out. Where a dot sits shows the conditions; its color shows what the flame did.",
+    typeLabel: "Flame type", types: { N: { label: "Normal flames", blurb: "fuel flows out of the burner into an oxygen atmosphere" }, I: { label: "Inverse flames", blurb: "oxygen flows out of the burner into an ethylene atmosphere" } },
+    groupLabel: "Fuel", groups: ["ethylene", "propane"],
+    out: { ft: ["Burned until the flow was cut", "Burned until flow cut"], se: ["Went out by itself", "Went out by itself"], none: ["No sustained flame", "No sustained flame"] },
+    dims: [
+      { key: "xa", role: "in", set: true, k: 100, unit: "%", dec: 1, N: { label: "Chamber O₂", domain: [16, 42] }, I: { label: "Chamber fuel", domain: [0, 70] } },
+      { key: "p", role: "in", set: true, unit: "bar", dec: 2, N: { label: "Pressure", domain: [0.9, 1.4] }, I: { label: "Pressure", domain: [0.4, 3.4], scale: "log", ticks: [0.5, 1, 2, 3] } },
+      { key: "xb", role: "in", set: true, k: 100, unit: "%", dec: 0, N: { label: "Fuel in burner gas", domain: [0, 100] }, I: { label: "O₂ in burner gas", domain: [10, 90] } },
+      { key: "m", role: "in", set: true, unit: "mg/s", dec: 2, N: { label: "Fuel flow", domain: [0, 2.8] }, I: { label: "O₂ flow", domain: [0, 10.5] } },
+      { key: "tad", role: "in", unit: "K", dec: 0, label: "Flame temperature", note: "adiabatic, computed", domain: [1600, 3000] },
+      { key: "zst", role: "in", unit: "", dec: 2, label: "Mixture fraction Zst", note: "stoichiometric, computed", domain: [0, 0.8] },
+      { key: "dur", role: "out", unit: "s", dec: 0, scale: "sqrt", label: "Flame duration", domain: [0, 900], ticks: [0, 10, 50, 100, 200, 400, 800] },
+      { key: "tPeak", role: "out", unit: "°C", dec: 0, label: "Peak burner temp.", domain: [0, 700] },
+    ],
+    size: "dur", sizeMax: 400,
+    views: [
+      { id: "supply", label: "Burner supply", axes: ["m", "xb", "xa"], N: "How much fuel the burner fed the flame, and how diluted it was. Lean, slow flames go out by themselves.", I: "How much oxygen the burner fed the flame, and how diluted it was." },
+      { id: "atmosphere", label: "Atmosphere", axes: ["xa", "p", "m"], N: "The gas each flame burned in. Normal flames here all ran near one atmosphere.", I: "Inverse flames: the chamber holds ethylene, and oxygen flows out of the burner." },
+      { id: "flame", label: "Flame physics", axes: ["zst", "tad", "p"], all: "Two computed numbers scientists use to compare flames. Tests that ramped the flow have no single value and are left out of this view." },
+      { id: "result", label: "What happened", axes: ["dur", "tPeak", "tad"], all: "The two measured results: how long the flame lasted, and how hot it made the burner." },
+    ],
+    start: { N: { xa: 30, p: 1.01, xb: 30, m: 1, base: "ethylene" }, I: { xa: 12, p: 1.0, xb: 60, m: 4, base: "ethylene" } },
+    guides: { N: { xa: [[20.9, "Earth air"], [30, "Moon base: 30% or more"]], p: [[1.013, "1 atm"]] }, I: { p: [[1.013, "1 atm"]] } },
+    example: {}, diagram: "burner", clips: true,
+    foot: "Conditions: NASA's PSI-10 experimental tables (pressure converted from atm). NASA's table has no outcome column: ignition, flame duration, end type and burner temperatures were derived by Team Willowisp from the 125 Hz raw sensor files. For the 68 tests that ramped the flow, flow is the measured value at flame start and the burner mole fraction is computed from the measured flows. Adiabatic flame temperature and stoichiometric mixture fraction are computed values.",
+  },
+  "psi-25": {
+    pick: "solid fuel in moving air", id: "PSI-25", name: "BASS-II", title: "Burning and Suppression of Solids II", src: "/graph/data/psi-25.json", model: null,
+    where: "NASA PSI-25 · BASS-II · International Space Station, 2014",
+    lede: "Each dot is one burn: a small solid sample (acrylic sheet, slab or rod, or cotton-fiberglass fabric) lit inside a small wind tunnel in orbit while the crew changed the air speed. Where a dot sits shows the oxygen level and the first air speed; its color shows what the flame did.",
+    typeLabel: "Air flow", types: { O: { label: "Opposed", blurb: "the flame spreads into the oncoming air" }, C: { label: "Concurrent", blurb: "the flame spreads the same way the air moves" }, S: { label: "Stagnation", blurb: "air blows straight onto the burning end of a rod" } },
+    groupLabel: "Sample", groups: ["thin film", "thick slab", "rod", "fabric", "other"],
+    out: { ft: ["Kept burning to the end", "Kept burning"], se: ["Went out or was blown off", "Went out / blown off"], none: ["No sustained flame", "No sustained flame"] },
+    dims: [
+      { key: "air", role: "in", set: true, unit: "cm/s", dec: 1, scale: "sqrt", label: "Air speed at ignition", domain: [0, 50], ticks: [0, 1, 5, 10, 20, 30, 50], steps: true },
+      { key: "o2", role: "in", set: true, unit: "%", dec: 1, label: "Oxygen", domain: [13, 23] },
+      { key: "size", role: "in", unit: "mm", dec: 2, scale: "log", label: "Thickness or rod diameter", domain: [0.08, 16], ticks: [0.1, 0.3, 1, 3, 10], steps: true },
+      { key: "dO2", role: "out", unit: "% pts", dec: 2, label: "Oxygen used up", domain: [-0.2, 3.4] },
+      { key: "dCO2", role: "out", unit: "% pts", dec: 2, label: "CO₂ produced", domain: [-0.1, 3] },
+    ],
+    views: [
+      { id: "map", label: "Flammability map", axes: ["air", "o2", "size"], all: "Oxygen against air speed: the two things that decide whether a solid keeps burning without gravity. Too little air and the flame starves; too much and it blows off." },
+      { id: "size", label: "Sample size", axes: ["size", "o2", "air"], all: "How thick the sample was (or how wide the rod). Fabric samples have no thickness on record and are left out of this view." },
+      { id: "used", label: "What it used", axes: ["dO2", "dCO2", "o2"], all: "How much oxygen each burn took out of the sealed glovebox and how much CO₂ it left: a measure of how much actually burned." },
+    ],
+    start: { O: { air: 5, o2: 17, base: "rod" }, C: { air: 5, o2: 17, base: "fabric" }, S: { air: 5, o2: 16, base: "rod" } },
+    guides: { O: { o2: [[20.9, "Earth air"]] }, C: { o2: [[20.9, "Earth air"]] }, S: { o2: [[20.9, "Earth air"]] } },
+    example: {}, diagram: "duct", clips: false,
+    foot: "Conditions and gas readings: NASA's PSI-25 experimental table. Flow direction, ignition and how each burn ended: read by Team Willowisp from the crew observations in Appendix A of the BASS-II Summary Report (NASA/TM-20210011385). Air speed is the first anemometer reading of the burn; most burns visited several speeds, listed in each record. No outcome prediction is shown for this dataset: a model fitted to these 114 burns did no better than guessing on burns it had not seen.",
+  },
+};
