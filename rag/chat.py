@@ -9,6 +9,7 @@ Claude can call
 stream_with_tools() yields (event, data) tuples: ("delta", text), ("chart", spec), ("tests", [...]).
 """
 import json
+import math
 
 import anthropic
 
@@ -27,6 +28,8 @@ When you use database records, name the tests by ID (for example "BASS-II P12") 
 For ACME inverse flames (Flame Design and CFI-G), o2_pct is the oxygen in the stream flowing out of the burner, not the chamber atmosphere; never present it as a habitat or cabin atmosphere. "Tad" and "Zst" are computed values, not measurements. show_conditions_map draws those tests as O2 vs pressure, with the ISS cabin and the lunar/Mars exploration atmosphere marked.
 
 Every experiment also has its own detail table with all of its native columns (describe_experiment_table, query_experiment_table). For ACME Flame Design (PSI-10) and CFI-G (PSI-159) these include results the team derived from the raw sensor files (flame duration, ignition, self-extinguished vs flow-terminated, burner temperature, measured flows), NASA's Chamber Calculator, and cool-flame measurements from Kim et al. 2023; say which of these a value comes from. In those two tables X_ambient is the chamber O2 for Normal flames but the chamber fuel for Inverse flames, and X_burner is fuel for Normal but O2 for Inverse: when a question is about an atmosphere's oxygen, filter flame_type = Normal and use x_ambient_before (CFI-G) or x_ambient_init (Flame Design). When the user asks about a specific condition (for example a habitat or rover atmosphere, a pressure, an O2 level or a flow) and what was tested near it, call show_conditions_3d with three numeric axes that match the question and the condition as query_point, converted to the column units (psi to bar: x 0.06895; % to mole fraction: / 100). Color by outcome_raw when the table has it.
+
+Finding the data for the reader. Readers usually do not know which experiment tested what; they describe a situation (a lunar habitat or rover atmosphere, a gas leak, a burning material, a smoke source) and expect you to find the evidence. Whenever a question describes a condition, fuel or material without naming an investigation, call find_relevant_experiments first, with everything the question fixes converted to its units (O2 as vol %, pressure in kPa: psi x 6.895, 1 atm = 101.3 kPa; fuel name; fuel phase: a gas leak is gas, fabrics and plastics are solid, droplets and liquid fuels are liquid). Pick the experiment whose tests lie closest to the condition with the same fuel or fuel phase; if several cover different parts (one has the fuel, another the pressure), use both. Then call show_conditions_3d on the best one (it needs has_detail_table_for_3d) and query_experiment_table on the others as needed. Early in the answer, in one sentence, tell the reader which experiment the evidence comes from and why, introducing it in plain words because they may never have heard of it. Quote its oxygen range from atmosphere_o2_pct_range (for ACME, the up-to-85% O2 of inverse flames is a burner stream, never an atmosphere). For example: "The closest data come from ACME CFI-G, an ISS experiment (2021) that burned propane, ethane and butane on a small spherical burner at 18-40% O2 and 0.5-3 bar." If no experiment comes close, name the one that comes closest and say how far off it is, still leading with what it shows.
 
 How to answer a condition question. The asked-about condition is almost never tested exactly; the reader knows that, so never open with it, and never say the excerpts or the data "don't answer" the question. The purpose is to show what was tested around the condition so the reader can judge what would likely happen. Write the answer in this order:
 1. Open with what the surrounding tests indicate, as a data-based expectation, for example: "The tests around this condition mostly self-extinguished within 25-45 s; at lower pressure, some burned until the flow was cut." Use the neighborhood outcome counts and name the trend across the axes (what changes as O2, pressure or flow moves toward the asked-about value).
@@ -89,6 +92,19 @@ TOOLS = [
          "title": {"type": "string"}, "filters": FILTERS_SCHEMA,
          "highlight_o2": {"type": "number"},
      }, "required": ["title"], "additionalProperties": False}},
+    {"name": "find_relevant_experiments",
+     "description": "Find which PSI investigations tested conditions near the one the user describes, when the user does not "
+                    "name an experiment. Give whatever the question fixes: chamber/atmosphere O2 %, pressure in kPa "
+                    "(psi x 6.895; 1 atm = 101.3 kPa), a fuel name fragment, fuel phase, air flow. Returns every investigation "
+                    "ranked by how many of its tests lie near that condition, with its fuels, O2 and pressure ranges, the "
+                    "nearest test and whether it has a detail table for a 3D chart. ACME inverse-flame rows are left out of "
+                    "the O2 match because their O2 is the burner stream, not an atmosphere.",
+     "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+         "o2_pct": {"type": "number", "description": "Atmosphere O2, vol %"},
+         "pressure_kpa": {"type": "number"},
+         "fuel_contains": {"type": "string", "description": "e.g. 'propane', 'PMMA', 'heptane', 'cotton'"},
+         "fuel_phase": {"type": "string", "enum": ["solid", "liquid", "gas"]},
+         "flow_cm_s": {"type": "number"}}}},
     {"name": "describe_experiment_table",
      "description": "List the columns of one experiment's own detail table (every column NASA's experimental table has, "
                     "and for ACME Flame Design PSI-10 / CFI-G PSI-159 also values the team derived from raw sensor data, "
@@ -153,6 +169,72 @@ def _test_ref(t: dict) -> dict:
             "path": t["doc_path"], "page": t["pdf_page"], "report_page": t["report_page"]}
 
 
+def find_relevant_experiments(con, args: dict) -> dict:
+    """Rank investigations by how many of their tests lie near the described condition (all_tests units)."""
+    o2, p, flow = (args.get(k) if isinstance(args.get(k), (int, float)) else None for k in ("o2_pct", "pressure_kpa", "flow_cm_s"))
+    fuel = str(args.get("fuel_contains") or "").lower().strip()
+    phase = args.get("fuel_phase") if args.get("fuel_phase") in ("solid", "liquid", "gas") else None
+    detail = {r["investigation"] for r in exptables.list_tables(con)}
+    groups: dict[str, list] = {}
+    for r in testdb.query_all_tests(con):
+        groups.setdefault(r["investigation"], []).append(r)
+
+    def near(r):
+        """Distance in rough 'tested-step' units: 5 O2 points, a factor of 1.5 in pressure, a factor of 2 in flow."""
+        inverse = "burner (oxidizer) stream" in (r.get("notes") or "")
+        d, used = 0.0, 0
+        if o2 is not None:
+            if r["o2_pct"] is None or inverse:
+                return None
+            d += ((r["o2_pct"] - o2) / 5) ** 2; used += 1
+        if p is not None:
+            if not r["pressure_kpa"]:
+                return None
+            d += (math.log(r["pressure_kpa"] / p) / math.log(1.5)) ** 2; used += 1
+        if flow is not None:
+            if not r["flow_cm_s"]:
+                return None
+            d += (math.log(max(r["flow_cm_s"], 0.1) / flow) / math.log(2)) ** 2; used += 1
+        return math.sqrt(d) if used else None
+
+    out = []
+    for inv, rows in groups.items():
+        fuels = {}
+        for r in rows:
+            fuels[r["fuel"] or "?"] = fuels.get(r["fuel"] or "?", 0) + 1
+        fuel_hits = [r for r in rows if fuel and fuel in f"{r['fuel'] or ''} {r['sample'] or ''}".lower()]
+        phase_ok = not phase or any(r["fuel_phase"] == phase for r in rows)
+        scored = [(near(r), r) for r in rows]
+        # nearest first; among near-equal distances prefer official / verified rows over Claude-read scans
+        scored = sorted([x for x in scored if x[0] is not None], key=lambda x: (round(x[0], 1), not x[1]["verified"]))
+        n_near = sum(1 for dist, _ in scored if dist <= 1.0)
+        best = scored[0] if scored else None
+        o2s = [r["o2_pct"] for r in rows if r["o2_pct"] is not None and "burner (oxidizer) stream" not in (r.get("notes") or "")]
+        ps = [r["pressure_kpa"] for r in rows if r["pressure_kpa"]]
+        out.append({
+            "investigation": inv, "acronym": rows[0]["acronym"], "tests": len(rows),
+            "fuel_phases": sorted({r["fuel_phase"] for r in rows if r["fuel_phase"]}),
+            "top_fuels": [f for f, _ in sorted(fuels.items(), key=lambda kv: -kv[1])[:6]],
+            "tests_matching_fuel": len(fuel_hits) if fuel else None,
+            "atmosphere_o2_pct_range": [min(o2s), max(o2s)] if o2s else None,
+            "pressure_kpa_range": [min(ps), max(ps)] if ps else None,
+            "tests_near_condition": n_near,
+            "nearest_test": None if not best else {"test": best[1]["test_id"], "fuel": best[1]["fuel"], "o2_pct": best[1]["o2_pct"],
+                                                   "pressure_kpa": best[1]["pressure_kpa"], "outcome": best[1]["outcome"],
+                                                   "distance": round(best[0], 2)},
+            "has_detail_table_for_3d": inv in detail,
+            "_rank": (not phase_ok, -(n_near + (2 * len(fuel_hits) if fuel_hits and n_near else 0)),
+                      best[0] if best else 99, -len(fuel_hits)),
+        })
+    out.sort(key=lambda r: r["_rank"])
+    for r in out:
+        del r["_rank"]
+    return {"asked": {k: v for k, v in (("o2_pct", o2), ("pressure_kpa", p), ("flow_cm_s", flow), ("fuel_contains", fuel or None),
+                                        ("fuel_phase", phase)) if v is not None},
+            "how_ranked": "tests within about 5 O2 points and a factor of 1.5 in pressure count as near; fuel matches break ties",
+            "experiments": out[:8]}
+
+
 def _all_rows(con, args: dict) -> list[dict]:
     rows = testdb.query_all_tests(con)
     inv = str(args.get("investigation") or "").strip().lower()
@@ -179,6 +261,8 @@ def _all_ref(r: dict) -> dict:
 
 def run_tool(con, name: str, args: dict):
     """-> (tool_result_text, events) where events are (event, data) to send to the browser."""
+    if name == "find_relevant_experiments":
+        return json.dumps(find_relevant_experiments(con, args), ensure_ascii=False, default=str), []
     if name == "describe_experiment_table":
         return json.dumps(exptables.describe(con, str(args.get("investigation") or "")), ensure_ascii=False, default=str), []
     if name == "query_experiment_table":

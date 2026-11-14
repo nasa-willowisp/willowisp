@@ -46,7 +46,9 @@
 .inv.empty { opacity: .5; }
 
 .col { min-width: 0; display: flex; flex-direction: column; }
-.thread { flex: 1; width: 100%; max-width: 920px; margin: 0 auto; padding: 28px 28px 24px; }
+.thread { flex: 1; width: 100%; max-width: 1560px; margin: 0 auto; padding: 28px 28px 24px; }
+/* reading width for everything except turns that carry a chart (those use the full width, chart on the right) */
+.thread > .hero, .thread > .turn:not(.has-charts) { max-width: 920px; margin-left: auto; margin-right: auto; }
 
 .hero { padding: 12px 0 8px; }
 .hero .kpis { margin: 22px 0 26px; }
@@ -56,7 +58,15 @@
 .turn + .turn { border-top: 1px solid var(--line); padding-top: 32px; }
 .turn-h .eyebrow { display: flex; gap: 10px; flex-wrap: wrap; }
 .q { font-size: 21px; line-height: 1.3; font-weight: 600; letter-spacing: -.02em; margin: 6px 0 16px; }
-.charts { display: grid; gap: 12px; margin-bottom: 12px; }
+.charts { display: grid; gap: 12px; margin-bottom: 12px; align-content: start; }
+.turn-main { min-width: 0; }
+@media (min-width: 1280px) {
+  .turn.has-charts .turn-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(440px, 1fr); gap: 20px; align-items: start; }
+  .turn.has-charts .turn-main { grid-column: 1; grid-row: 1; }
+  /* the chart stays in view while the answer on the left scrolls */
+  .turn.has-charts .charts { grid-column: 2; grid-row: 1; position: sticky; top: 16px; margin-bottom: 0;
+    max-height: calc(100vh - 32px); overflow: auto; }
+}
 .chartcard .panel-b { padding: 6px 10px 2px; }
 .answer .panel-b { padding: 4px 22px 8px; font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
 .answer .panel-b h1, .answer .panel-b h2, .answer .panel-b h3 { font-size: 15px; letter-spacing: -.01em; margin: 18px 0 6px; }
@@ -64,7 +74,9 @@
 .answer .panel-b ul, .answer .panel-b ol { padding-left: 20px; }
 .answer .panel-b li { margin: 3px 0; }
 .answer .panel-b table { border-collapse: collapse; display: block; overflow-x: auto; font-size: 13px; margin: 10px 0; }
-.answer .panel-b th, .answer .panel-b td { border: 1px solid var(--line); padding: 5px 9px; vertical-align: top; text-align: left; }
+.answer .panel-b th, .answer .panel-b td { border: 1px solid var(--line); padding: 5px 9px; vertical-align: top; text-align: left;
+  overflow-wrap: normal; word-break: normal; }  /* break table cells only at spaces; the table scrolls sideways instead */
+.answer .panel-b td:first-child { white-space: nowrap; }
 .answer .panel-b th { background: var(--sunk); font-weight: 600; }
 .answer .panel-b code { font-family: var(--mono); font-size: 12.5px; background: var(--sunk); padding: 1px 5px; border-radius: 4px; }
 .status { color: var(--muted); font-size: 13px; padding: 14px 0; display: flex; align-items: center; gap: 10px; }
@@ -343,10 +355,10 @@ async function ask() {
   turn.innerHTML = `<div class="turn-h"><div class="eyebrow"><span>Q${++nTurn}</span><span>${time}</span>
       <span>${esc(inv ? invNames[inv] : "All investigations")}</span><span>${esc(modelLabel())}</span>${tests ? "" : "<span>no test sheets</span>"}</div>
     <h2 class="q"></h2></div>
-    <div class="charts"></div>
+    <div class="turn-body"><div class="charts"></div><div class="turn-main">
     <div class="panel answer"><div class="panel-h"><h3>Answer</h3><span class="meta" data-meta>searching…</span></div>
       <div class="panel-b"><div class="status"><span class="spin"></span>Searching ${inv ? esc(invNames[inv]) : "all investigations"}…</div></div></div>
-    <div class="sources-wrap"></div>`;
+    <div class="sources-wrap"></div></div></div>`;
   $(".q", turn).textContent = question;
   $("#thread").append(turn);
   turn.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -418,6 +430,7 @@ async function ask() {
 
 function addChart(turn, spec, testRefs) {
   const box = $(".charts", turn);
+  turn.classList.add("has-charts");  // wide screens: answer left, chart right
   const card = document.createElement("div");
   card.className = "panel chartcard";
   const fl = spec.filters || {}, f = [fl.sample_group, fl.investigation, fl.fuel_contains, fl.fuel_phase, fl.flow_direction && fl.flow_direction + " flow",
