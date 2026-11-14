@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23ff7a2e' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%23ff7a2e' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%23ff7a2e'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&family=Syncopate:wght@700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&family=Great+Vibes&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/ww.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
@@ -144,8 +144,8 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
 
 /* Below the first screen: the written answer takes the left three quarters, its citations the right quarter
    (they stay in view while the answer scrolls). Any charts the answer drew follow under the answer. */
-.thread > .turn { max-width: 1400px !important; }
-.turn .turn-body { display: grid !important; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) !important; gap: 16px 18px; align-items: start; max-width: none !important; }
+.thread > .turn { max-width: none !important; }
+.turn .turn-body { display: grid !important; grid-template-columns: minmax(0, 1fr) clamp(340px, 27vw, 460px) !important; gap: 16px 22px; align-items: start; max-width: none !important; }
 .turn .turn-main { display: contents; }
 .turn .answer { grid-column: 1; grid-row: 1; }
 .turn .sources-wrap { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-width: thin; }
@@ -204,7 +204,7 @@ body:has(#empty) header.top { display: none; }
 .tile-i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(255,255,255,.13), transparent 48%); pointer-events: none; }
 .tile-i svg { width: 60%; height: 60%; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
 .tile-i.lab { background: linear-gradient(160deg, #f0792b, #8f2a0b); }
-.tile-i.sim { background: linear-gradient(160deg, #2f6fe0, #132c74); }
+.tile-i.sim { background: linear-gradient(160deg, #6f9a5c, #24402a); }
 .tile-i.paper { background: linear-gradient(160deg, #4a4d57, #1b1c21); }
 .tile-i.gaps { background: linear-gradient(160deg, #33343b, #101013); }
 .tile:hover .tile-i { transform: translateY(-6px) scale(1.08); filter: brightness(1.12); } .tile:active .tile-i { transform: scale(.95); }
@@ -228,23 +228,38 @@ body:has(#empty) header.top { display: none; }
 .next-chips a:hover { color: var(--ink); border-color: var(--accent-line); }
 /* ---------- the answer screen has no top bar: a vertical app list sits above the sources instead ---------- */
 header.top { display: none; }
+.thread { max-width: none; padding-left: 24px; padding-right: 24px; }
+body.side-folded .app, .app { max-width: none; }
+.col:not(:has(#empty)) .composer { padding-left: 24px; padding-right: calc(clamp(340px, 27vw, 460px) + 46px); }
 .thread > .turn.has-path { scroll-margin-top: 12px; }
-.jump { display: grid; gap: 4px; padding: 8px; margin-bottom: 14px; border: 1px solid var(--line-2); border-radius: 18px;
-  background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.012)); }
-.jump-a { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: 12px; text-decoration: none; color: inherit; transition: background .15s; }
-.jump-a:hover { background: rgba(255,255,255,.055); }
-.jump-a .tile-i { width: 38px; height: 38px; flex: none; transition: transform .18s cubic-bezier(.2,.8,.2,1); }
-.jump-a:hover .tile-i { transform: scale(1.08); }
-.jump-t { display: grid; min-width: 0; line-height: 1.3; }
-.jump-t b { font-size: 13.5px; font-weight: 600; color: var(--ink); }
-.jump-t span { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jump-a.new { margin-bottom: 4px; border-bottom: 1px solid var(--line); border-radius: 12px 12px 4px 4px; padding-bottom: 11px; }
+.jump { display: grid; gap: 9px; margin-bottom: 16px; }
+.jump-h { display: flex; align-items: center; gap: 8px; padding: 2px 4px 4px; font: 600 12px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.jump-h small { margin-left: auto; font: 450 12px var(--sans); letter-spacing: 0; text-transform: none; color: var(--muted); }
+.jump-h .spark { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 rgba(255,154,77,.6); animation: jump-pulse 2.2s ease-out infinite; }
+@keyframes jump-pulse { 0% { box-shadow: 0 0 0 0 rgba(255,154,77,.55); } 70%, 100% { box-shadow: 0 0 0 9px rgba(255,154,77,0); } }
+.jump-a { position: relative; display: flex; align-items: center; gap: 15px; padding: 13px 16px 13px 13px; border-radius: 16px; text-decoration: none; color: inherit;
+  border: 1px solid var(--line-2); background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
+  box-shadow: 0 6px 18px rgba(0,0,0,.25); transition: transform .18s cubic-bezier(.2,.8,.2,1), border-color .18s, background .18s, box-shadow .18s; }
+.jump-a:hover { transform: translateY(-2px); border-color: rgba(255,154,77,.6); background: linear-gradient(180deg, rgba(255,154,77,.12), rgba(255,154,77,.03));
+  box-shadow: 0 12px 28px rgba(0,0,0,.4), 0 0 0 3px rgba(255,154,77,.08); }
+.jump-a:active { transform: translateY(0) scale(.99); }
+.jump-a .tile-i { width: 50px; height: 50px; flex: none; transition: transform .18s cubic-bezier(.2,.8,.2,1); }
+.jump-a:hover .tile-i { transform: scale(1.07) rotate(-3deg); }
+.jump-t { display: grid; gap: 2px; min-width: 0; flex: 1; line-height: 1.35; }
+.jump-t b { font-size: 15.5px; font-weight: 600; color: var(--ink); }
+.jump-t span { font-size: 12.5px; color: var(--ink-2); }
+.jump-go { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; color: var(--muted);
+  border: 1px solid var(--line-2); transition: transform .18s, color .18s, background .18s, border-color .18s; }
+.jump-a:hover .jump-go { transform: translateX(3px); color: #1a0d05; background: var(--accent); border-color: var(--accent); }
+.jump-a.new { margin-top: 4px; padding: 10px 14px 10px 11px; border-style: dashed; border-color: rgba(255,154,77,.45); background: transparent; box-shadow: none; }
+.jump-a.new .tile-i { width: 38px; height: 38px; }
+.jump-a.new .jump-t b { font-size: 14px; color: var(--accent); } .jump-a.new .jump-go { display: none; }
 .tile-i.plus { background: linear-gradient(160deg, rgba(255,154,77,.28), rgba(255,154,77,.08)); border-color: rgba(255,154,77,.55); }
 .jump-a.new:hover .tile-i.plus { background: linear-gradient(160deg, #f0792b, #8f2a0b); }
 .tile-i.flight { background: linear-gradient(160deg, #1d6f6a, #0b2c30); }
 /* the name above the start-screen search bar */
-.wordmark { position: fixed; left: 0; right: 0; top: calc(39vh - 66px); z-index: 2; text-align: center; pointer-events: none;
-  font: 700 19px/1 Syncopate, Inter, sans-serif; letter-spacing: .5em; text-indent: .5em; text-transform: uppercase; color: #fff;
+.wordmark { position: fixed; left: 0; right: 0; top: calc(39vh - 74px); z-index: 2; text-align: center; pointer-events: none;
+  font: 400 46px/1 "Great Vibes", cursive; letter-spacing: .01em; color: #fff;
   text-shadow: 0 0 18px rgba(255, 120, 40, .45), 0 0 2px rgba(255, 255, 255, .4); }
 </style>
 </head>
@@ -288,8 +303,8 @@ header.top { display: none; }
         <div class="wordmark" aria-hidden="true">Willowisp</div>
         <canvas id="wall" aria-hidden="true"></canvas>
         <nav class="dock" aria-label="Apps">
-        <a class="tile" href="/lab"><span class="tile-i lab"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M19 9h10M21 9v11L11.5 36.5A3 3 0 0 0 14.1 41h19.8a3 3 0 0 0 2.6-4.5L27 20V9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.2 31h15.6l3 5.4a1.6 1.6 0 0 1-1.4 2.4H14.6a1.6 1.6 0 0 1-1.4-2.4z" fill="#fff" opacity=".9"/><circle cx="22" cy="26" r="1.5" fill="#fff"/><circle cx="26.5" cy="23" r="1.1" fill="#fff"/></svg></span><span class="tile-n">Lab</span></a>
         <a class="tile" href="/simulation"><span class="tile-i sim"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 7l14.5 8.2v17.6L24 41 9.5 32.800V15.2z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M9.5 15.2L24 23.500l14.500-8.300M24 23.500V41" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 23.500l14.500-8.300v17.600L24 41z" fill="#fff" opacity=".28"/></svg></span><span class="tile-n">Simulation</span></a>
+        <a class="tile" href="/lab"><span class="tile-i lab"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M19 9h10M21 9v11L11.5 36.5A3 3 0 0 0 14.1 41h19.8a3 3 0 0 0 2.6-4.5L27 20V9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.2 31h15.6l3 5.4a1.6 1.6 0 0 1-1.4 2.4H14.6a1.6 1.6 0 0 1-1.4-2.4z" fill="#fff" opacity=".9"/><circle cx="22" cy="26" r="1.5" fill="#fff"/><circle cx="26.5" cy="23" r="1.1" fill="#fff"/></svg></span><span class="tile-n">Lab</span></a>
         <a class="tile" href="/investigations"><span class="tile-i paper"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 7h14l8 8v23a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z" fill="#fff"/><path d="M28 7v6a2 2 0 0 0 2 2h6z" fill="#000" opacity=".22"/><path d="M16.500 22h15M16.500 27.500h15M16.500 33h9.500" stroke="#000" stroke-opacity=".38" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="tile-n">Paper</span></a>
         <a class="tile" href="/gaps"><span class="tile-i gaps"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M33.900 11.300A16 16 0 1 0 39.500 20" fill="none" stroke="#ffb454" stroke-width="2.800" stroke-linecap="round"/><circle cx="38" cy="14" r="2.300" fill="#ffb454"/><path d="M20.300 20.200a4 4 0 1 1 5.600 4.300c-1.200.700-1.900 1.500-1.900 2.900" fill="none" stroke="#fff" stroke-width="2.600" stroke-linecap="round"/><circle cx="24" cy="32.300" r="1.700" fill="#fff"/></svg></span><span class="tile-n">Knowledge gaps</span></a>
         </nav>
@@ -740,13 +755,13 @@ const ICON = (k) => $(`.tile-i.${k} svg`)?.outerHTML || "";
 const JUMP_ICONS = { lab: ICON("lab"), paper: ICON("paper"), gaps: ICON("gaps"),
   flight: '<svg viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="25" rx="17" ry="7.5" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2.2" transform="rotate(-22 24 25)"/><circle cx="24" cy="25" r="6.5" fill="#fff"/><circle cx="38.5" cy="17.5" r="3" fill="#7fe3d2"/></svg>',
   plus: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 13v22M13 24h22" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>' };
-const JUMP = `<nav class="jump" aria-label="Go to">` + [
+const JUMP = `<nav class="jump" aria-label="Go to"><div class="jump-h"><span class="spark" aria-hidden="true"></span>Try this<small>go deeper than the answer</small></div>` + [
+  ["/lab", "lab", "Lab", "Turn the flight tests behind this answer around, and watch any flame replay"],
+  ["/investigations", "paper", "Investigations", "Open the papers and reports, page by page"],
+  ["/gaps", "gaps", "Knowledge gaps", "See what no test has covered yet"],
+  ["/explore", "flight", "Flight data", "Filter every test record yourself"],
   ["/", "plus", "New question", "Start a fresh search"],
-  ["/lab", "lab", "Lab", "The flight tests as dots"],
-  ["/investigations", "paper", "Investigations", "Papers and reports"],
-  ["/gaps", "gaps", "Knowledge gaps", "What no test has covered"],
-  ["/explore", "flight", "Flight data", "Every test record"],
-].map(([href, k, t, sub]) => `<a class="jump-a${k === "plus" ? " new" : ""}" href="${href}"><span class="tile-i ${k}">${JUMP_ICONS[k]}</span><span class="jump-t"><b>${t}</b><span>${sub}</span></span></a>`).join("") + `</nav>`;
+].map(([href, k, t, sub]) => `<a class="jump-a${k === "plus" ? " new" : ""}" href="${href}"><span class="tile-i ${k}">${JUMP_ICONS[k]}</span><span class="jump-t"><b>${t}</b><span>${sub}</span></span><span class="jump-go" aria-hidden="true">${k === "plus" ? "" : "→"}</span></a>`).join("") + `</nav>`;
 
 // Under a finished answer: the same experiments in the Lab (their tests as dots) and in Paper (their documents).
 const NEXT_ICON = { lab: $(".tile-i.lab svg")?.outerHTML || "", paper: $(".tile-i.paper svg")?.outerHTML || "" };
