@@ -254,7 +254,7 @@ body.embed .d-h button { display: none; }
 body.embed #help { display: none; }
 #helplayer { position: absolute; left: 0; top: 0; z-index: 55; background: rgba(5, 5, 7, .62); cursor: pointer; animation: help-in .18s ease-out; }
 @keyframes help-in { from { opacity: 0; } }
-.help-ring { position: absolute; border: 1.5px dashed rgba(255, 154, 77, .6); border-radius: 16px; pointer-events: none; }
+.help-ring { position: absolute; border: 1.5px solid rgba(255, 154, 77, .3); border-radius: 16px; pointer-events: none; }
 .help-card { position: absolute; max-width: 270px; padding: 10px 13px 11px; border-radius: 12px; background: #1b1714; border: 1px solid rgba(255, 154, 77, .55);
   box-shadow: 0 12px 30px rgba(0,0,0,.55); font-size: 13px; line-height: 1.45; color: var(--ink-2); }
 .help-card b { display: flex; align-items: center; gap: 7px; color: var(--ink); font-weight: 600; font-size: 13.5px; margin-bottom: 3px; }
@@ -266,3 +266,12 @@ body.embed #help { display: none; }
   background: rgba(24, 20, 17, .95); border-top: 1px solid rgba(255, 154, 77, .35); border-right: 1px solid rgba(255, 154, 77, .35); }
 .help-tip:hover { color: var(--ink); border-color: var(--accent); }
 .help-tip[hidden], body.embed .help-tip { display: none; }
+.help-n { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  font: 600 11px var(--mono); color: #1a0d05; background: var(--accent); box-shadow: 0 0 0 3px rgba(5,5,7,.8); }
+.help-wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.help-wires path { fill: none; stroke: #ff9a4d; stroke-width: 1.6; stroke-dasharray: 5 4; opacity: .9; transition: opacity .15s; }
+.help-ring, .help-card { transition: opacity .15s, border-color .15s; }
+.help-card { cursor: default; }
+#helplayer.focus :is(.help-ring, .help-card, .help-wires path):not(.hot) { opacity: .22; }
+.help-ring.hot { border-color: var(--accent); border-style: solid; }
+.help-wires path.hot { stroke-dasharray: none; stroke-width: 2.2; }

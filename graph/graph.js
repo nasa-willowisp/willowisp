@@ -977,6 +977,7 @@
     helpLayer = h("div", ""); helpLayer.id = "helplayer"; helpLayer.style.width = (page.right + sx + 8) + "px";
     document.body.append(helpLayer);
     let bottom = document.documentElement.scrollHeight;
+    const pairs = [];
     helpItems().forEach(([el, title, text, where], i) => {
       const r = el.getBoundingClientRect(), R = { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
       const ring = h("div", "help-ring"); Object.assign(ring.style, { left: R.x - 5 + "px", top: R.y - 5 + "px", width: R.w + 10 + "px", height: R.h + 10 + "px" });
@@ -987,8 +988,27 @@
       const x = where === "right" ? R.x + R.w - w - 6 : where === "below" ? R.x : R.x + (R.w - w) / 2;
       const y = where === "right" ? R.y + Math.max(2, (R.h - hh) / 2) : where === "below" ? R.y + R.h + 12 : R.y + Math.max(10, Math.min(R.h * .3, (R.h - hh) / 2));
       card.style.left = Math.max(8, x) + "px"; card.style.top = y + "px"; bottom = Math.max(bottom, y + hh + 24);
+      const badge = h("span", "help-n", String(i + 1)); ring.append(badge);
+      pairs.push({ ring, card, R });
     });
     helpLayer.style.height = bottom + "px";
+    // a curved arrow from each card's number to the matching number on the corner of the part it explains
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "help-wires"); svg.setAttribute("width", helpLayer.offsetWidth); svg.setAttribute("height", bottom);
+    svg.innerHTML = `<defs><marker id="help-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff9a4d"/></marker></defs>`;
+    helpLayer.prepend(svg);
+    const L = helpLayer.getBoundingClientRect();
+    for (const p of pairs) {
+      const a = p.card.querySelector("i").getBoundingClientRect(), b = p.ring.querySelector(".help-n").getBoundingClientRect();
+      const s0 = { x: a.left + a.width / 2 - L.left, y: a.top + a.height / 2 - L.top }, e0 = { x: b.left + b.width / 2 - L.left, y: b.top + b.height / 2 - L.top };
+      const c = { x: e0.x + Math.sign(s0.x - e0.x) * Math.min(70, Math.abs(s0.x - e0.x) * .5), y: s0.y }, d = Math.hypot(e0.x - c.x, e0.y - c.y) || 1, ds = Math.hypot(c.x - s0.x, c.y - s0.y) || 1;
+      const e = { x: e0.x - (e0.x - c.x) / d * 14, y: e0.y - (e0.y - c.y) / d * 14 }, st = { x: s0.x + (c.x - s0.x) / ds * 12, y: s0.y + (c.y - s0.y) / ds * 12 };
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", Math.hypot(e0.x - s0.x, e0.y - s0.y) < 40 ? "" : `M${st.x},${st.y} Q${c.x},${c.y} ${e.x},${e.y}`);
+      path.setAttribute("marker-end", "url(#help-arrow)"); svg.append(path); p.path = path;
+      const on = (v) => { helpLayer.classList.toggle("focus", v); for (const el of [p.ring, p.card, path]) el.classList.toggle("hot", v); };
+      p.card.onmouseenter = () => on(true); p.card.onmouseleave = () => on(false);
+    }
     helpLayer.onclick = closeHelp;
     helpBtn.textContent = "×"; helpBtn.classList.add("on"); helpTip.hidden = true; helpBtn.setAttribute("aria-expanded", "true");
   }
