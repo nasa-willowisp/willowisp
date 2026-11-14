@@ -1,7 +1,7 @@
 """Web app for the PSI combustion RAG: question -> retrieval -> streamed, cited Claude answer.
 
-    python -m rag.server                       # binds to this machine's Tailscale IP, port 8000
-    python -m rag.server --host 127.0.0.1 --port 8080
+    python -m rag.server --host 127.0.0.1 --port 8080   # production (systemd unit willowisp.service, behind Cloudflare Tunnel)
+    python -m rag.server                                # no flags: this machine's Tailscale IP, port 8000
 
 Endpoints
   GET  /                      the single-page UI (rag/static/index.html)
@@ -21,6 +21,8 @@ Endpoints
   GET  /api/db/eval           extraction-eval summary (Claude API vs hand-checked gold)
   GET  /api/page.png          ?path=data/pdfs/...&page=N -> that PDF page rendered as PNG
   GET  /pdf/<path>            the raw PDF (inline)
+  GET  /api/db/all-tests(.csv) every test in the shared schema;  GET /api/db/exp-row  one experiment-table row
+  GET  /psi-table/<acc>/<file> an official PSI experimental table as text
 """
 import argparse
 import csv
@@ -68,7 +70,18 @@ _day_hits: deque = deque()
 
 def _cache_key(req) -> str:
     q = " ".join(req.question.lower().split()).rstrip("?.! ")
-    return hashlib.sha256(json.dumps([q, req.inv or "", req.include_tests, req.model]).encode()).hexdigest()[:24]
+    return hashlib.sha256(json.dumps([q, req.inv or "", req.include_tests, req.model, state.get("cache_ver", "")])
+                          .encode()).hexdigest()[:24]
+
+
+def _cache_version() -> str:
+    """Changes whenever the instructions, tools, embedder, search index or test database change:
+    answers saved before such a change are not replayed (their files stay on disk, unused)."""
+    from . import answer, chat
+    parts = [answer.SYSTEM, chat.SYSTEM, json.dumps(chat.TOOLS, sort_keys=True), config.EMBEDDER, config.RETRIEVAL_MODE]
+    for f in (config.CHUNKS, testdb.DB_PATH):
+        parts.append(str(int(f.stat().st_mtime)) if f.exists() else "-")
+    return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:12]
 
 
 def _client_ip(request) -> str:
@@ -104,6 +117,7 @@ async def lifespan(app: FastAPI):
     state["retriever"] = Retriever()
     state["client"] = anthropic.Anthropic()
     state["db"] = testdb.DB_PATH.exists()  # connections are opened per request (sqlite + threads)
+    state["cache_ver"] = _cache_version()
     invs = json.load(open(config.INVESTIGATIONS))
     state["investigations"], state["corpus"] = _corpus_stats(invs)
     print("ready", flush=True)
@@ -274,9 +288,10 @@ def _live_events(req, inv):
         yield ("error", f"Retrieval failed: {e}")
         return
     yield ("sources", [_source_card(n, h) for n, h in enumerate(hits, 1)])
+    con = testdb.connect() if state["db"] else None
     try:
-        if state["db"]:
-            gen = stream_with_tools(state["client"], testdb.connect(), req.question, hits, model=req.model)
+        if con:
+            gen = stream_with_tools(state["client"], con, req.question, hits, model=req.model)
         elif hits:
             gen = (("delta", t) for t in stream_answer(state["client"], req.question, hits, model=req.model))
         else:
@@ -296,6 +311,9 @@ def _live_events(req, inv):
             yield ("error", f"Anthropic API error {e.status_code}: {e.message}")
     except anthropic.APIConnectionError:
         yield ("error", "Could not reach the Anthropic API.")
+    finally:
+        if con:
+            con.close()
 
 
 @app.get("/explore")
@@ -340,6 +358,20 @@ def db_all_tests_csv():
                                                    + (f" {m['unit']}" if m.get("unit") else "") for m in r["measurements"])})
     return Response("﻿" + buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="willowisp_all_tests.csv"'})
+
+
+@app.get("/api/db/exp-row")
+def db_exp_row(investigation: str, row: int = Query(..., ge=1)):
+    """One row of an experiment's detail table (all native columns), for a clicked chart point."""
+    from . import exptables
+    con = _db()
+    try:
+        d = exptables.row_detail(con, investigation, row)
+    finally:
+        con.close()
+    if not d:
+        raise HTTPException(404, "no such row")
+    return d
 
 
 @app.get("/psi-table/{acc}/{name}")

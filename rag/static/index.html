@@ -61,13 +61,15 @@
 .charts { display: grid; gap: 12px; margin-bottom: 12px; align-content: start; }
 .turn-main { min-width: 0; }
 @media (min-width: 1280px) {
-  .turn.has-charts .turn-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(440px, 1fr); gap: 20px; align-items: start; }
+  .turn.has-charts .turn-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(540px, 1.1fr); gap: 20px; align-items: start; }
   .turn.has-charts .turn-main { grid-column: 1; grid-row: 1; }
   /* the chart stays in view while the answer on the left scrolls */
   .turn.has-charts .charts { grid-column: 2; grid-row: 1; position: sticky; top: 16px; margin-bottom: 0;
-    max-height: calc(100vh - 32px); overflow: auto; }
+    max-height: calc(100vh - 140px); overflow: auto; }  /* leaves room for the question box pinned at the bottom */
 }
 .chartcard .panel-b { padding: 6px 10px 2px; }
+.sides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+@media (max-width: 700px) { .sides { grid-template-columns: 1fr; } }
 .answer .panel-b { padding: 4px 22px 8px; font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
 .answer .panel-b h1, .answer .panel-b h2, .answer .panel-b h3 { font-size: 15px; letter-spacing: -.01em; margin: 18px 0 6px; }
 .answer .panel-b strong { font-weight: 600; }
@@ -447,15 +449,20 @@ function addChart(turn, spec, testRefs) {
   if (spec.type === "conditions_3d") {
     const flt = (spec.filters || []).map((x) => `${x.column} ${x.op} ${x.value ?? ""}`.trim()).join(" · ");
     $(".meta", card).textContent = `${spec.acronym} · ${spec.points.length} tests`;
-    $(".panel-f", card).textContent = `Each dot is a tested condition from ${spec.investigation} (${spec.source})` +
-      (spec.color_by ? `, colored by ${spec.color_by}` : "") + (flt ? ` · ${flt}` : "") +
-      ". ◆ is the condition you asked about (a line where your question leaves an axis open); ringed dots are the nearest tests. Drag to rotate.";
+    $(".panel-f", card).textContent = `Each dot is one test from ${spec.acronym} (${spec.investigation})` + (flt ? `, ${flt}` : "") +
+      ". ◆ is the condition you asked about (a line where the question leaves an axis open). Ringed dots and the shaded region are the tests " +
+      "within 30% of each axis's tested range. Hover a dot for the test, click it for its full record, drag to rotate.";
   }
   box.append(card);
   const plot = $(".panel-b > div", card);
   if (!window.WW || !window.Plotly) { $(".panel-f", card).textContent += " (chart library failed to load)"; return; }
   if (spec.type === "conditions_3d") {
-    WW.conditions3d(plot, spec, { height: 520 }).catch((e) => { $(".panel-f", card).textContent += ` (${e.message})`; });
+    const onPick = (p) => openExpRow(spec, p);
+    const sides = document.createElement("div");
+    sides.className = "sides";
+    plot.after(sides);
+    WW.conditionsSides(sides, spec, { onPick });  // flat views need only the basic chart library: shown at once
+    WW.conditions3d(plot, spec, { height: 400, onPick }).catch((e) => { $(".panel-f", card).textContent += ` (${e.message})`; });
     return;
   }
   if (spec.type === "flammability_map") {
@@ -490,6 +497,23 @@ function linkTests(root, refs) {
     }
     frag.append(s.slice(last)); n.replaceWith(frag);
   }
+}
+
+// A clicked chart dot: the test's full row from its experiment table.
+async function openExpRow(spec, p) {
+  const d = await fetch(`/api/db/exp-row?investigation=${encodeURIComponent(spec.investigation)}&row=${p.n}`).then((r) => r.ok ? r.json() : null).catch(() => null);
+  if (!d) return;
+  $("#dlg-title").textContent = `${d.acronym} ${p.id}${p.tip ? " · " + p.tip : ""}`;
+  $("#dlg-sub").textContent = `${d.investigation} · ${d.source}`;
+  const file = (d.files || []).find((f) => f.includes("psi_tables/"));
+  if (file) {
+    const [, acc, name] = file.match(/psi_tables\/([^/]+)\/(.+)$/);
+    $("#dlg-pdf").href = `/psi-table/${encodeURIComponent(acc)}/${encodeURIComponent(name)}`; $("#dlg-pdf").textContent = "Open table ↗"; $("#dlg-pdf").style.display = "";
+  } else $("#dlg-pdf").style.display = "none";
+  const fmtv = (v) => typeof v === "number" ? String(+v.toPrecision(6)) : String(v);
+  $("#dlg-body").innerHTML = `<div class="kv">${d.fields.map((f) =>
+    `<div title="${esc(f.meaning || "")}">${esc(f.name)}</div><div>${esc(fmtv(f.value))}${f.meaning ? `<div class="faint" style="font-size:11.5px">${esc(f.meaning)}</div>` : ""}</div>`).join("")}</div>`;
+  $("#dlg").showModal();
 }
 
 function openTestRef(t) {

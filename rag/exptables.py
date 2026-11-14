@@ -274,6 +274,49 @@ def query(con, investigation: str, cols=None, filters=None, order_by=None, desce
             "returned": len(rows), "rows": rows}
 
 
+def axis_info(col: dict, filters=None) -> dict:
+    """How to show a numeric column on a chart axis: title, unit, scale to display units, optional second unit."""
+    name, orig = col["column_name"], col["original"]
+    flame = next((str(f.get("value", "")).lower() for f in filters or [] if f.get("column") == "flame_type"), "")
+    if name.startswith("x_ambient"):
+        what = "Chamber O₂" if flame == "normal" else "Chamber fuel" if flame == "inverse" else "Chamber mole fraction"
+        when = " before test" if "before" in name or "init" in name else " after test" if "after" in name or "final" in name else ""
+        return {"title": what + when, "unit": "%", "scale": 100.0}
+    if name in ("x_burner", "xfuel", "xo2", "xf") or name.startswith("calc_x_"):
+        return {"title": {"x_burner": "Burner stream mole fraction"}.get(name, orig), "unit": "%", "scale": 100.0}
+    if "bar" in name.split("_"):
+        return {"title": "Pressure", "unit": "bar", "scale": 1.0, "alt": {"unit": "psi", "factor": 14.5038}}
+    if "atm" in name.split("_"):
+        return {"title": "Pressure", "unit": "atm", "scale": 1.0, "alt": {"unit": "psi", "factor": 14.6959}}
+    if name.startswith("m_reactant"):
+        what = "Fuel flow" if flame == "normal" else "Burner O₂ flow" if flame == "inverse" else "Burner reactant flow"
+        return {"title": what, "unit": "mg/s", "scale": 1.0}
+    m = re.search(r"\(([^)]+)\)\s*$", orig)
+    if m:
+        return {"title": orig[:m.start()].strip(), "unit": m.group(1).strip(), "scale": 1.0}
+    # derived columns are named like flame_duration_s / burner_T_peak_C / calc_p_start_psia: split off the unit suffix
+    for suffix, unit in (("_mg_s", "mg/s"), ("_psia", "psia"), ("_mm", "mm"), ("_SL", "standard L"), ("_s", "s"), ("_C", "°C"), ("_K", "K")):
+        if orig.endswith(suffix):
+            words = orig[:-len(suffix)].replace("_", " ").replace(" T ", " temperature ").strip()
+            return {"title": words[:1].upper() + words[1:], "unit": unit, "scale": 1.0}
+    return {"title": orig, "unit": "", "scale": 1.0}
+
+
+def row_detail(con, investigation: str, row_n: int) -> dict | None:
+    """One detail-table row with its original column headers, for the chart's click-through dialog."""
+    t = resolve(con, investigation)
+    if not t:
+        return None
+    r = con.execute(f"SELECT * FROM {t['table_name']} WHERE row_n = ?", (int(row_n),)).fetchone()
+    if not r:
+        return None
+    cols = columns(con, t["table_name"])
+    fields = [{"name": c["original"], "value": r[c["column_name"]], "meaning": c["description"]}
+              for c in cols if r[c["column_name"]] not in (None, "")]
+    return {"investigation": t["investigation"], "acronym": t["acronym"], "source": t["source"],
+            "files": json.loads(t["files"]), "all_tests_id": r["all_tests_id"], "fields": fields}
+
+
 def points_3d(con, investigation, x, y, z, color_by=None, filters=None, query_point=None, query_label=""):
     """Rows with numeric x/y/z for a 3D chart, plus the tests nearest to the asked-about condition."""
     t = resolve(con, investigation)
@@ -286,7 +329,8 @@ def points_3d(con, investigation, x, y, z, color_by=None, filters=None, query_po
     if color_by and color_by not in meta:
         color_by = None
     where, params = _where({k: v["type"] for k, v in meta.items()}, filters)
-    sel = ", ".join(dict.fromkeys(["row_n", "all_tests_id", x, y, z] + ([color_by] if color_by else [])))
+    extras = [c for c in ("fuel", "flame_type", "flame_duration_s", "burn_time_sec", "burn_time_s") if c in meta]
+    sel = ", ".join(dict.fromkeys(["row_n", "all_tests_id", x, y, z] + ([color_by] if color_by else []) + extras))
     rows = [dict(r) for r in con.execute(
         f"SELECT {sel} FROM {t['table_name']} WHERE {where} AND {x} IS NOT NULL AND {y} IS NOT NULL AND {z} IS NOT NULL",
         params)]
@@ -325,12 +369,25 @@ def points_3d(con, investigation, x, y, z, color_by=None, filters=None, query_po
                                  "position": "inside the tested range" if below and above else "outside the tested range"}
         neighborhood = {"n_tests": len(nearest), "max_distance": round(nearest[-1]["_dist"], 3),
                         "outcomes" + (f" ({label(color_by)})" if color_by else ""): counts, "per_axis": bracket}
-    pts = [{"x": r[x], "y": r[y], "z": r[z], "c": None if not color_by else r[color_by],
-            "id": names.get(r["row_n"]) or r["all_tests_id"] or f"row {r['row_n']}"} for r in rows]
+    # Display units: mole fractions are shown as %, pressures keep their unit and get a psi conversion.
+    info = {a: axis_info(meta[c], filters) for a, c in zip("xyz", (x, y, z))}
+    sc = {a: info[a]["scale"] for a in "xyz"}
+    spans = {a: ((max(r[c] for r in rows) - min(r[c] for r in rows)) or 1.0) if rows else 1.0 for a, c in zip("xyz", (x, y, z))}
+
+    def tip(r):
+        dur = next((r[c] for c in ("flame_duration_s", "burn_time_sec", "burn_time_s") if r.get(c) not in (None, "")), None)
+        parts = [r.get("fuel"), r.get(color_by) if color_by else None, f"{dur:g} s" if isinstance(dur, (int, float)) else None]
+        return " · ".join(str(v) for v in parts if v not in (None, ""))
+
+    pts = [{"x": r[x] * sc["x"], "y": r[y] * sc["y"], "z": r[z] * sc["z"], "c": None if not color_by else r[color_by],
+            "id": names.get(r["row_n"]) or r["all_tests_id"] or f"row {r['row_n']}", "n": r["row_n"], "tip": tip(r)} for r in rows]
     spec = {"type": "conditions_3d", "investigation": t["investigation"], "acronym": t["acronym"], "source": t["source"],
-            "axes": {"x": label(x), "y": label(y), "z": label(z)}, "color_by": label(color_by) if color_by else None,
-            "filters": filters or [], "points": pts,
-            "query": {a: qp.get(a) if isinstance(qp.get(a), (int, float)) else None for a in "xyz"} | {"label": query_label or "Your question"},
+            "axes": {a: {k: v for k, v in info[a].items() if k != "scale"} for a in "xyz"},
+            "color_by": label(color_by) if color_by else None, "filters": filters or [], "points": pts,
+            "query": {a: qp[a] * sc[a] if isinstance(qp.get(a), (int, float)) else None for a in "xyz"}
+                     | {"label": query_label or "Your question"},
+            # half-widths of the "nearby" region drawn around the asked-about point, in display units
+            "near_radius": {a: NEAR_RADIUS * spans[a] * sc[a] for a in "xyz"},
             "nearest": [names.get(r["row_n"]) or r["all_tests_id"] or f"row {r['row_n']}" for r in nearest]}
     near_rows = []
     for i, r in enumerate(nearest):

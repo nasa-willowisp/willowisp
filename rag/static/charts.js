@@ -174,60 +174,145 @@
     return fullLoading;
   }
 
+  // 3D scatter supports only these symbols; shape and color both carry the category.
   const CAT = [["--series-1", "circle"], ["--series-2", "diamond"], ["--series-3", "square"], ["--neutral", "circle-open"],
                ["--accent", "cross"], ["--muted", "x"]];
+  const AXES = ["x", "y", "z"];
+  const axOf = (spec, k) => (typeof spec.axes[k] === "string" ? { title: spec.axes[k], unit: "" } : spec.axes[k]);
+  const axTitle = (a) => a.title + (a.unit ? `, ${a.unit}` : "");
+  const sig = (v) => (v == null ? "—" : String(+Number(v).toPrecision(3)));
+  const withUnit = (a, v) => `${sig(v)}${a.unit ? (a.unit === "%" ? "%" : " " + a.unit) : ""}` +
+    (a.alt ? ` (${sig(v * a.alt.factor)} ${a.alt.unit})` : "");
+  const safe = (t) => String(t ?? "").replace(/</g, "&lt;");
 
+  // Category groups (most common first, "not recorded" last, extras folded into "other"), shared by the 3D and flat views.
+  function groups(spec) {
+    const key = (p) => (p.c == null || p.c === "" ? "not recorded" : String(p.c));
+    const counts = {};
+    for (const p of spec.points) counts[key(p)] = (counts[key(p)] || 0) + 1;
+    const cats = Object.keys(counts).sort((a, b) => (a === "not recorded") - (b === "not recorded") || counts[b] - counts[a]);
+    const shown = cats.slice(0, CAT.length - 1);
+    const names = [...shown, ...(cats.length > shown.length ? ["other"] : [])];
+    return names.map((c, i) => {
+      const [color, symbol] = c === "not recorded" || c === "other" ? ["--neutral", "circle-open"] : CAT[i];
+      return { name: c, color: css(color), symbol, pts: spec.points.filter((p) => (shown.includes(key(p)) ? key(p) : "other") === c) };
+    });
+  }
+  function hoverText(spec, p, extra) {
+    return `<b>${safe(p.id)}</b>${p.tip ? "<br>" + safe(p.tip) : ""}` +
+      AXES.map((k) => `<br>${safe(axOf(spec, k).title)}: ${withUnit(axOf(spec, k), p[k])}`).join("") + (extra || "");
+  }
+  function queryText(spec) {
+    const q = spec.query || {};
+    return `<b>${safe(q.label || "Your question")}</b>` + AXES.map((k) => `<br>${safe(axOf(spec, k).title)}: ` +
+      (q[k] == null ? "not fixed by the question" : withUnit(axOf(spec, k), q[k]))).join("");
+  }
+  function ellipsoid(c, r, nu = 14, nv = 20) {
+    const x = [], y = [], z = [];
+    for (let i = 0; i <= nu; i++) for (let j = 0; j < nv; j++) {
+      const u = Math.PI * i / nu, v = 2 * Math.PI * j / nv;
+      x.push(c.x + r.x * Math.sin(u) * Math.cos(v)); y.push(c.y + r.y * Math.sin(u) * Math.sin(v)); z.push(c.z + r.z * Math.cos(u));
+    }
+    return { x, y, z };
+  }
+
+  // spec: {points:[{x,y,z,c,id,n,tip}], axes:{x,y,z:{title,unit,alt?}}, query:{x,y,z,label}, near_radius:{x,y,z}, nearest:[ids]}
+  // opts.onPick(point) is called when a test dot is clicked.
   async function conditions3d(el, spec, opts = {}) {
     await ensure3d();
     const pts = spec.points, q = spec.query || {}, near = new Set(spec.nearest || []);
-    const key = (p) => (p.c == null || p.c === "" ? "not recorded" : String(p.c));
-    const counts = {};
-    for (const p of pts) counts[key(p)] = (counts[key(p)] || 0) + 1;
-    // most common categories first, "not recorded" last; anything past the 6 styles is drawn as "other"
-    const cats = Object.keys(counts).sort((a, b) => (a === "not recorded") - (b === "not recorded") || counts[b] - counts[a]);
-    const shown = new Set(cats.slice(0, CAT.length - 1));
-    const group = (p) => (shown.has(key(p)) ? key(p) : "other");
+    const warn = css("--warn"), muted = css("--muted");
     const traces = [];
-    const hov = () => `<b>%{customdata}</b><br>${spec.axes.x}: %{x}<br>${spec.axes.y}: %{y}<br>${spec.axes.z}: %{z}`;
-    [...shown, ...(cats.length > shown.size ? ["other"] : [])].forEach((c, i) => {
-      const ps = pts.filter((p) => group(p) === c);
-      const [color, symbol] = c === "not recorded" || c === "other" ? ["--neutral", "circle-open"] : CAT[i];
-      traces.push({ type: "scatter3d", mode: "markers", name: `${spec.color_by ? c : "tests"} (${ps.length})`,
-        x: ps.map((p) => p.x), y: ps.map((p) => p.y), z: ps.map((p) => p.z), customdata: ps.map((p) => p.id),
-        hovertemplate: hov() + (spec.color_by ? `<br>${spec.color_by}: ${c}` : "") + "<extra></extra>",
-        marker: { size: 3.6, symbol, color: css(color), opacity: 0.85, line: { width: 0 } } });
-    });
+    for (const g of groups(spec)) {
+      traces.push({ type: "scatter3d", mode: "markers", name: `${spec.color_by ? g.name : "tests"} (${g.pts.length})`,
+        x: g.pts.map((p) => p.x), y: g.pts.map((p) => p.y), z: g.pts.map((p) => p.z),
+        text: g.pts.map((p) => hoverText(spec, p)), hovertemplate: "%{text}<extra></extra>",
+        marker: { size: 4, symbol: g.symbol, color: g.color, opacity: 0.9, line: { width: 0 } }, _points: g.pts });
+    }
+    const zs = pts.map((p) => p.z).concat(q.z != null ? [q.z] : []);
+    const floor = Math.min(...zs);
     const np = pts.filter((p) => near.has(p.id));
-    if (np.length) traces.push({ type: "scatter3d", mode: "markers", name: `Nearest tests (${np.length})`,
-      x: np.map((p) => p.x), y: np.map((p) => p.y), z: np.map((p) => p.z), customdata: np.map((p) => p.id),
-      hovertemplate: hov() + "<br><i>nearest to your question</i><extra></extra>",
-      marker: { size: 9, symbol: "circle-open", color: css("--warn"), line: { width: 3, color: css("--warn") } } });
-    // the asked-about condition: a point, or a line along any axis the question leaves open
+    const drops = (list, color, width, name) => {
+      const x = [], y = [], z = [];
+      for (const p of list) { x.push(p.x, p.x, null); y.push(p.y, p.y, null); z.push(p.z, floor, null); }
+      return { type: "scatter3d", mode: "lines", name, x, y, z, hoverinfo: "skip", showlegend: false, line: { color, width } };
+    };
+    if (np.length) {
+      // depth cue: each nearby test is tied to the floor, where its O2 x pressure position can be read
+      traces.push(drops(np, muted, 1.5, "drop lines"));
+      traces.push({ type: "scatter3d", mode: "markers", name: `Nearby tests (${np.length})`,
+        x: np.map((p) => p.x), y: np.map((p) => p.y), z: np.map((p) => p.z),
+        text: np.map((p) => hoverText(spec, p, "<br><i>near the condition you asked about</i>")), hovertemplate: "%{text}<extra></extra>",
+        marker: { size: 9, symbol: "circle-open", color: warn, line: { width: 3, color: warn } }, _points: np });
+    }
+    // the asked-about condition: a point, or a line along the axis the question leaves open
     const rng = (k) => { const v = pts.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; };
-    const open = ["x", "y", "z"].filter((k) => q[k] == null);
-    if (open.length < 3) {
-      const line = open.length === 1;
-      const along = line ? rng(open[0]) : null;
-      const at = (k, i) => q[k] != null ? q[k] : along ? along[i] : rng(k)[0];
-      const xs = line ? [at("x", 0), at("x", 1)] : [at("x", 0)], ys = line ? [at("y", 0), at("y", 1)] : [at("y", 0)],
-            zs = line ? [at("z", 0), at("z", 1)] : [at("z", 0)];
-      traces.push({ type: "scatter3d", mode: line ? "lines" : "markers", name: q.label || "Your question",
-        x: xs, y: ys, z: zs, hovertemplate: `<b>${(q.label || "Your question").replace(/</g, "&lt;")}</b>` +
-          (line ? `<br>${spec.axes[open[0]]} not fixed by the question` : "") + "<extra></extra>",
-        line: { color: css("--warn"), width: 7, dash: "solid" },
-        marker: { size: 11, symbol: "diamond", color: css("--warn"), line: { width: 1, color: css("--panel") } } });
+    const open = AXES.filter((k) => q[k] == null);
+    if (open.length === 0) {
+      const r = spec.near_radius;
+      if (r) traces.push({ type: "mesh3d", name: "Nearby region", ...ellipsoid(q, r), alphahull: 0, color: warn, opacity: 0.08,
+        hoverinfo: "skip", showlegend: true, flatshading: true, lighting: { ambient: 1, diffuse: 0, specular: 0 } });
+      traces.push(drops([q], warn, 4, "drop line"));
+      traces.push({ type: "scatter3d", mode: "markers", x: [q.x], y: [q.y], z: [floor], hoverinfo: "skip", showlegend: false,
+        marker: { size: 6, symbol: "diamond-open", color: warn, line: { width: 2, color: warn } } });
+      traces.push({ type: "scatter3d", mode: "markers", name: q.label || "Your question", x: [q.x], y: [q.y], z: [q.z],
+        text: [queryText(spec)], hovertemplate: "%{text}<extra></extra>",
+        marker: { size: 10, symbol: "diamond", color: warn, line: { width: 1, color: css("--panel") } } });
+    } else if (open.length === 1) {
+      const k = open[0], [a, b] = rng(k), at = (j, v) => (j === k ? v : q[j]);
+      traces.push({ type: "scatter3d", mode: "lines", name: q.label || "Your question",
+        x: [at("x", a), at("x", b)], y: [at("y", a), at("y", b)], z: [at("z", a), at("z", b)],
+        text: [queryText(spec), queryText(spec)], hovertemplate: "%{text}<extra></extra>", line: { color: warn, width: 7 } });
     }
     const ink = css("--muted"), grid = css("--grid");
-    const axis = (t) => ({ title: { text: t, font: { color: ink, size: 12 } }, gridcolor: grid, zerolinecolor: grid,
-      tickfont: { color: ink, size: 11 }, backgroundcolor: "rgba(0,0,0,0)", showbackground: false });
-    const layout = baseLayout(opts.height || 520);
+    const axis = (k) => ({ title: { text: axTitle(axOf(spec, k)), font: { color: css("--ink"), size: 12 } }, gridcolor: grid, zerolinecolor: grid,
+      tickfont: { color: ink, size: 11 }, ticksuffix: axOf(spec, k).unit === "%" ? "%" : "", showbackground: false, showspikes: false });
+    const layout = baseLayout(opts.height || 460);
     delete layout.xaxis; delete layout.yaxis;
-    layout.margin = { l: 0, r: 0, t: 8, b: 0 };
-    layout.scene = { xaxis: axis(spec.axes.x), yaxis: axis(spec.axes.y), zaxis: axis(spec.axes.z),
-                     camera: { eye: { x: 1.6, y: -1.6, z: 0.9 } }, aspectmode: "cube" };
-    layout.legend = { ...layout.legend, y: 1, yanchor: "top", bgcolor: "rgba(0,0,0,0)" };
-    Plotly.react(el, traces, layout, { ...CONFIG, modeBarButtonsToRemove: [] });
+    layout.margin = { l: 0, r: 0, t: 0, b: 0 };
+    layout.scene = { xaxis: axis("x"), yaxis: axis("y"), zaxis: axis("z"), camera: { eye: { x: 1.55, y: -1.65, z: 0.75 } }, aspectmode: "cube" };
+    layout.legend = { orientation: "h", x: 0, y: 1, yanchor: "top", font: { color: ink, size: 11.5 }, bgcolor: "rgba(0,0,0,0)" };
+    Plotly.react(el, traces, layout, { ...CONFIG, modeBarButtonsToRemove: ["resetCameraLastSave3d", "orbitRotation", "tableRotation"] });
+    if (opts.onPick && !el._wwPick) {
+      el._wwPick = true;
+      el.on("plotly_click", (ev) => { const pt = ev.points && ev.points[0]; const p = pt && pt.data._points && pt.data._points[pt.pointNumber]; if (p) opts.onPick(p); });
+    }
   }
 
-  window.WW = { STATES, PHASES, flammabilityMap, o2Limits, conditionsMap, conditions3d };
+  // The same data as three flat views (x-y, x-z, y-z): easier to read exact positions than the 3D view.
+  function conditionsSides(el, spec, opts = {}) {
+    const q = spec.query || {}, near = new Set(spec.nearest || []), warn = css("--warn"), r = spec.near_radius || {};
+    el.replaceChildren();
+    for (const [a, b] of [["x", "y"], ["x", "z"], ["y", "z"]]) {
+      const div = document.createElement("div");
+      el.append(div);
+      const traces = groups(spec).map((g) => ({ type: "scatter", mode: "markers", x: g.pts.map((p) => p[a]), y: g.pts.map((p) => p[b]),
+        text: g.pts.map((p) => hoverText(spec, p)), hovertemplate: "%{text}<extra></extra>",
+        marker: { size: 6, symbol: g.symbol, color: g.symbol.includes("open") ? "rgba(0,0,0,0)" : g.color, opacity: 0.85,
+                  line: { color: g.color, width: g.symbol.includes("open") ? 1.5 : 0 } }, _points: g.pts }));
+      const np = spec.points.filter((p) => near.has(p.id));
+      if (np.length) traces.push({ type: "scatter", mode: "markers", x: np.map((p) => p[a]), y: np.map((p) => p[b]), hoverinfo: "skip",
+        marker: { size: 12, symbol: "circle-open", color: warn, line: { color: warn, width: 2 } } });
+      const layout = baseLayout(opts.height || 200);
+      layout.showlegend = false;
+      layout.margin = { l: 44, r: 8, t: 6, b: 38 };
+      for (const [ax, k] of [[layout.xaxis, a], [layout.yaxis, b]]) {
+        ax.title = { text: axTitle(axOf(spec, k)), font: { size: 11, color: css("--ink") }, standoff: 4 };
+        ax.tickfont = { size: 10, color: css("--muted") }; ax.ticksuffix = axOf(spec, k).unit === "%" ? "%" : ""; ax.nticks = 5;
+      }
+      layout.shapes = [];
+      const line = { color: warn, width: 2, dash: "dash" };
+      if (q[a] != null && q[b] != null) {
+        if (r[a] && r[b]) layout.shapes.push({ type: "circle", x0: q[a] - r[a], x1: q[a] + r[a], y0: q[b] - r[b], y1: q[b] + r[b],
+          fillcolor: warn, opacity: 0.09, line: { width: 0 }, layer: "below" });
+        traces.push({ type: "scatter", mode: "markers", x: [q[a]], y: [q[b]], text: [queryText(spec)], hovertemplate: "%{text}<extra></extra>",
+          marker: { size: 13, symbol: "diamond", color: warn, line: { color: css("--panel"), width: 1.5 } } });
+      } else if (q[a] != null) layout.shapes.push({ type: "line", x0: q[a], x1: q[a], yref: "paper", y0: 0, y1: 1, line });
+      else if (q[b] != null) layout.shapes.push({ type: "line", y0: q[b], y1: q[b], xref: "paper", x0: 0, x1: 1, line });
+      Plotly.react(div, traces, layout, { displaylogo: false, responsive: true, displayModeBar: false });
+      if (opts.onPick) div.on("plotly_click", (ev) => { const pt = ev.points && ev.points[0]; const p = pt && pt.data._points && pt.data._points[pt.pointIndex]; if (p) opts.onPick(p); });
+    }
+  }
+
+  window.WW = { STATES, PHASES, flammabilityMap, o2Limits, conditionsMap, conditions3d, conditionsSides };
 })();

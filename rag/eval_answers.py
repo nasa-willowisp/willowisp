@@ -1,7 +1,7 @@
 """Answer-quality evaluation: are the claims in Willowisp's answers supported by the sources they cite?
 
-    python -m rag.eval_answers                 # needs the server running (python -m rag.server)
-    python -m rag.eval_answers --url http://127.0.0.1:8000
+    python -m rag.eval_answers                 # asks the production server on this machine (127.0.0.1:8080)
+    python -m rag.eval_answers --url http://127.0.0.1:8091
 
 Each question is sent to the running web app exactly as a visitor would (so the answers are also
 stored in the answer cache, which warms the demo). A separate grader call (Claude Opus) then
@@ -25,7 +25,7 @@ from . import config
 
 GRADER = "claude-opus-5-5"
 QUESTIONS = [
-    # the example questions shown on the Ask page (also warms the demo cache)
+    # core questions (asking them also stores their answers in the cache)
     "What happens to flames at 16% oxygen in microgravity?",
     "Which samples could still burn below 17% O2, and at what air speeds?",
     "Do flames survive at lower oxygen in opposed or concurrent flow?",
@@ -117,11 +117,9 @@ def grade(client, q, res):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", default=None, help="server base URL (default: this machine's Tailscale IP, port 8000)")
+    ap.add_argument("--url", default=None, help="server base URL (default: the production server on this machine, http://127.0.0.1:8080)")
     a = ap.parse_args()
-    if not a.url:
-        from .server import tailscale_ip
-        a.url = f"http://{tailscale_ip() or '127.0.0.1'}:8000"
+    a.url = a.url or "http://127.0.0.1:8080"
     client = anthropic.Anthropic()
     results = []
     for i, q in enumerate(QUESTIONS, 1):  # one at a time: the server keeps searches serial anyway

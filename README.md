@@ -49,10 +49,19 @@ gaseous fuel it was a materials-flammability study.
 ## Repository layout
 
 ```
-README.md    this file
+rag/               the web app and pipeline (python -m rag.<module>)
+  server.py          FastAPI app behind https://willowisp.app
+  extract / index / bm25 / retrieve   PDFs and NASA tables -> chunks -> Voyage vectors + BM25 -> hybrid search
+  answer.py, chat.py Claude answers with citations and database tools
+  testdb.py, psi_tables.py, exptables.py   the per-test database (data/tests.db)
+  static/            the pages (Ask, Investigations, Knowledge gaps, Flight data) and charts
+scripts/           downloads (PDFs, PSI experimental tables), deploy.sh, embeddings export
+data_preprocessed/ team-derived per-test results for PSI-10 and PSI-159
+research/          notes on what each PSI record contains
+data/              PDFs, indexes, database (not in git)
 ```
 
-Nothing is implemented yet.
+Pushing to `main` deploys to the live site within a minute (scripts/deploy.sh).
 
 ## Data access
 

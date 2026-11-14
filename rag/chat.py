@@ -1,10 +1,12 @@
-"""Answer loop with tools: retrieved excerpts + the per-test database (rag.testdb).
+"""Answer loop with tools: retrieved excerpts + the per-test database (rag.testdb, rag.exptables).
 
-Claude can call
-  query_tests            -> per-test records (conditions + outcome) as JSON
-  show_flammability_map  -> the server draws O2-vs-air-speed points from the DB (Claude never
-                            supplies plotted numbers, so a chart cannot contain invented data)
-  show_o2_limits         -> per sample type, lowest O2 with a sustained flame vs highest O2 that failed
+Claude can call (TOOLS below)
+  find_relevant_experiments   which investigations tested near a described condition
+  describe / query_experiment_table   one experiment's own detail table
+  show_conditions_3d          tests of one experiment in 3 axes + the asked-about condition (drawn by the server)
+  query_all_tests, show_conditions_map   every investigation in the shared schema
+  query_tests, show_flammability_map, show_o2_limits   BASS-II's hand-verified matrix
+Charts are drawn from the database; Claude never supplies plotted numbers.
 
 stream_with_tools() yields (event, data) tuples: ("delta", text), ("chart", spec), ("tests", [...]).
 """
@@ -19,7 +21,7 @@ from .retrieve import Hit
 
 SYSTEM = BASE_SYSTEM + """
 
-You also have a database of individual flight tests with their exact conditions and outcomes. It currently covers BASS-II only (126 tests: PMMA sheets, slabs, rods, spherical sections, SIBAL cotton/fiberglass fabric, Nomex, a wax candle), transcribed from Appendix A of the BASS-II Summary Report and checked by hand. When a question involves test conditions, oxygen concentration, air flow, flammability or extinction limits, or comparing materials, call query_tests to read the relevant records, and call show_flammability_map (or show_o2_limits) so the reader sees the data as a chart. Charts are drawn by the server straight from the database. Pick filters that match the question; for a question about one O2 level, pass highlight_o2 and an O2 window around it rather than a single value.
+You also have a database of individual flight tests with their exact conditions and outcomes. It covers 14 investigations (described below). The most detailed part is BASS-II (126 tests: PMMA sheets, slabs, rods, spherical sections, SIBAL cotton/fiberglass fabric, Nomex, a wax candle), transcribed from Appendix A of the BASS-II Summary Report and checked by hand; query_tests, show_flammability_map and show_o2_limits work on BASS-II only. When a question involves BASS-II's materials or solid-fuel test conditions, oxygen concentration, air flow, flammability or extinction limits, or comparing materials, call query_tests to read the relevant records, and call show_flammability_map (or show_o2_limits) so the reader sees the data as a chart. Charts are drawn by the server straight from the database. Pick filters that match the question; for a question about one O2 level, pass highlight_o2 and an O2 window around it rather than a single value.
 
 When you use database records, name the tests by ID (for example "BASS-II P12") so the reader can open them, and say that the records come from BASS-II's test matrices. Outcomes are short labels made from the crew notes; fan potentiometer ("pot") settings are not air speeds in cm/s, and pot 0.4 or lower corresponds to roughly 1 cm/s or less. For investigations other than BASS-II, use query_all_tests: per-test records for every PSI combustion investigation (ACME burners, FLEX / CFI droplets, Saffire, SPICE, SAME and others). Each record says where it came from:
 - source_kind "psi_table": NASA's official PSI experimental table for that investigation (ACME Flame Design and CFI-G, FLEX, CFI, SPICE, BASS, Saffire, SAME, SAME-R). These are the authoritative per-test values; say they come from the PSI experimental table. Notes may add details Claude read from a scanned test sheet; those parts are labelled and unverified.

@@ -71,8 +71,9 @@ def main(models=None):
     (config.EVAL_DIR / "results.json").write_text(json.dumps(results, indent=1))
     lines = [f"# Retrieval evaluation ({len(questions)} questions)", "",
              "Hit = a retrieved chunk is from the page the question was written from (lower bound).",
-             "`prod (8+3)` = hit anywhere in what Claude actually receives (8 doc chunks + 3 test-sheet chunks).", "",
-             "| Config | hit@1 | hit@3 | hit@5 | hit@10 | MRR@10 | prod (8+3) | s/query |",
+             f"`prod` = hit anywhere in what Claude actually receives (up to {config.TOP_K_DOCS} document pages + "
+             f"{config.TOP_K_TESTS} test-sheet / table pages).", "",
+             "| Config | hit@1 | hit@3 | hit@5 | hit@10 | MRR@10 | prod | s/query |",
              "|---|---|---|---|---|---|---|---|"]
     for name, r in sorted(results.items(), key=lambda kv: -kv[1]["mrr@10"]):
         lines.append(f"| {name} | {r['hit@1']} | {r['hit@3']} | {r['hit@5']} | {r['hit@10']} | "
