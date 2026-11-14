@@ -950,7 +950,9 @@
   // ---- Help: the page carries almost no explanatory text; the round "?" button lays the explanations over each part ----
   const helpBtn = document.createElement("button");
   helpBtn.id = "help"; helpBtn.type = "button"; helpBtn.textContent = "?"; helpBtn.title = "What is on this page?"; helpBtn.setAttribute("aria-expanded", "false");
-  document.body.append(helpBtn);
+  const helpTip = h("button", "help-tip", "What's on this page? Click ? for a guide");
+  helpTip.type = "button"; helpTip.onclick = () => openHelp();
+  document.body.append(helpTip, helpBtn);
   let helpLayer = null;
   const shown = (el) => el && !el.hidden && el.getClientRects().length > 0;
   // [target, title, text, where the note sits on its target]
@@ -968,7 +970,7 @@
       [$("#tablebox"), "Table and sources", `The same data as a table. ${$(".foot").textContent}`, "below"],
     ].filter(([el]) => shown(el));
   }
-  function closeHelp() { if (helpLayer) { helpLayer.remove(); helpLayer = null; } helpBtn.textContent = "?"; helpBtn.classList.remove("on"); helpBtn.setAttribute("aria-expanded", "false"); }
+  function closeHelp() { if (helpLayer) { helpLayer.remove(); helpLayer = null; } helpBtn.textContent = "?"; helpBtn.classList.remove("on"); helpTip.hidden = false; helpBtn.setAttribute("aria-expanded", "false"); }
   function openHelp() {
     closeHelp();
     const page = $(".page").getBoundingClientRect(), sx = scrollX, sy = scrollY;
@@ -988,7 +990,7 @@
     });
     helpLayer.style.height = bottom + "px";
     helpLayer.onclick = closeHelp;
-    helpBtn.textContent = "×"; helpBtn.classList.add("on"); helpBtn.setAttribute("aria-expanded", "true");
+    helpBtn.textContent = "×"; helpBtn.classList.add("on"); helpTip.hidden = true; helpBtn.setAttribute("aria-expanded", "true");
   }
   helpBtn.onclick = () => (helpLayer ? closeHelp() : openHelp());
   addEventListener("keydown", (e) => { if (e.key === "Escape") closeHelp(); });
