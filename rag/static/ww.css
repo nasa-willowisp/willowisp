@@ -299,3 +299,8 @@ html, body { overflow-x: clip; }
 .path.with-graph > .path-right { grid-column: 3; grid-row: 1 / 3; }
 .path.with-graph > .path-mid { padding-right: 0; }
 .path.with-graph > .path-top, .path.with-graph > .path-mid { margin-right: 0; }
+
+/* ---------- a test's animated replay, opened from a dot on the answer's graph ---------- */
+#play { width: min(600px, 94vw); overflow: hidden; }
+#play iframe { display: block; width: 100%; height: min(600px, 74vh); border: 0; background: var(--panel); }
+#play [hidden] { display: none; }

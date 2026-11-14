@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willowisp · test replay</title>
+<link rel="stylesheet" href="/graph/graph.css">
+<style>
+  html, body { height: 100%; overflow: hidden; background: var(--panel); }
+  #diagram { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 14px 18px 16px; }
+  #diagram .dg-stage { flex: 1 1 0; min-height: 0; aspect-ratio: auto; margin: 8px 0 0; cursor: pointer; }
+  #diagram .dg-story { min-height: 0; }
+  .miss { margin: auto; color: var(--muted); }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+</head>
+<body>
+<section class="diagram" id="diagram">
+  <div class="dg-h"><span class="eyebrow">The experiment</span><span class="dg-id"></span></div>
+  <div class="dg-stage">
+    <canvas aria-label="Animated schematic of the selected test."></canvas>
+    <div class="dg-lab dg-chamber"><i>In the chamber</i><b></b><span></span></div>
+    <div class="dg-lab dg-burner"><i>Out of the burner</i><b></b><span></span></div>
+  </div>
+  <p class="dg-story"></p>
+  <div class="dg-foot"><div class="dg-key"></div><span>Click the picture to pause · flame size and color are illustrative</span></div>
+</section>
+<!--GRAPH-SCRIPTS-->
+<script>
+(async function () {
+  const Q = new URLSearchParams(location.search), DS = (window.WW_DATASETS || {})[Q.get("d")];
+  const D = DS && (window.WWDiagrams || {})[DS.diagram], norm = (s) => String(s).replace(/\W/g, "").toUpperCase();
+  let t = null;
+  if (D) { try { t = (await (await fetch(DS.src)).json()).tests.find((x) => norm(x.id) === norm(Q.get("t"))); } catch { t = null; } }
+  if (t) D.show(t, false, true, true);
+  else document.getElementById("diagram").innerHTML = '<p class="miss">No replay for this test.</p>';
+})();
+</script>
+</body>
+</html>

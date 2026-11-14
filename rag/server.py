@@ -368,6 +368,20 @@ def graph_page():
     return Response(_GRAPH_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/play")
+def play_page():
+    """One test's animated diagram by itself (the Ask page shows it when a dot is clicked): /play?d=psi-159&t=21088A1.
+    Loads whatever dataset and diagram scripts the graph page loads, so a new diagram there works here too."""
+    srcs = [s for s in re.findall(r'<script src="(/graph/[\w./-]+\.js)"', (GRAPH / "index.html").read_text(encoding="utf-8"))
+            if not s.endswith("/graph.js")]
+    tags = "\n".join(f'<script src="{s}"></script>' for s in srcs)
+    html = (STATIC / "play.html").read_text(encoding="utf-8").replace("<!--GRAPH-SCRIPTS-->", tags)
+    def stamp(m):
+        f = GRAPH / m.group(1)
+        return f"{m.group(0)}?v={int(f.stat().st_mtime)}" if f.is_file() else m.group(0)
+    return Response(_GRAPH_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/graph/{path:path}")
 def graph_file(path: str):
     p = (GRAPH / path).resolve()

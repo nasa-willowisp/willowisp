@@ -252,6 +252,17 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
   <div class="dlg-b" id="dlg-body"></div>
 </dialog>
 
+<dialog id="play">
+  <div class="dlg-h">
+    <div class="title"><span id="play-title"></span><div class="sub" id="play-sub"></div></div>
+    <button class="btn" id="play-record">Test record</button>
+    <a id="play-graph" target="_blank" rel="noopener">Open in Graph ↗</a>
+    <button class="btn" id="play-close" aria-label="Close" autofocus>Close</button>
+  </div>
+  <iframe id="play-frame" title="Animated replay of the test"></iframe>
+</dialog>
+<script src="/graph/datasets.js"></script>
+
 <script>
 const TYPE_LABEL = { paper: "paper", guide: "data guide", test_sheet: "test sheet", requirements: "requirements",
   presentation: "presentation", profile: "PSI record", other: "document",
@@ -519,7 +530,7 @@ function addChart(turn, spec, testRefs) {
       const note = document.createElement("span"); note.className = "faint"; note.textContent = "color = what the flame did · ringed = used in the answer"; key.append(note);
       view.slot.append(head, plot, key);
       for (const t of ev.points) if (t.path) testRefs.set(t.test, { id: t.test, test: t.test, acronym: t.acronym, sample: t.fuel || "", path: t.path, page: t.page });
-      const fit = () => { if (!plot.isConnected) return; WW.evidenceMap(plot, ev, { height: Math.max(240, Math.floor(plot.getBoundingClientRect().height)), compact: true, onPick: (t) => openTestRef(testRefs.get(t.test)) }); view.draw(); };
+      const fit = () => { if (!plot.isConnected) return; WW.evidenceMap(plot, ev, { height: Math.max(240, Math.floor(plot.getBoundingClientRect().height)), compact: true, onPick: (t) => pickTest(t, testRefs.get(t.test)) }); view.draw(); };
       new ResizeObserver(fit).observe(plot);   // the graph always fills the height left for it, so the card fills the screen
     }
     turn.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -538,7 +549,7 @@ function addChart(turn, spec, testRefs) {
     box.append(card);
     if (!window.WW || !window.Plotly) return;
     for (const t of spec.points) if (t.path) testRefs.set(t.test, { id: t.test, test: t.test, acronym: t.acronym, sample: t.fuel || "", path: t.path, page: t.page });
-    WW.evidenceMap($(".panel-b > div", card), spec, { height: innerWidth >= 1280 ? 400 : 420, onPick: (t) => openTestRef(testRefs.get(t.test)) });
+    WW.evidenceMap($(".panel-b > div", card), spec, { height: innerWidth >= 1280 ? 400 : 420, onPick: (t) => pickTest(t, testRefs.get(t.test)) });
     return;
   }
   const card = document.createElement("div");
@@ -617,6 +628,29 @@ function linkTests(root, refs) {
     }
     frag.append(s.slice(last)); n.replaceWith(frag);
   }
+}
+
+// A dot on the answer's graph: replay that test's animation when the Graph page has one for it, else open its record.
+const _graphData = {};
+$("#play-close").onclick = () => $("#play").close();
+$("#play").addEventListener("click", (e) => { if (e.target === $("#play")) $("#play").close(); });
+$("#play").addEventListener("close", () => { $("#play-frame").src = "about:blank"; });
+async function pickTest(t, ref) {
+  const norm = (s) => String(s).replace(/\W/g, "").toUpperCase(), sets = window.WW_DATASETS || {};
+  const key = Object.keys(sets).find((k) => sets[k].id === t.inv && sets[k].diagram);
+  let hit = null;
+  if (key) {
+    try { _graphData[key] = _graphData[key] || fetch(sets[key].src).then((r) => r.json()); hit = (await _graphData[key]).tests.find((x) => norm(x.id) === norm(t.test)); }
+    catch { delete _graphData[key]; }
+  }
+  if (!hit) return openTestRef(ref);
+  const dlg = $("#play");
+  $("#play-title").textContent = `${t.acronym || sets[key].name} · test ${t.test}`;
+  $("#play-sub").textContent = sets[key].title;
+  $("#play-graph").href = `/graph?d=${key}`;
+  $("#play-record").hidden = !ref; $("#play-record").onclick = () => { dlg.close(); openTestRef(ref); };
+  $("#play-frame").src = `/play?d=${key}&t=${encodeURIComponent(t.test)}`;
+  dlg.showModal();
 }
 
 function openTestRef(t) {
