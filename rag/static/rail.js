@@ -75,7 +75,7 @@ header.top, header.bar { display: none !important; }
   const rail = document.createElement("aside");
   rail.className = "ww-rail"; rail.setAttribute("aria-label", "Willowisp");
   rail.innerHTML = `<a class="rw-mark" href="/" title="Start screen">Willowisp</a>
-    <div class="rw-h"><i></i>${onAnswer ? "Keep going from here" : "Go to"}</div>${onAnswer ? '<p class="rw-lede">The data behind this answer, up close</p>' : ""}` +
+    <div class="rw-h"><i></i>${onAnswer ? "Try this" : "Go to"}</div>${onAnswer ? '<p class="rw-lede">The data behind this answer, up close</p>' : ""}` +
     card("/lab", "lab", "Lab", onAnswer ? "Replay the tests behind this answer" : "Turn the flight tests around and watch any flame replay") +
     card("/investigations", "paper", "Paper", onAnswer ? "Read the papers it cites, page by page" : "The papers and reports, page by page") +
     card("/gaps", "gaps", "Knowledge gaps", onAnswer ? "What this answer could not cover" : "What no test has covered yet") +

@@ -368,9 +368,9 @@ body.side-folded .app, .app { max-width: none; }
         <span class="home-tip" id="home-tip">New here? Click ? for a quick tour</span>
         <div class="faq" id="faq-list" hidden>
           <div class="faq-h">Try one of these</div>
-          <button type="button" class="faq-q" data-q="How low can oxygen go before an ethylene flame goes out in orbit?"><span class="faq-t">Gas flame · Orbit</span><b>How low can oxygen go before an ethylene flame goes out in orbit?</b></button>
-          <button type="button" class="faq-q" data-q="Would a cotton shirt burn on a Mars base at 34% oxygen?"><span class="faq-t">Solid fuel · Mars</span><b>Would a cotton shirt burn on a Mars base at 34% oxygen?</b></button>
           <button type="button" class="faq-q" data-q="When do cool flames appear with gaseous fuels on the ACME burner, and at what oxygen and pressure?"><span class="faq-t">Cool flames · ISS</span><b>When do cool flames appear with gaseous fuels on the ACME burner, and at what oxygen and pressure?</b></button>
+          <button type="button" class="faq-q" data-q="Would a cotton shirt burn on a Mars base at 34% oxygen?"><span class="faq-t">Solid fuel · Mars</span><b>Would a cotton shirt burn on a Mars base at 34% oxygen?</b></button>
+          <button type="button" class="faq-q" data-q="Does helium put out a burning fuel droplet in orbit better than nitrogen?"><span class="faq-t">Droplets · Orbit</span><b>Does helium put out a burning fuel droplet in orbit better than nitrogen?</b></button>
         </div>
         <nav class="dock" aria-label="Apps">
         <a class="tile" href="/simulation"><span class="tile-i sim"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 7l14.5 8.2v17.6L24 41 9.5 32.800V15.2z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M9.5 15.2L24 23.500l14.500-8.300M24 23.500V41" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 23.500l14.500-8.300v17.600L24 41z" fill="#fff" opacity=".28"/></svg></span><span class="tile-n">Simulation</span></a>
@@ -916,13 +916,23 @@ function addNext(turn, sources, text) {
 
 // "Click it!" on the answer's graph: a pulsing ring on one dot the Lab can replay (a test the answer used, if any),
 // with a callout. It goes away for good once any dot is clicked.
+const _labIds = {};
 function clickHint(plot, slot, hint, testRefs) {
   hint.el?.remove(); hint.el = null;
   if (hint.done || !plot._fullLayout || !plot.data) return;
-  const sets = window.WW_DATASETS || {}, ids = new Set(Object.values(sets).filter((d) => d.diagram).map((d) => d.id));
+  // only tests the Lab really has (its data files are loaded once, then this runs again)
+  const sets = window.WW_DATASETS || {}, norm = (v) => String(v).replace(/\W/g, "").toUpperCase();
+  const invs = [...new Set(plot.data.flatMap((d) => (d._points || []).map((t) => t.inv)))];
+  const keys = Object.fromEntries(invs.map((a) => [a, Object.keys(sets).find((k) => sets[k].id === a && sets[k].diagram)]).filter((x) => x[1]));
+  const want = Object.values(keys).filter((k) => !_labIds[k]);
+  if (want.length) {
+    Promise.all(want.map((k) => (_graphData[k] = _graphData[k] || fetch(sets[k].src).then((r) => r.json())).then((j) => { _labIds[k] = new Set(j.tests.map((t) => norm(t.id))); }).catch(() => { _labIds[k] = new Set(); })))
+      .then(() => clickHint(plot, slot, hint, testRefs));
+    return;
+  }
   const fl = plot._fullLayout, xa = fl.xaxis, ya = fl.yaxis, cands = [];
   plot.data.forEach((d) => (d._points || []).forEach((t, i) => {
-    if (!ids.has(t.inv) || d.x[i] == null || d.y[i] == null) return;
+    if (!keys[t.inv] || !_labIds[keys[t.inv]].has(norm(t.test)) || d.x[i] == null || d.y[i] == null) return;
     const x = xa._offset + xa.l2p(xa.d2l(d.x[i])), y = ya._offset + ya.l2p(ya.d2l(d.y[i]));
     if (x < xa._offset + 20 || x > xa._offset + xa._length - 20 || y < ya._offset + 30 || y > ya._offset + ya._length - 20) return;
     cands.push({ t, x, y, score: (t.used ? 0 : 1e4) + (t.out === "burned" ? 0 : t.out === "out" ? 300 : 5e3) + Math.hypot(x - xa._offset - xa._length * .45, y - ya._offset - ya._length * .5) });

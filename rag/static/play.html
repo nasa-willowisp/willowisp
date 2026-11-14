@@ -32,7 +32,8 @@
   const D = DS && (window.WWDiagrams || {})[DS.diagram], norm = (s) => String(s).replace(/\W/g, "").toUpperCase();
   let t = null;
   if (D) { try { t = (await (await fetch(DS.src)).json()).tests.find((x) => norm(x.id) === norm(Q.get("t"))); } catch { t = null; } }
-  if (t) D.show(t, false, true, true);
+  // the same restatement the Lab applies before drawing (datasets.js: as(t))
+  if (t) D.show(DS.as ? Object.assign(Object.create(t), DS.as(t)) : t, false, true, true);
   else document.getElementById("diagram").innerHTML = '<p class="miss">No replay for this test.</p>';
 })();
 </script>
