@@ -15,7 +15,7 @@ import math
 
 import anthropic
 
-from . import cfig, config, exptables, testdb
+from . import config, exptables, testdb
 from .answer import SYSTEM as BASE_SYSTEM, format_context
 from .retrieve import Hit
 
@@ -39,30 +39,6 @@ How to answer a condition question. The asked-about condition is almost never te
 3. Give the nearest tests as a compact table: test, the axis values, outcome, burn time.
 4. End with a single sentence (not a list) on what the expectation rests on and what would change it, for example "This rests on ethane and butane at 0.51 bar; propane at 0.70 bar was not run." No caveats section.
 Keep the expectation grounded in the tests you cite; present it as what the neighbouring data suggest, not as a measured result. Write O2 and fuel mole fractions as percentages in the text and table (0.332 -> 33.2%), and pressures in bar with psi in brackets where the question used psi. If you filtered to one fuel or flame type, also check (with query_experiment_table) whether other fuels in the same experiment were tested closer to the asked-about pressure and O2, and mention them: they are often the only data near reduced-pressure, elevated-O2 conditions."""
-
-CFIG_GUIDE = """
-
-Showing instead of telling: the CFI-G explorer. For ACME CFI-G (PSI-159) there is an interactive page with every test point, an animated diagram of the experiment and a measured outcome model. Whenever a question asks what a flame of a gaseous fuel (ethane, propane or butane; a gas leak counts) would do at some atmosphere, oxygen level or pressure, or asks what CFI-G tested or found near a condition, call show_cfig_explorer right away with the condition; do not call find_relevant_experiments, show_conditions_chart or the table tools first for these questions. Convert units yourself: pressure in bar (psi x 0.06895; 1 atm = 1.013 bar; kPa / 100), oxygen in vol %. A habitat, cabin or rover atmosphere is a normal flame with chamber_pct = its oxygen %. Leave burner_pct and flow_mg_s out unless the question gives them.
-After that tool, the reader is looking at the page, so the written answer is a caption for it, not a report. Write exactly three short sentences, 60 words at most in total, in this order: (1) the direct answer to the question in plain words, with how likely ("Most likely it would go out by itself; the model puts that at about two in three"); (2) where that comes from, introducing the experiment in plain words and what its nearest real tests did ("That comes from ACME CFI-G, small gas flames on a spherical burner on the ISS: 7 of the 8 nearest tests went out on their own"); (3) one honest limit, only if there is one (no test was run close to this condition, or this is a model's estimate). Nothing else: no headings, tables, lists, test IDs, burner settings, assumptions or other experiments, and no citations."""
-
-CFIG_TOOL = {
-    "name": "show_cfig_explorer",
-    "description": "Show the reader the interactive ACME CFI-G (PSI-159) page with a condition marked among all real test points: "
-                   "prediction shading from a random forest fitted to the tests, an animated diagram of the setup, and the nearest "
-                   "tests. Use for any question about a gas flame (ethane, propane, butane, a gas leak) at a given oxygen level and "
-                   "pressure. Returns the model's predicted outcome and the nearest tests.",
-    "input_schema": {"type": "object", "additionalProperties": False, "required": ["chamber_pct", "pressure_bar"], "properties": {
-        "flame_type": {"type": "string", "enum": ["normal", "inverse"],
-                       "description": "normal = fuel leaves the burner into an O2/N2 atmosphere (use this for habitat or cabin questions); "
-                                      "inverse = O2 leaves the burner into a fuel atmosphere"},
-        "fuel": {"type": "string", "enum": ["ethane", "propane", "butane"]},
-        "chamber_pct": {"type": "number", "description": "Chamber gas, vol %: oxygen for a normal flame (tested 18-40), fuel for an inverse flame (tested 6-43)"},
-        "pressure_bar": {"type": "number", "description": "Chamber pressure in bar (tested 0.5-3.3)"},
-        "burner_pct": {"type": "number", "description": "Optional. Burner gas, vol %: fuel for normal, O2 for inverse"},
-        "flow_mg_s": {"type": "number", "description": "Optional. Burner flow, mg/s"},
-        "title": {"type": "string", "description": "Short title for the card"},
-        "label": {"type": "string", "description": "Short name of the asked-about condition, e.g. 'Lunar habitat: 34% O2, 10.2 psi'"}}}}
-
 
 def catalog() -> str:
     """One line per investigation (from data/summaries.json, rag.summarize), so the model can choose where to search."""
@@ -325,9 +301,6 @@ def _all_ref(r: dict) -> dict:
 
 def run_tool(con, name: str, args: dict):
     """-> (tool_result_text, events) where events are (event, data) to send to the browser."""
-    if name == "show_cfig_explorer":
-        result, spec = cfig.explore(args)
-        return json.dumps(result, ensure_ascii=False, default=str), [("chart", spec)]
     if name == "find_relevant_experiments":
         return json.dumps(find_relevant_experiments(con, args), ensure_ascii=False, default=str), []
     if name == "describe_experiment_table":
@@ -409,9 +382,8 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
             else f"(No document excerpts matched.)\n\nQuestion: {question}")
     messages = [{"role": "user", "content": user}]
     cat = catalog() if search else ""
-    explorer = cfig.available()
-    system = SYSTEM + (CFIG_GUIDE if explorer else "") + (SEARCH_GUIDE + cat if cat else "")
-    tools = TOOLS + ([CFIG_TOOL] if explorer else []) + ([SEARCH_TOOL] if cat else [])
+    system = SYSTEM + (SEARCH_GUIDE + cat if cat else "")
+    tools = TOOLS + ([SEARCH_TOOL] if cat else [])
     known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
     for _ in range(max_rounds):
         with client.beta.messages.stream(
