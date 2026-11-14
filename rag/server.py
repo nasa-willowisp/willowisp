@@ -27,6 +27,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import os
 import subprocess
 import threading
@@ -189,9 +190,21 @@ def _source_card(n: int, h) -> dict:
     }
 
 
+
+_ASSET = re.compile(r"(/static/[\w.-]+\.(?:js|css))(?=[\"'])")
+
+
+def _page(name: str) -> Response:
+    """An HTML page with every /static/ asset URL stamped with that file's modification time.
+    Cloudflare tells browsers to keep JS/CSS for hours whatever we send, so a new deploy must change the URL."""
+    html = (STATIC / name).read_text(encoding="utf-8")
+    stamp = lambda m: f"{m.group(1)}?v={int((STATIC / m.group(1).rsplit('/', 1)[1]).stat().st_mtime)}"  # noqa: E731
+    return Response(_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8",
+                    headers={"Cache-Control": "no-cache"})
+
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+    return _page("index.html")
 
 
 @app.get("/api/investigations")
@@ -287,17 +300,17 @@ def _live_events(req, inv):
 
 @app.get("/explore")
 def explore():
-    return FileResponse(STATIC / "explore.html", headers={"Cache-Control": "no-cache"})
+    return _page("explore.html")
 
 
 @app.get("/investigations")
 def investigations_page():
-    return FileResponse(STATIC / "investigations.html", headers={"Cache-Control": "no-cache"})
+    return _page("investigations.html")
 
 
 @app.get("/gaps")
 def gaps_page():
-    return FileResponse(STATIC / "gaps.html", headers={"Cache-Control": "no-cache"})
+    return _page("gaps.html")
 
 
 @app.get("/api/db/all-tests")
