@@ -74,9 +74,14 @@ body.side-folded .side { display: none; }
   /* Right side stays in view while the answer scrolls, split in two: the chart on top (it scrolls inside itself if it
      is taller than its share) and the frames of nearby tests below, so both are visible together. */
   .turn.has-charts .charts { grid-column: 2; grid-row: 1; position: sticky; top: 64px; margin-bottom: 0;
-    max-height: calc(100vh - 188px); display: flex; flex-direction: column; gap: 12px; }
+    max-height: calc(100vh - 76px); display: flex; flex-direction: column; gap: 12px; }
   .turn.has-charts .charts > .chartcard { flex: 0 1 auto; min-height: 180px; overflow: auto; }
   .turn.has-charts .charts > .clip-panel { flex: none; }
+  /* Once a chart is on screen the question box sits under the answer column only, so it never covers the right side. */
+  .composer.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(540px, 1.1fr); gap: 20px; width: 100%; max-width: 1560px;
+    margin: 0 auto; background: none; pointer-events: none; }
+  .composer.split::before { content: ""; grid-column: 1; grid-row: 1; background: linear-gradient(transparent, var(--bg) 30%); margin-bottom: -18px; }
+  .composer.split form { grid-column: 1; grid-row: 1; max-width: none; width: 100%; margin: 0; pointer-events: auto; z-index: 1; }
 .chartcard .panel-b { padding: 6px 10px 2px; }
 .chartcard details.panel-f summary { cursor: pointer; color: var(--muted); }
 .chartcard details.panel-f[open] summary { margin-bottom: 4px; }
@@ -493,7 +498,9 @@ function addChart(turn, spec, testRefs) {
   if (spec.type === "conditions_3d") {
     // Chart height follows the window, leaving room for the frames panel below it (wide screens show both at once).
     const hasNear = (spec.nearest || []).length > 0, wide = innerWidth >= 1280;
-    const h = wide ? Math.max(200, Math.min(400, innerHeight - 188 - (hasNear ? 300 : 0) - 250)) : 400;
+    const framesH = hasNear ? Math.min(0.22 * innerHeight, 185) + 120 : 0;   // matches .stopmo img max-height below
+    const h = wide ? Math.max(220, Math.min(480, innerHeight - 76 - framesH - 250)) : 400;
+    if (wide) $(".composer").classList.add("split");
     WW.experimentChart(plot, spec, { height: h });
     const vid = document.createElement("div");   // stop-motion of the ringed tests, under the chart
     vid.className = "panel clip-panel"; vid.hidden = true;
