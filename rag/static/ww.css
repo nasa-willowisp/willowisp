@@ -179,3 +179,12 @@ html, body { overflow-x: clip; }
 @media (max-width: 1500px) { .topstats span:nth-child(3), .topstats span:nth-child(4) { display: none; } }
 @media (max-width: 1180px) { .topstats { display: none; } }
 @media (max-width: 760px) { .tabs a { padding: 0 7px; font-size: 13px; } .brand { font-size: 0; gap: 0; } .brand svg { width: 24px; height: 24px; } .top-in { gap: 8px; } }
+
+/* experiment chart: axis / color pickers and the three flat views */
+.chart-tools { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 4px 4px 8px; align-items: flex-end; }
+.chart-tools label { display: grid; gap: 2px; font-family: var(--mono); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-width: 0; }
+.chart-tools select { font: 12px/1.3 var(--sans); padding: 3px 6px; max-width: 190px; text-transform: none; letter-spacing: 0; }
+.chart-tools[data-msg]::after { content: attr(data-msg); color: var(--warn); font-size: 12px; align-self: center; }
+.sides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+.sides.one { grid-template-columns: 1fr; border-top: 0; margin-top: 0; padding-top: 0; }
+@media (max-width: 700px) { .sides { grid-template-columns: 1fr; } }

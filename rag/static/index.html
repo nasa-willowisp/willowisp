@@ -46,6 +46,11 @@
 .inv.empty { opacity: .5; }
 
 .col { min-width: 0; display: flex; flex-direction: column; }
+.side-toggle { position: sticky; top: 60px; z-index: 5; align-self: flex-start; margin: 10px 0 -8px 12px; font-size: 12px; padding: 3px 9px;
+  display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+.side-toggle:hover { color: var(--ink); }
+body.side-folded .app { grid-template-columns: minmax(0, 1fr); max-width: 1600px; }
+body.side-folded .side { display: none; }
 .thread { flex: 1; width: 100%; max-width: 1560px; margin: 0 auto; padding: 28px 28px 24px; }
 /* reading width for everything except turns that carry a chart (those use the full width, chart on the right) */
 .thread > .hero, .thread > .turn:not(.has-charts) { max-width: 920px; margin-left: auto; margin-right: auto; }
@@ -68,8 +73,7 @@
     max-height: calc(100vh - 140px); overflow: auto; }  /* leaves room for the question box pinned at the bottom */
 }
 .chartcard .panel-b { padding: 6px 10px 2px; }
-.sides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
-@media (max-width: 700px) { .sides { grid-template-columns: 1fr; } }
+
 .answer .panel-b { padding: 4px 22px 8px; font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
 .answer .panel-b h1, .answer .panel-b h2, .answer .panel-b h3 { font-size: 15px; letter-spacing: -.01em; margin: 18px 0 6px; }
 .answer .panel-b strong { font-weight: 600; }
@@ -131,7 +135,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
 <script src="/static/ww.js"></script>
 
 <div class="app">
-  <aside class="side">
+  <aside class="side" id="side">
     <div class="sect">
       <div class="eyebrow">Scope</div>
       <label class="field"><span>Investigation</span>
@@ -159,6 +163,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
   </aside>
 
   <div class="col">
+    <button class="btn side-toggle" id="side-toggle" type="button" aria-controls="side" aria-expanded="true"></button>
     <main class="thread" id="thread">
       <section class="hero" id="empty">
         <div class="eyebrow">NASA Physical Science Informatics · Combustion Science</div>
@@ -276,6 +281,17 @@ function syncScope() {
 function savePrefs() {
   try { localStorage.setItem("ww-prefs", JSON.stringify({ model, tests: $("#tests").checked })); } catch {}
 }
+// Fold / unfold the left panel (scope, model, pipeline, corpus); remembered per browser.
+function setSide(folded) {
+  document.body.classList.toggle("side-folded", folded);
+  const b = $("#side-toggle");
+  b.textContent = folded ? "▸ Show panel" : "◂ Hide panel";
+  b.setAttribute("aria-expanded", String(!folded));
+  try { localStorage.setItem("ww-side", folded ? "folded" : "open"); } catch {}
+  window.dispatchEvent(new Event("resize"));  // charts re-fit to the new width
+}
+$("#side-toggle").onclick = () => setSide(!document.body.classList.contains("side-folded"));
+{ let f = false; try { f = localStorage.getItem("ww-side") === "folded"; } catch {} setSide(f); }
 $("#inv").onchange = syncScope;
 $("#tests").onchange = () => { savePrefs(); syncScope(); };
 
@@ -450,19 +466,15 @@ function addChart(turn, spec, testRefs) {
     const flt = (spec.filters || []).map((x) => `${x.column} ${x.op} ${x.value ?? ""}`.trim()).join(" · ");
     $(".meta", card).textContent = `${spec.acronym} · ${spec.points.length} tests`;
     $(".panel-f", card).textContent = `Each dot is one test from ${spec.acronym} (${spec.investigation})` + (flt ? `, ${flt}` : "") +
-      ". ◆ is the condition you asked about (a line where the question leaves an axis open). Ringed dots and the shaded region are the tests " +
-      "within 30% of each axis's tested range. Hover a dot for the test, click it for its full record, drag to rotate.";
+      ". ◆ is the condition you asked about (a dashed line where the question leaves an axis open). Ringed dots and the shaded region are " +
+      "the tests within 30% of each axis's tested range. Hover a dot for the test, click it for its full record. " +
+      "Use the pickers to change the axes or add a third one for a 3D view.";
   }
   box.append(card);
   const plot = $(".panel-b > div", card);
   if (!window.WW || !window.Plotly) { $(".panel-f", card).textContent += " (chart library failed to load)"; return; }
   if (spec.type === "conditions_3d") {
-    const onPick = (p) => openExpRow(spec, p);
-    const sides = document.createElement("div");
-    sides.className = "sides";
-    plot.after(sides);
-    WW.conditionsSides(sides, spec, { onPick });  // flat views need only the basic chart library: shown at once
-    WW.conditions3d(plot, spec, { height: 400, onPick }).catch((e) => { $(".panel-f", card).textContent += ` (${e.message})`; });
+    WW.experimentChart(plot, spec, { height: 400 });
     return;
   }
   if (spec.type === "flammability_map") {
@@ -497,23 +509,6 @@ function linkTests(root, refs) {
     }
     frag.append(s.slice(last)); n.replaceWith(frag);
   }
-}
-
-// A clicked chart dot: the test's full row from its experiment table.
-async function openExpRow(spec, p) {
-  const d = await fetch(`/api/db/exp-row?investigation=${encodeURIComponent(spec.investigation)}&row=${p.n}`).then((r) => r.ok ? r.json() : null).catch(() => null);
-  if (!d) return;
-  $("#dlg-title").textContent = `${d.acronym} ${p.id}${p.tip ? " · " + p.tip : ""}`;
-  $("#dlg-sub").textContent = `${d.investigation} · ${d.source}`;
-  const file = (d.files || []).find((f) => f.includes("psi_tables/"));
-  if (file) {
-    const [, acc, name] = file.match(/psi_tables\/([^/]+)\/(.+)$/);
-    $("#dlg-pdf").href = `/psi-table/${encodeURIComponent(acc)}/${encodeURIComponent(name)}`; $("#dlg-pdf").textContent = "Open table ↗"; $("#dlg-pdf").style.display = "";
-  } else $("#dlg-pdf").style.display = "none";
-  const fmtv = (v) => typeof v === "number" ? String(+v.toPrecision(6)) : String(v);
-  $("#dlg-body").innerHTML = `<div class="kv">${d.fields.map((f) =>
-    `<div title="${esc(f.meaning || "")}">${esc(f.name)}</div><div>${esc(fmtv(f.value))}${f.meaning ? `<div class="faint" style="font-size:11.5px">${esc(f.meaning)}</div>` : ""}</div>`).join("")}</div>`;
-  $("#dlg").showModal();
 }
 
 function openTestRef(t) {

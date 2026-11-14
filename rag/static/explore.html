@@ -115,6 +115,14 @@ ul.method { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5p
       </aside>
     </div>
     <section class="panel" style="margin-bottom:16px">
+      <div class="tests-h"><h2>One experiment in 3D</h2><span class="muted" style="font-size:12.5px" id="exp-meta"></span>
+        <select id="exp-inv" aria-label="Experiment" style="margin-left:auto"></select></div>
+      <div class="panel-b" style="padding:8px 12px 4px"><div id="exp-chart"></div></div>
+      <div class="panel-f">Each dot is one test, from the experiment's own table with all of its columns. Pick any three numeric columns as axes
+        and a column to color by. Hover a dot for the test, click it for its full record, drag to rotate. ACME tables show one flame type at a
+        time, because their chamber and burner columns swap meaning between normal and inverse flames.</div>
+    </section>
+    <section class="panel" style="margin-bottom:16px">
       <div class="tests-h"><h2>Test records</h2><span class="muted mono" style="font-size:11.5px" id="all-count"></span>
         <select id="all-inv" aria-label="Investigation"><option value="">All investigations</option></select>
         <input type="search" id="all-q" placeholder="Search fuel, outcome, notes…" aria-label="Search tests" style="margin-left:0"></div>
@@ -460,9 +468,20 @@ async function loadAll() {
     <div>Sources</div><div>NASA PSI experimental tables (${fmt(nOff)} tests), BASS-II verified matrix, and Claude-read scanned test sheets and report tables for tests the tables don't list</div>
     <div>Extraction</div><div>${esc(models || "—")} reading page images and text, for the Claude-extracted rows; one shared schema</div>
     <div>Files</div><div class="mono" style="font-size:11.5px">data/psi_tables/&lt;investigation&gt;/*.csv<br>data/extract/all_tests.jsonl</div>`;
-  drawAll();
+  drawAll(); loadExp();
 }
 
+async function loadExp() {
+  const r = await fetch("/api/db/exp-tables").then((r) => r.json()).catch(() => ({ tables: [] }));
+  const ok = r.tables.filter((t) => t.chartable);
+  const sel = $("#exp-inv");
+  for (const t of ok) sel.append(el("option", { value: t.investigation, textContent: `${t.acronym} · ${t.rows} rows, ${t.columns} columns` }));
+  if (!ok.length) { $("#exp-chart").textContent = "No experiment table with enough numeric columns."; return; }
+  const show = () => WW.experimentChart($("#exp-chart"), null, { investigation: sel.value, height: innerWidth > 1100 ? 520 : 400,
+    onSpec: (sp) => { $("#exp-meta").textContent = `${sp.acronym} · ${sp.points.length} tests plotted`; } });
+  sel.value = ok.some((t) => t.investigation === "PSI-159") ? "PSI-159" : ok[0].investigation;
+  sel.onchange = show; show();
+}
 function allFiltered() {
   const q = $("#all-q").value.trim().toLowerCase();
   return ALL.filter((t) => (!allInv || t.investigation === allInv) &&

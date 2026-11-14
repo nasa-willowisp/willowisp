@@ -74,11 +74,15 @@ def _cache_key(req) -> str:
                           .encode()).hexdigest()[:24]
 
 
+# Bump when the shape of chart specs sent to the browser changes, so saved answers with old specs are not replayed.
+CHART_SPEC_VERSION = "3"
+
+
 def _cache_version() -> str:
     """Changes whenever the instructions, tools, embedder, search index or test database change:
     answers saved before such a change are not replayed (their files stay on disk, unused)."""
     from . import answer, chat
-    parts = [answer.SYSTEM, chat.SYSTEM, json.dumps(chat.TOOLS, sort_keys=True), config.EMBEDDER, config.RETRIEVAL_MODE]
+    parts = [CHART_SPEC_VERSION, answer.SYSTEM, chat.SYSTEM, json.dumps(chat.TOOLS, sort_keys=True), config.EMBEDDER, config.RETRIEVAL_MODE]
     for f in (config.CHUNKS, testdb.DB_PATH):
         parts.append(str(int(f.stat().st_mtime)) if f.exists() else "-")
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:12]
@@ -358,6 +362,59 @@ def db_all_tests_csv():
                                                    + (f" {m['unit']}" if m.get("unit") else "") for m in r["measurements"])})
     return Response("﻿" + buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="willowisp_all_tests.csv"'})
+
+
+@app.get("/api/db/exp-tables")
+def db_exp_tables():
+    """Experiments with a detail table, and whether each has enough numeric columns for the 3D chart."""
+    from . import exptables
+    con = _db()
+    try:
+        out = []
+        for t in exptables.list_tables(con):
+            c = exptables.chart_columns(con, t["investigation"])
+            out.append({"investigation": t["investigation"], "acronym": t["acronym"], "rows": t["n_rows"],
+                        "columns": t["n_cols"], "chartable": bool(c and c["chartable"])})
+        return {"tables": out}
+    finally:
+        con.close()
+
+
+@app.get("/api/db/exp-columns")
+def db_exp_columns(investigation: str):
+    from . import exptables
+    con = _db()
+    try:
+        d = exptables.chart_columns(con, investigation)
+    finally:
+        con.close()
+    if not d:
+        raise HTTPException(404, "no such experiment table")
+    return d
+
+
+@app.get("/api/db/exp-points")
+def db_exp_points(investigation: str, x: str, y: str, z: str | None = None, color: str | None = None,
+                  filters: str | None = Query(None, max_length=2000), q: str | None = Query(None, max_length=500),
+                  label: str = Query("", max_length=80), title: str = Query("", max_length=120)):
+    """Chart data for any three numeric columns of an experiment table (the chart's axis pickers).
+    q: JSON {column: value} of the asked-about condition in column units; filters: JSON list as in the chat tool."""
+    from . import exptables
+    con = _db()
+    try:
+        flt = json.loads(filters) if filters else None
+        known = json.loads(q) if q else {}
+        if (flt is not None and not isinstance(flt, list)) or not isinstance(known, dict):
+            raise ValueError("filters must be a list and q an object")
+        qp = {a: known.get(c) for a, c in zip("xyz", (x, y, z)) if c}
+        spec, _, _, _ = exptables.points_3d(con, investigation, x, y, z or None, color or None, flt, qp, label)
+        spec["query_raw"] = {k: v for k, v in known.items() if isinstance(v, (int, float))}  # keep values for axes not shown now
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(400, str(e)) from None
+    finally:
+        con.close()
+    spec["title"] = title
+    return spec
 
 
 @app.get("/api/db/exp-row")

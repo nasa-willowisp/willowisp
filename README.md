@@ -76,12 +76,11 @@ curl 'https://psi.nasa.gov/geode-py/ws/repo/investigations/PSI-10'
 curl 'https://psi.nasa.gov/geode-py/ws/repo/search?term=&ffield=Research%20Area&fvalue=Combustion%20Science&size=100'
 ```
 
-**File downloads appear to require a signed-in PSI session** — manifest `remote_url`
-paths return 404 unauthenticated, and the repository has a data-access-agreement flow.
-Open metadata is enough to build the ranking and comparison layers first.
+**File downloads are open too.** The manifest's `remote_url` paths return 404, but the endpoint the PSI site itself
+uses returns a presigned S3 URL with no login: `GET /geode-py/ws/studies/<ACC>/download?file=<bare file_name>&version=1&redirect=false`
+(see `research/PSI-159.md` and `scripts/download_psi_tables.py`).
 
-See [../NASA/research/PSI-10.md](../NASA/research/PSI-10.md) for detailed notes on PSI-10,
-including the file manifest and the API field list.
+See `research/` for detailed notes on PSI-10, PSI-60 and PSI-159, including file manifests and gotchas.
 
 ## Team
 

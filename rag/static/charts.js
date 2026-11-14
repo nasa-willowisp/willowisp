@@ -200,11 +200,11 @@
   }
   function hoverText(spec, p, extra) {
     return `<b>${safe(p.id)}</b>${p.tip ? "<br>" + safe(p.tip) : ""}` +
-      AXES.map((k) => `<br>${safe(axOf(spec, k).title)}: ${withUnit(axOf(spec, k), p[k])}`).join("") + (extra || "");
+      AXES.filter((k) => spec.axes[k]).map((k) => `<br>${safe(axOf(spec, k).title)}: ${withUnit(axOf(spec, k), p[k])}`).join("") + (extra || "");
   }
   function queryText(spec) {
     const q = spec.query || {};
-    return `<b>${safe(q.label || "Your question")}</b>` + AXES.map((k) => `<br>${safe(axOf(spec, k).title)}: ` +
+    return `<b>${safe(q.label || "Your question")}</b>` + AXES.filter((k) => spec.axes[k]).map((k) => `<br>${safe(axOf(spec, k).title)}: ` +
       (q[k] == null ? "not fixed by the question" : withUnit(axOf(spec, k), q[k]))).join("");
   }
   function ellipsoid(c, r, nu = 14, nv = 20) {
@@ -283,30 +283,34 @@
   function conditionsSides(el, spec, opts = {}) {
     const q = spec.query || {}, near = new Set(spec.nearest || []), warn = css("--warn"), r = spec.near_radius || {};
     el.replaceChildren();
-    for (const [a, b] of [["x", "y"], ["x", "z"], ["y", "z"]]) {
+    const flat = !spec.axes.z;   // 2D chart: this is the whole chart, so it gets a legend and full size
+    el.classList.toggle("one", flat);
+    for (const [a, b] of flat ? [["x", "y"]] : [["x", "y"], ["x", "z"], ["y", "z"]]) {
       const div = document.createElement("div");
       el.append(div);
-      const traces = groups(spec).map((g) => ({ type: "scatter", mode: "markers", x: g.pts.map((p) => p[a]), y: g.pts.map((p) => p[b]),
+      const traces = groups(spec).map((g) => ({ type: "scatter", mode: "markers", name: `${spec.color_by ? g.name : "tests"} (${g.pts.length})`,
+        x: g.pts.map((p) => p[a]), y: g.pts.map((p) => p[b]),
         text: g.pts.map((p) => hoverText(spec, p)), hovertemplate: "%{text}<extra></extra>",
-        marker: { size: 6, symbol: g.symbol, color: g.symbol.includes("open") ? "rgba(0,0,0,0)" : g.color, opacity: 0.85,
+        marker: { size: flat ? 9 : 6, symbol: g.symbol, color: g.symbol.includes("open") ? "rgba(0,0,0,0)" : g.color, opacity: flat ? 0.7 : 0.85,
                   line: { color: g.color, width: g.symbol.includes("open") ? 1.5 : 0 } }, _points: g.pts }));
       const np = spec.points.filter((p) => near.has(p.id));
-      if (np.length) traces.push({ type: "scatter", mode: "markers", x: np.map((p) => p[a]), y: np.map((p) => p[b]), hoverinfo: "skip",
-        marker: { size: 12, symbol: "circle-open", color: warn, line: { color: warn, width: 2 } } });
-      const layout = baseLayout(opts.height || 200);
-      layout.showlegend = false;
-      layout.margin = { l: 44, r: 8, t: 6, b: 38 };
+      if (np.length) traces.push({ type: "scatter", mode: "markers", name: `Nearby tests (${np.length})`, x: np.map((p) => p[a]), y: np.map((p) => p[b]),
+        hoverinfo: "skip", marker: { size: flat ? 17 : 12, symbol: "circle-open", color: warn, line: { color: warn, width: 2 } } });
+      const layout = baseLayout(flat ? opts.flatHeight || 440 : opts.height || 200);
+      layout.showlegend = flat;
+      layout.margin = flat ? { l: 56, r: 12, t: 8, b: 46 } : { l: 44, r: 8, t: 6, b: 38 };
       for (const [ax, k] of [[layout.xaxis, a], [layout.yaxis, b]]) {
-        ax.title = { text: axTitle(axOf(spec, k)), font: { size: 11, color: css("--ink") }, standoff: 4 };
-        ax.tickfont = { size: 10, color: css("--muted") }; ax.ticksuffix = axOf(spec, k).unit === "%" ? "%" : ""; ax.nticks = 5;
+        ax.title = { text: axTitle(axOf(spec, k)), font: { size: flat ? 13 : 11, color: css("--ink") }, standoff: 4 };
+        ax.tickfont = { size: flat ? 12 : 10, color: css("--muted") }; ax.ticksuffix = axOf(spec, k).unit === "%" ? "%" : "";
+        if (!flat) ax.nticks = 5;
       }
       layout.shapes = [];
       const line = { color: warn, width: 2, dash: "dash" };
       if (q[a] != null && q[b] != null) {
         if (r[a] && r[b]) layout.shapes.push({ type: "circle", x0: q[a] - r[a], x1: q[a] + r[a], y0: q[b] - r[b], y1: q[b] + r[b],
           fillcolor: warn, opacity: 0.09, line: { width: 0 }, layer: "below" });
-        traces.push({ type: "scatter", mode: "markers", x: [q[a]], y: [q[b]], text: [queryText(spec)], hovertemplate: "%{text}<extra></extra>",
-          marker: { size: 13, symbol: "diamond", color: warn, line: { color: css("--panel"), width: 1.5 } } });
+        traces.push({ type: "scatter", mode: "markers", name: q.label || "Your question", x: [q[a]], y: [q[b]], text: [queryText(spec)],
+          hovertemplate: "%{text}<extra></extra>", marker: { size: flat ? 18 : 13, symbol: "diamond", color: warn, line: { color: css("--panel"), width: 1.5 } } });
       } else if (q[a] != null) layout.shapes.push({ type: "line", x0: q[a], x1: q[a], yref: "paper", y0: 0, y1: 1, line });
       else if (q[b] != null) layout.shapes.push({ type: "line", y0: q[b], y1: q[b], xref: "paper", x0: 0, x1: 1, line });
       Plotly.react(div, traces, layout, { displaylogo: false, responsive: true, displayModeBar: false });
@@ -314,5 +318,94 @@
     }
   }
 
-  window.WW = { STATES, PHASES, flammabilityMap, o2Limits, conditionsMap, conditions3d, conditionsSides };
+  // A clicked dot: the test's full row from its experiment table, shown in the page's <dialog id="dlg">.
+  async function openExpRow(spec, p) {
+    const d = await fetch(`/api/db/exp-row?investigation=${encodeURIComponent(spec.investigation)}&row=${p.n}`)
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const $ = (id) => document.getElementById(id);
+    if (!d || !$("dlg")) return;
+    $("dlg-title").textContent = `${d.acronym} ${p.id}${p.tip ? " · " + p.tip : ""}`;
+    $("dlg-sub").textContent = `${d.investigation} · ${d.source}`;
+    const file = (d.files || []).find((f) => f.includes("psi_tables/"));
+    const link = $("dlg-pdf");
+    if (file) {
+      const [, acc, name] = file.match(/psi_tables\/([^/]+)\/(.+)$/);
+      link.href = `/psi-table/${encodeURIComponent(acc)}/${encodeURIComponent(name)}`; link.textContent = "Open table ↗"; link.style.display = "";
+    } else link.style.display = "none";
+    const val = (v) => (typeof v === "number" ? String(+v.toPrecision(6)) : String(v));
+    const body = $("dlg-body"); body.replaceChildren();
+    const kv = document.createElement("div"); kv.className = "kv";
+    for (const f of d.fields) {
+      const k = document.createElement("div"), v = document.createElement("div");
+      k.textContent = f.name; v.textContent = val(f.value);
+      if (f.meaning) { const m = document.createElement("div"); m.className = "faint"; m.style.fontSize = "11.5px"; m.textContent = f.meaning; v.append(m); }
+      kv.append(k, v);
+    }
+    body.append(kv);
+    $("dlg").showModal();
+  }
+
+  // The whole experiment chart: axis / color pickers, the 3D view and the three flat views.
+  // spec: a conditions_3d spec to start from (Ask page), or null with opts.investigation (Flight data page: default axes).
+  // Changing a picker re-requests the points from the server; the asked-about condition is kept for axes it fixes.
+  async function experimentChart(root, spec, opts = {}) {
+    const inv = spec ? spec.investigation : opts.investigation;
+    root.replaceChildren();
+    const tools = document.createElement("div"), plot = document.createElement("div"), sides = document.createElement("div");
+    tools.className = "chart-tools"; sides.className = "sides";
+    root.append(tools, plot, sides);
+    const onPick = (p) => openExpRow(state.spec, p);
+    const state = { spec, filters: spec ? spec.filters || [] : [] };
+    const draw = () => {
+      conditionsSides(sides, state.spec, { onPick, flatHeight: opts.height ? opts.height + 40 : 440 });
+      plot._wwPick = false; Plotly.purge(plot);
+      if (opts.onSpec) opts.onSpec(state.spec);
+      plot.hidden = !state.spec.axes.z;
+      if (plot.hidden) return;
+      return conditions3d(plot, state.spec, { height: opts.height || 400, onPick }).catch((e) => { plot.textContent = e.message; });
+    };
+    if (spec) draw();
+    if (spec && !spec.columns) return;   // an answer saved before the pickers existed: show it as it was
+    const cols = await fetch(`/api/db/exp-columns?investigation=${encodeURIComponent(inv)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (!cols || !cols.chartable) { if (!spec) root.textContent = "This experiment's table has too few numeric columns for a 3D chart."; return; }
+    const sel = {};
+    const picker = (key, label, options, value, none) => {
+      const wrap = document.createElement("label"), s = document.createElement("select"), t = document.createElement("span");
+      t.textContent = label; s.setAttribute("aria-label", label);
+      if (none) s.append(new Option(none, ""));
+      for (const o of options) s.append(new Option(o.label.length > 44 ? o.label.slice(0, 43) + "…" : o.label, o.column));
+      if (value && ![...s.options].some((o) => o.value === value)) s.append(new Option(value, value));
+      s.value = value || "";
+      s.onchange = reload; sel[key] = s; wrap.append(t, s); tools.append(wrap);
+    };
+    const d = cols.defaults, cur = spec ? { ...spec.columns, color: spec.color_col } : d;
+    if (!spec && d.filters) state.filters = d.filters;
+    picker("x", "X axis", cols.numeric, cur.x); picker("y", "Y axis", cols.numeric, cur.y);
+    picker("z", "Third axis", cols.numeric, spec ? cur.z : opts.start3d === false ? "" : cur.z, "none (flat 2D chart)");
+    picker("color", "Color", cols.categorical, cur.color, "one color");
+    const flame = cols.categorical.find((c) => c.column === "flame_type");
+    if (flame && !spec) {  // ACME tables: chamber / burner columns swap meaning between flame types, so show one type at a time
+      const wrap = document.createElement("label"), s = document.createElement("select"), t = document.createElement("span");
+      t.textContent = "Flame type"; for (const v of flame.values) s.append(new Option(v, v));
+      s.value = (state.filters.find((f) => f.column === "flame_type") || {}).value || flame.values[0];
+      s.onchange = () => { state.filters = [{ column: "flame_type", op: "=", value: s.value }]; reload(); };
+      wrap.append(t, s); tools.append(wrap);
+    }
+    async function reload() {
+      const [x, y, z] = [sel.x.value, sel.y.value, sel.z.value];
+      const chosen = [x, y, z].filter(Boolean);
+      if (new Set(chosen).size < chosen.length) { tools.dataset.msg = "Pick different columns for each axis."; return; }
+      delete tools.dataset.msg;
+      const prev = state.spec || {};
+      const q = new URLSearchParams({ investigation: inv, x, y, z, color: sel.color.value, filters: JSON.stringify(state.filters),
+        q: JSON.stringify(prev.query_raw || {}), label: (prev.query || {}).label || "", title: prev.title || "" });
+      const next = await fetch("/api/db/exp-points?" + q).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (!next) { tools.dataset.msg = "Could not load those columns."; return; }
+      if (!prev.query_raw || !Object.keys(prev.query_raw).length) next.query = { label: "" };  // nothing was asked about: no marker
+      state.spec = next; draw();
+    }
+    if (!spec) reload();
+  }
+
+  window.WW = { STATES, PHASES, flammabilityMap, o2Limits, conditionsMap, conditions3d, conditionsSides, experimentChart, openExpRow };
 })();

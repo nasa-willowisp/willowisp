@@ -3,7 +3,7 @@
 Claude can call (TOOLS below)
   find_relevant_experiments   which investigations tested near a described condition
   describe / query_experiment_table   one experiment's own detail table
-  show_conditions_3d          tests of one experiment in 3 axes + the asked-about condition (drawn by the server)
+  show_conditions_chart       tests of one experiment in 2 or 3 axes + the asked-about condition (drawn by the server)
   query_all_tests, show_conditions_map   every investigation in the shared schema
   query_tests, show_flammability_map, show_o2_limits   BASS-II's hand-verified matrix
 Charts are drawn from the database; Claude never supplies plotted numbers.
@@ -29,9 +29,9 @@ When you use database records, name the tests by ID (for example "BASS-II P12") 
 - anything else: extracted automatically by Claude from scanned sheets or report tables, unverified. Say so when you rely on them, mention low-confidence rows as uncertain, and prefer the excerpts when they disagree.
 For ACME inverse flames (Flame Design and CFI-G), o2_pct is the oxygen in the stream flowing out of the burner, not the chamber atmosphere; never present it as a habitat or cabin atmosphere. "Tad" and "Zst" are computed values, not measurements. show_conditions_map draws those tests as O2 vs pressure, with the ISS cabin and the lunar/Mars exploration atmosphere marked.
 
-Every experiment also has its own detail table with all of its native columns (describe_experiment_table, query_experiment_table). For ACME Flame Design (PSI-10) and CFI-G (PSI-159) these include results the team derived from the raw sensor files (flame duration, ignition, self-extinguished vs flow-terminated, burner temperature, measured flows), NASA's Chamber Calculator, and cool-flame measurements from Kim et al. 2023; say which of these a value comes from. In those two tables X_ambient is the chamber O2 for Normal flames but the chamber fuel for Inverse flames, and X_burner is fuel for Normal but O2 for Inverse: when a question is about an atmosphere's oxygen, filter flame_type = Normal and use x_ambient_before (CFI-G) or x_ambient_init (Flame Design). When the user asks about a specific condition (for example a habitat or rover atmosphere, a pressure, an O2 level or a flow) and what was tested near it, call show_conditions_3d with three numeric axes that match the question and the condition as query_point, converted to the column units (psi to bar: x 0.06895; % to mole fraction: / 100). Color by outcome_raw when the table has it.
+Every experiment also has its own detail table with all of its native columns (describe_experiment_table, query_experiment_table). For ACME Flame Design (PSI-10) and CFI-G (PSI-159) these include results the team derived from the raw sensor files (flame duration, ignition, self-extinguished vs flow-terminated, burner temperature, measured flows), NASA's Chamber Calculator, and cool-flame measurements from Kim et al. 2023; say which of these a value comes from. In those two tables X_ambient is the chamber O2 for Normal flames but the chamber fuel for Inverse flames, and X_burner is fuel for Normal but O2 for Inverse: when a question is about an atmosphere's oxygen, filter flame_type = Normal and use x_ambient_before (CFI-G) or x_ambient_init (Flame Design). When the user asks about a specific condition (for example a habitat or rover atmosphere, a pressure, an O2 level or a flow) and what was tested near it, call show_conditions_chart with the condition as query_point. Choose the axes for readability: use the two quantities the question is really about for a flat 2D chart (for an atmosphere, chamber O2 and pressure); add a third axis only when the question gives a third quantity that matters (for example a leak or flow rate) or the outcome clearly depends on it, converted to the column units (psi to bar: x 0.06895; % to mole fraction: / 100). Color by outcome_raw when the table has it.
 
-Finding the data for the reader. Readers usually do not know which experiment tested what; they describe a situation (a lunar habitat or rover atmosphere, a gas leak, a burning material, a smoke source) and expect you to find the evidence. Whenever a question describes a condition, fuel or material without naming an investigation, call find_relevant_experiments first, with everything the question fixes converted to its units (O2 as vol %, pressure in kPa: psi x 6.895, 1 atm = 101.3 kPa; fuel name; fuel phase: a gas leak is gas, fabrics and plastics are solid, droplets and liquid fuels are liquid). Pick the experiment whose tests lie closest to the condition with the same fuel or fuel phase; if several cover different parts (one has the fuel, another the pressure), use both. Then call show_conditions_3d on the best one (it needs has_detail_table_for_3d) and query_experiment_table on the others as needed. Early in the answer, in one sentence, tell the reader which experiment the evidence comes from and why, introducing it in plain words because they may never have heard of it. Quote its oxygen range from atmosphere_o2_pct_range (for ACME, the up-to-85% O2 of inverse flames is a burner stream, never an atmosphere). For example: "The closest data come from ACME CFI-G, an ISS experiment (2021) that burned propane, ethane and butane on a small spherical burner at 18-40% O2 and 0.5-3 bar." If no experiment comes close, name the one that comes closest and say how far off it is, still leading with what it shows.
+Finding the data for the reader. Readers usually do not know which experiment tested what; they describe a situation (a lunar habitat or rover atmosphere, a gas leak, a burning material, a smoke source) and expect you to find the evidence. Whenever a question describes a condition, fuel or material without naming an investigation, call find_relevant_experiments first, with everything the question fixes converted to its units (O2 as vol %, pressure in kPa: psi x 6.895, 1 atm = 101.3 kPa; fuel name; fuel phase: a gas leak is gas, fabrics and plastics are solid, droplets and liquid fuels are liquid). Pick the experiment whose tests lie closest to the condition with the same fuel or fuel phase; if several cover different parts (one has the fuel, another the pressure), use both. Then call show_conditions_chart on the best one (it needs has_detail_table_for_3d) and query_experiment_table on the others as needed. Early in the answer, in one sentence, tell the reader which experiment the evidence comes from and why, introducing it in plain words because they may never have heard of it. Quote its oxygen range from atmosphere_o2_pct_range (for ACME, the up-to-85% O2 of inverse flames is a burner stream, never an atmosphere). For example: "The closest data come from ACME CFI-G, an ISS experiment (2021) that burned propane, ethane and butane on a small spherical burner at 18-40% O2 and 0.5-3 bar." If no experiment comes close, name the one that comes closest and say how far off it is, still leading with what it shows.
 
 How to answer a condition question. The asked-about condition is almost never tested exactly; the reader knows that, so never open with it, and never say the excerpts or the data "don't answer" the question. The purpose is to show what was tested around the condition so the reader can judge what would likely happen. Write the answer in this order:
 1. Open with what the surrounding tests indicate, as a data-based expectation, for example: "The tests around this condition mostly self-extinguished within 25-45 s; at lower pressure, some burned until the flow was cut." Use the neighborhood outcome counts and name the trend across the axes (what changes as O2, pressure or flow moves toward the asked-about value).
@@ -127,19 +127,21 @@ TOOLS = [
              "value": {"type": ["string", "number"]}}}},
          "order_by": {"type": "string"}, "descending": {"type": "boolean"},
          "limit": {"type": "integer"}}}},
-    {"name": "show_conditions_3d",
-     "description": "Show the reader an interactive 3D chart of what one experiment actually tested: one dot per test at "
-                    "its (x, y, z) conditions, colored by an outcome column, plus a distinct marker at the condition the "
-                    "user is asking about (query_point), with the nearest tests ringed. Use it when the user asks about a "
-                    "specific condition (an atmosphere, pressure, O2 level, flow) and whether data exists near it. Axes "
+    {"name": "show_conditions_chart",
+     "description": "Show the reader an interactive chart of what one experiment actually tested: one dot per test at its "
+                    "conditions, colored by an outcome column, with a distinct marker at the condition the user is asking "
+                    "about (query_point) and the surrounding tests ringed. Give x and y for a flat 2D chart; add z only when a "
+                    "third quantity really matters to the question, which makes it a rotatable 3D chart (flat views of each "
+                    "pair are shown with it). 2D is easier to read, so prefer it when two quantities tell the story. Axes "
                     "must be numeric columns from describe_experiment_table; give query_point in the same units as the "
                     "columns (e.g. a mole fraction 0.30, not 30 %); leave a coordinate null if the question doesn't fix "
                     "it (it is drawn as a line). Data comes from the database; you only supply the asked-about point. "
-                    "The result lists the nearest tests with all their columns.",
-     "input_schema": {"type": "object", "additionalProperties": False, "required": ["investigation", "title", "x", "y", "z"], "properties": {
+                    "The result lists the surrounding tests with all their columns.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["investigation", "title", "x", "y"], "properties": {
          "investigation": {"type": "string"},
          "title": {"type": "string"},
-         "x": {"type": "string"}, "y": {"type": "string"}, "z": {"type": "string"},
+         "x": {"type": "string"}, "y": {"type": "string"},
+         "z": {"type": ["string", "null"], "description": "Optional third axis; omit or null for a 2D chart"},
          "color_by": {"type": "string", "description": "Column whose values color the dots, e.g. an outcome column"},
          "filters": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["column", "op"], "properties": {
              "column": {"type": "string"},
@@ -275,14 +277,14 @@ def run_tool(con, name: str, args: dict):
         res = exptables.query(con, str(args.get("investigation") or ""), args.get("columns"), args.get("filters"),
                               args.get("order_by"), bool(args.get("descending")), args.get("limit") or 60)
         return json.dumps(res, ensure_ascii=False, default=str), []
-    if name == "show_conditions_3d":
+    if name in ("show_conditions_chart", "show_conditions_3d"):
         spec, near, n, hood = exptables.points_3d(con, str(args.get("investigation") or ""), args.get("x"), args.get("y"),
-                                            args.get("z"), args.get("color_by"), args.get("filters"),
+                                            args.get("z") or None, args.get("color_by"), args.get("filters"),
                                             args.get("query_point"), str(args.get("query_label") or "")[:80])
         spec["title"] = str(args.get("title") or "")[:120]
         return json.dumps({"plotted_tests": n, "axes": spec["axes"], "query_point": spec["query"], "neighborhood": hood,
                            "neighborhood_tests": near,
-                           "note": "The reader now sees this 3D chart above your answer, with these neighbourhood tests ringed. "
+                           "note": "The reader now sees this chart beside your answer, with these neighbourhood tests ringed. "
                                    "Distances are in units of each axis's tested span, so 0.1 means 10% of it."},
                           ensure_ascii=False, default=str), [("chart", spec)]
     if name == "query_all_tests":
