@@ -75,7 +75,7 @@ def main():
             "note": text(r["table_vs_raw"]), "rawNote": text(r["raw_notes"]),
             "frames": bool(dur and r["ignition_gmt"] and re.sub(r"\W", "", r["test_id"]).upper() in archives),
         }
-        out.append({k: v for k, v in t.items() if v not in (None, [], False)})
+        out.append({k: v for k, v in t.items() if not (v is None or v is False or v == [])})   # keep real zeros
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps({"source": "data_preprocessed/psi-159_preprocess.csv", "investigation": "PSI-159",
                                "tests": out}, ensure_ascii=False, separators=(",", ":")))
