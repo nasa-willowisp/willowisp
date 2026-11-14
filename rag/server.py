@@ -341,6 +341,23 @@ def gaps_page():
     return _page("gaps.html")
 
 
+# The data-visualization page lives in its own folder (<repo>/graph), apart from the RAG pages in rag/static.
+GRAPH = config.ROOT / "graph"
+
+
+@app.get("/graph")
+def graph_page():
+    return FileResponse(GRAPH / "index.html", media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/graph/{path:path}")
+def graph_file(path: str):
+    p = (GRAPH / path).resolve()
+    if not p.is_relative_to(GRAPH.resolve()) or not p.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(p, headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/api/db/all-tests")
 def db_all_tests(investigation: str | None = None):
     """Per-test records for every investigation: official PSI experimental tables, hand-verified BASS-II,
