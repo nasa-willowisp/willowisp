@@ -1,0 +1,56 @@
+{
+ "schema": "feature_program/0.1",
+ "dialect": "parametric/2",
+ "id": "imv_hose_end",
+ "units": "mm",
+ "intent": "IMV_HOSE_END: interior item, box in the aisle",
+ "parameters": {},
+ "formulas": {},
+ "features": [
+  {
+   "id": "F",
+   "op": "frame",
+   "origin": [
+    -200,
+    0,
+    0
+   ],
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "x_dir": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "id": "S",
+   "op": "sketch",
+   "frame": "F",
+   "loops": [
+    {
+     "rectangle": {
+      "center": [
+       0.0,
+       300.0
+      ],
+      "size": [
+       400,
+       200
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "Box",
+   "op": "pad",
+   "profile": "S",
+   "direction": "+n",
+   "length": 200
+  }
+ ]
+}

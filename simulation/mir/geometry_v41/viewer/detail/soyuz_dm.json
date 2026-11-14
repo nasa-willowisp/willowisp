@@ -1,0 +1,21 @@
+{
+ "vertices": 40554,
+ "faces": 149998,
+ "source_faces": 670594,
+ "bbox_m": [
+  [
+   9.078,
+   -0.954,
+   -0.857
+  ],
+  [
+   10.979,
+   0.956,
+   0.947
+  ]
+ ],
+ "credit": "Soyuz descent-module interior: Ulysse Cambier, Sketchfab, CC-BY 4.0",
+ "url": "https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4",
+ "transform": "occ_station.py: scale 0.92, hatch top at x = 9082 mm (same as the v3g CFD parts)",
+ "display_only": true
+}

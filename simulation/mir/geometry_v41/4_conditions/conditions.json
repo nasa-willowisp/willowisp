@@ -1,0 +1,342 @@
+{
+ "format": "mir_geometry.conditions/1",
+ "title": "Kvant-1 TGK fire, baseline simulation conditions",
+ "units": "SI (m, s, kg, kW, degC)",
+ "note": "Every value is tagged. Nothing here is fire-day telemetry: the only Mir cabin reading found is from 10 Apr 1997 (fire_scene.md). The HRR is a calibration knob: the reproduction target is a ~1 m flame lasting minutes, not a prediction.",
+ "initial_conditions": {
+  "pressure_pa": {
+   "value": 101325,
+   "tag": "ESTIMATED",
+   "source": "Mir nominal; 748-755 mmHg on 10 Apr 1997 (fire_scene.md)"
+  },
+  "temperature_c": {
+   "value": 25,
+   "tag": "ESTIMATED",
+   "source": "range 22-28 C (fire_scene.md)"
+  },
+  "o2_volume_fraction": {
+   "value": 0.21,
+   "tag": "ESTIMATED",
+   "source": "ppO2 156-159 mmHg / ~752 mmHg on 10 Apr 1997 = 0.21 (fire_scene.md)"
+  },
+  "velocity_m_s": {
+   "value": 0.0,
+   "tag": "ESTIMATED",
+   "source": "start quiescent; the fan then sets up the background flow during a pre-fire spin-up"
+  },
+  "gravity_m_s2": {
+   "value": [
+    0,
+    0,
+    0
+   ],
+   "tag": "CONFIRMED",
+   "source": "orbit (microgravity)"
+  }
+ },
+ "boundaries": {
+  "walls": {
+   "type": "adiabatic inert wall (FDS INERT)",
+   "tag": "ESTIMATED",
+   "source": "panel thermal properties unknown; charring not modelled"
+  },
+  "core_open": {
+   "type": "OPEN (pressure outlet / inlet)",
+   "where": "forward end of a 1 m stub of the core working compartment RO, x = -4.2 m",
+   "tag": "ESTIMATED",
+   "source": "the rest of the 90 m3 core module is treated as an open boundary"
+  },
+  "soyuz": {
+   "type": "connected volume: orbital module (BO) and descent module (CA), both hatches open in the base case",
+   "tag": "ESTIMATED",
+   "source": "ROP-19 sec. 3.3/6.6 (CONFIRMED): docked nominal state is transfer hatches open with air hoses laid through them; the CA/BO hatch is closed only for pre-descent, and the docked CA fan is turned 'to direct air flow to the CA/BO hatch'. TM-24 left on 2 Mar 1997 (v3_soyuz_hatches_station.md). No source states the hatch positions on 24 Feb"
+  },
+  "cabin_fan": {
+   "type": "supply vent (intermodule ventilation duct)",
+   "where": "end of a flexible intermodule hose in the core hatch tunnel, outlet face at x = 0, y -0.2..0.2, z 0.2-0.4 m, blowing +x into Kvant-1",
+   "volume_flow_m3_s": 0.065,
+   "tag": "ESTIMATED",
+   "source": "ISS Russian segment to Node 1 intermodule ventilation 60-70 L/s each way (NASA NTRS 20070019851, CONFIRMED for ISS, proxy for Mir); v2 used 0.1 m3/s. Keep 0.04-0.10 as a sensitivity range. Mir values unpublished (v3_kvant1_interior.md sec. 3)"
+  },
+  "soyuz_dm_hatch": {
+   "type": "CA/BO (descent module) hatch, 700 mm",
+   "state": "open",
+   "closed_plate_x_m": 9.2,
+   "tag": "ESTIMATED",
+   "source": "open = ROP-19 nominal docked state (CONFIRMED procedure, state on the day ESTIMATED); scenario dm_hatch_closed puts a thin FDS OBST across the hatch at x = 9.2 m"
+  }
+ },
+ "fire_source": {
+  "where": "one cell on the room-facing end of the TGK unit (x = 2.8 m, z = -0.7 m, 0.4 m out from the left panel), releasing fuel surrogate and O2, jet toward -y",
+  "o2_jet": {
+   "o2_total_kg": {
+    "value": 0.857,
+    "tag": "CONFIRMED",
+    "source": "600 L O2 per cartridge (Wikipedia Vika) x 1.429 g/L at STP"
+   },
+   "temperature_c": {
+    "value": 480,
+    "tag": "SECONDARY",
+    "source": "cartridge runs at 450-500 C (Wikipedia Vika)"
+   },
+   "patch_m": {
+    "value": "one grid cell",
+    "tag": "ESTIMATED",
+    "source": "40 mm breach inflated to one cell, same mass flow"
+   }
+  },
+  "flame": {
+   "hrr_kw": {
+    "value": 20,
+    "tag": "ESTIMATED",
+    "source": "calibration knob; tune until the visible flame is ~1 m (NASA 25 Years Ago: about 3 ft)"
+   },
+   "fuel_surrogate": {
+    "value": "ETHYLENE",
+    "tag": "ESTIMATED",
+    "source": "stand-in for latex / canister contents; real fuel unknown"
+   },
+   "soot_yield": {
+    "value": 0.1,
+    "tag": "ESTIMATED",
+    "source": "rubber-like sooty fuel; dense smoke reported"
+   },
+   "co_yield": {
+    "value": 0.05,
+    "tag": "ESTIMATED",
+    "source": "rubber-like fuel"
+   },
+   "heat_of_combustion_kj_kg": {
+    "value": 43400,
+    "tag": "ESTIMATED",
+    "source": "effective value FDS reported for the ethylene surrogate in the smoke test (20 kW / 4.61e-4 kg/s)"
+   }
+  },
+  "timing": {
+   "fan_spinup_s": {
+    "value": 30,
+    "tag": "ESTIMATED",
+    "source": "let the fan flow develop before ignition"
+   },
+   "ramp_s": {
+    "value": 5,
+    "tag": "ESTIMATED",
+    "source": "burn-through is abrupt"
+   },
+   "burn_s": {
+    "value": 300,
+    "tag": "SECONDARY",
+    "source": "'several minutes' (NASA); reported 90 s to 14 min"
+   },
+   "t_end_s": {
+    "value": 600,
+    "tag": "ESTIMATED",
+    "source": "5 min of fire + 4.5 min of smoke spread; cut from 900 s to fit the hackathon"
+   }
+  }
+ },
+ "outputs": {
+  "devices": [
+   {
+    "id": "core_hatch",
+    "xyz": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "core_ro",
+    "xyz": [
+     -3.8,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "soyuz_hatch",
+    "xyz": [
+     5.8,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "soyuz_om",
+    "xyz": [
+     7.86,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "opposite_wall",
+    "xyz": [
+     2.8,
+     -1.45,
+     -0.7
+    ]
+   },
+   {
+    "id": "module_center",
+    "xyz": [
+     3.0,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "soyuz_dm",
+    "xyz": [
+     10.3,
+     0.0,
+     0.0
+    ]
+   }
+  ],
+  "quantities": [
+   "TEMPERATURE",
+   "VISIBILITY",
+   "VOLUME FRACTION:OXYGEN",
+   "VOLUME FRACTION:O2_JET",
+   "VOLUME FRACTION:CARBON MONOXIDE"
+  ],
+  "slices": [
+   {
+    "axis": "z",
+    "at": -0.7
+   },
+   {
+    "axis": "x",
+    "at": 2.8
+   },
+   {
+    "axis": "y",
+    "at": 0.0
+   }
+  ]
+ },
+ "scenarios": {
+  "baseline": {
+   "changes": {}
+  },
+  "fan_off": {
+   "changes": {
+    "boundaries.cabin_fan.volume_flow_m3_s": 0.0
+   },
+   "note": "fan off: intermodule vent (the only fan in v4)"
+  },
+  "short_90s": {
+   "changes": {
+    "fire_source.timing.burn_s": 90
+   }
+  },
+  "long_14min": {
+   "changes": {
+    "fire_source.timing.burn_s": 840
+   }
+  },
+  "hrr_40kw": {
+   "changes": {
+    "fire_source.flame.hrr_kw": 40
+   }
+  },
+  "dm_hatch_closed": {
+   "changes": {
+    "boundaries.soyuz_dm_hatch.state": "closed"
+   },
+   "note": "variant: Soyuz CA/BO hatch closed (the v2-v3e assumption)"
+  },
+  "baseline_supp": {
+   "changes": {
+    "combustion.suppression": true
+   },
+   "note": "control for extinguisher runs: baseline with the FDS extinction model on, no extinguisher"
+  },
+  "ext_P7_supp": {
+   "changes": {
+    "combustion.suppression": true,
+    "extinguisher.enabled": true,
+    "extinguisher.position": "P7"
+   },
+   "note": "extinguisher at P7 (crew position, CO2 20 L/s, t = 60-80 s) with the extinction model on; compare with baseline_supp"
+  }
+ },
+ "mesh": {
+  "dx_m": 0.2,
+  "n_mpi": 2,
+  "nframes": 300,
+  "tag": "ESTIMATED",
+  "source": "coarse screening grid: ~32k cells, 2 MPI ranks per scenario so all 5 run at once on 10 cores. dx = 0.1 m (~260k cells) takes ~6 s wall per simulated second; keep it for a confirmation run",
+  "dt_plot3d_s": 5,
+  "note_dt_plot3d": "3D snapshots every 5 s (120 frames over 600 s) since 2026-11-15"
+ },
+ "extinguisher": {
+  "enabled": false,
+  "position": "P7",
+  "agent": "CO2",
+  "flow_l_s": {
+   "value": 20,
+   "tag": "ESTIMATED",
+   "source": "willowisp extinguisher sweep level q20 (3x the flame's 5.8 L/s air intake); sweep levels 2/6/20/60"
+  },
+  "start_s": {
+   "value": 60,
+   "tag": "ESTIMATED",
+   "source": "30 s after ignition (willowisp sweep)"
+  },
+  "duration_s": {
+   "value": 20,
+   "tag": "ESTIMATED",
+   "source": "willowisp sweep"
+  },
+  "temperature_c": {
+   "value": 25,
+   "tag": "ESTIMATED",
+   "source": "agent at cabin temperature; a CO2 bottle discharges colder (not modelled)"
+  },
+  "agents": {
+   "CO2": {
+    "formula": "CO2",
+    "density_kg_m3": 1.808
+   },
+   "N2": {
+    "formula": "N2",
+    "density_kg_m3": 1.145
+   },
+   "He": {
+    "formula": "He",
+    "density_kg_m3": 0.1636
+   }
+  },
+  "sweep": {
+   "u_m": [
+    -1.2,
+    -0.8,
+    -0.4,
+    0.0,
+    0.4,
+    0.8
+   ],
+   "v_m": [
+    -0.2,
+    0.4,
+    1.0,
+    1.6,
+    2.2
+   ],
+   "w_m": [
+    -0.1,
+    0.3,
+    0.7
+   ],
+   "aim": "auto",
+   "note": "grid for the position search: build.py --ext sweep writes kvant1_ext_u{u}_v{v}_w{w}.fds for every valid point and lists the skipped ones in 4_conditions/ext_sweep.json"
+  },
+  "note": "Discharge only: with &COMB SUPPRESSION=.FALSE. the agent dilutes but cannot put the flame out. Extinction modelling (EXTINCTION model, fine mesh at the fire) is the analysis step; see willowisp simulation/mir/experiments/2026-11-14_extinguisher_sweep/notes.md"
+ },
+ "combustion": {
+  "suppression": false,
+  "note": "FDS &COMB SUPPRESSION. Off by default: at 0.2 m the 0g flame cell is too coarse for the extinction model. Turn on (scenarios *_supp) only to compare an extinguisher case with its own suppression-on control"
+ }
+}

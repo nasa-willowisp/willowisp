@@ -1,0 +1,56 @@
+{
+ "schema": "feature_program/0.1",
+ "dialect": "parametric/2",
+ "id": "soyuz_bo_servant",
+ "units": "mm",
+ "intent": "SOYUZ_BO_SERVANT: interior item, box in the aisle",
+ "parameters": {},
+ "formulas": {},
+ "features": [
+  {
+   "id": "F",
+   "op": "frame",
+   "origin": [
+    7200,
+    0,
+    0
+   ],
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "x_dir": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "id": "S",
+   "op": "sketch",
+   "frame": "F",
+   "loops": [
+    {
+     "rectangle": {
+      "center": [
+       825.0,
+       0.0
+      ],
+      "size": [
+       650,
+       1400
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "Box",
+   "op": "pad",
+   "profile": "S",
+   "direction": "+n",
+   "length": 1300
+  }
+ ]
+}
