@@ -1,0 +1,95 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,report,8,Simulation case as the Final Report names it (Tables 3 and 4)
+in_table,id,yes/no,table,8,PSI has no experimental table for PSI-115 (experimentalTable is empty): always no
+base_case,id,,report,8,Base case the modified case was built from (itself for the four base cases)
+psi_folder,id,,report,8,Data Organization Document category / case the files belong to
+data_files,id,list,raw,8,Analyzed Data files of this case (prefix 'PSI-115_Analyzed Data_' and '.dat' left out)
+gravity,input,,report,8,Earth gravity (EG) or microgravity (MG)
+U0_m_s,input,m/s,report,8,Inlet air velocity Uo (Table 3; 0.08 m/s = the SAME flow speed)
+g_m_s2,input,m/s2,report,8,Gravitational acceleration go (Table 3)
+Re,input,,report,8,Reynolds number (Table 3; modified cases inherit the base value)
+Fr,input,,report,8,"Froude number (Table 3; inf for microgravity, printed as the infinity symbol)"
+particle_settling,input,on/off,report,8,Stokes settling velocity in the particle transport (off only in 1EG-NS)
+thermophoresis,input,on/off,report,8,Talbot thermophoretic velocity in the particle transport (off only in 1MG-NT)
+source_orientation,input,,report,8,standard = source 1 Lo long in x and 2.5 Lo tall; rotated 90 deg = 2.5 Lo long and 1 Lo tall
+material,input,,report,8,Smoke surrogate: dibutyl phthalate (DBP) vapour released from the heated source
+L0_m,input,m,report,8,Reference length Lo = source thickness (section 4.2)
+T0_K,input,K,report,8,Inlet air and wall temperature To
+Ts_K,input,K,report,8,Heated source temperature (the field files give T/To up to 1.5773 = 473.2 K)
+dbp_mass_flux_kg_m2_s,input,kg/(m2 s),report,8,DBP vapour mass flux from the source surface
+c_nuc,input,,report,8,Nucleation-rate enhancement factor for DBP (Eq. 20)
+n_size_nodes,input,count,report,8,"Particle size nodes (node 1 = DBP vapour molecule); diameters of nodes 2-45 in nodeDiameters.dat, 1.24 nm to 138.5 um"
+node_volume_ratio,input,,report,8,v_k / v_(k-1)
+sim_time_s,input,s,report,8,Simulated time at which all files are written (effective steady state)
+measurement_plane_xstar_Lo,input,Lo,report,8,Collection plane for the PSD: x* = 26 Lo downstream of the source downstream face
+domain_length_Lo,input,Lo,raw,8,Domain length from the grid file (x from 0 to 40)
+domain_height_Lo,input,Lo,raw,8,Domain height from the grid file (y from -3.41 to 3.41; report h = 6.82 Lo)
+rho_dbp_assumed_kg_m3,input,kg/m3,derived,8,Condensed DBP density used for psd_mass_conc_mg_m3: report Table 2 formula at 300 K
+grid_nx,input,count,raw,7,Grid points in x (field-file header; non-uniform)
+grid_ny,input,count,raw,7,Grid points in y
+geom_source_x_extent_Lo,input,Lo,raw,7,"Streamwise extent of the u = 0 block (heated source) in the velocity file, grid node to grid node (cell-centred, so ~1 cell short of 1 or 2.5)"
+geom_source_y_extent_Lo,input,Lo,raw,7,Cross-stream extent of the same block
+geom_source_x_upstream_face_Lo,input,Lo,raw,7,x of the first u = 0 column (inlet at x = 0)
+geom_source_x_downstream_face_Lo,input,Lo,raw,7,x of the last u = 0 column: origin of the report coordinate x* for the measurement plane
+psd_M0_number_conc_cm3,output,#/cm3,raw,6,"Moment M0 of the PSD file: sum over nodes 2-45 of the collected number density Q_k (report Eq. 33, u-weighted plane average at x* = 26). Same quantity name as PSI-101 sum_M0_number_conc_cm3, but flux-weighted, not a volume sample"
+psd_M1_mm_cm3,output,mm/cm3,raw,6,Moment M1 = sum Q_k d_k (PSI-101 sum_M1_mm_cm3)
+psd_volume_conc_um3_cm3,output,um3/cm3,raw,6,Particle volume concentration sum Q_k pi d_k^3 / 6
+psd_mass_conc_mg_m3,output,mg/m3,derived,6,psd_volume_conc times rho_dbp_assumed_kg_m3 (PSI-101 sum_M3_mass_conc_mg_m3); depends on that density assumption
+psd_count_mean_diam_um,output,um,raw,6,Count mean diameter M1/M0 (PSI-101 sum_count_mean_diam_um)
+psd_diam_avg_mass_um,output,um,raw,6,"Diameter of average mass (sum Q d^3 / sum Q)^(1/3), report Eq. 32 (PSI-101 sum_diam_avg_mass_um)"
+psd_geo_mean_diam_um,output,um,raw,6,"Geometric mean diameter exp(sum Q ln d / sum Q), directly from the discrete PSD"
+psd_sigma_g,output,,raw,6,"Geometric standard deviation exp(sqrt(sum Q (ln d - ln dg)^2 / sum Q)), directly from the PSD"
+psd_hc_sigma_g,output,,derived,6,"Geometric standard deviation from M0, M1, M3 with Hatch-Choate: ln^2 sg = [ln(M3/M0) - 3 ln(M1/M0)]/3 (PSI-101 sum_sigma_g). Differs from psd_sigma_g where the PSD is bimodal"
+psd_hc_geo_mean_diam_um,output,um,derived,6,"Geometric mean diameter from M0, M1, M3 with Hatch-Choate (lognormal), the method of PSI-101 sum_geo_mean_diam_um"
+psd_mode_diam_um,output,um,raw,6,"Diameter of the node with the largest Q_k (nodes are log-spaced, so this is the mode of dN/dlog d; node spacing is a factor 1.31 in d)"
+psd_mode_Q_m3,output,#/m3,raw,6,Q_k at that node
+psd_d_min_um,output,um,raw,6,Smallest node diameter with Q_k >= 100 m-3 (the lower edge of the report PSD figures)
+psd_d_max_um,output,um,raw,6,Largest node diameter with Q_k >= 100 m-3
+psd_n_local_maxima,output,count,raw,6,Strict local maxima of Q_k over nodes with Q_k >= 100 m-3 (a nucleation-node peak counts)
+psd_local_max_diams_um,output,um; list,raw,6,Diameters of those maxima
+psd_number_frac_gt_20um,output,fraction,raw,6,Share of M0 in nodes with d > 20 um
+psd_volume_frac_gt_20um,output,fraction,raw,6,Share of particle volume in nodes with d > 20 um (the large-particle mode the report discusses)
+psd_number_frac_lt_0p4um,output,fraction,raw,6,Share of M0 in nodes with d < 0.4 um
+wake_area_Lo2,output,Lo2,raw,7,Area of the recirculating wake: connected u < 0 region touching the grid column just behind the source downstream face
+wake_length_Lo,output,Lo,raw,7,Streamwise length of that region from the downstream face
+wake_y_min_Lo,output,Lo,raw,7,Lowest y of the wake region
+wake_y_max_Lo,output,Lo,raw,7,Highest y of the wake region
+wake_y_centroid_Lo,output,Lo,raw,7,Area centroid height of the wake region (0 = symmetric)
+reverse_flow_area_other_Lo2,output,Lo2,raw,7,Area of all other u < 0 regions (recirculation along the walls or above the source)
+field_u_max_over_Uo,output,,raw,7,Largest u/Uo in the fluid
+field_u_min_over_Uo,output,,raw,7,Most negative u/Uo (strongest reverse flow)
+field_v_max_abs_over_Uo,output,,raw,7,Largest |v|/Uo
+plane_collected_Q_cm3,output,#/cm3,raw,7,"Report Eq. 33 recomputed from the fields: (1/h) int (u/Uo) Q dy on the plane, trapezoid rule; a recomputation of psd_M0_number_conc_cm3"
+plane_y_centroid_Lo,output,Lo,raw,7,Particle-flux-weighted mean height on the plane: int y u Q dy / int u Q dy (0 = centre line; > 0 = lifted by buoyancy)
+plane_upper_half_number_frac,output,fraction,raw,7,Share of the particle number flux through the plane above the centre line
+plane_Q_max_m3,output,#/m3,raw,7,Largest number density on the measurement plane (grid column nearest x* = 26)
+plane_y_at_Q_max_Lo,output,Lo,raw,7,y of that maximum
+field_numden_peak_m3,output,#/m3,raw,7,"Largest particle number density anywhere (NumDen file holds log10 of #/m3, nodes 2-45)"
+field_numden_peak_x_Lo,output,Lo,raw,7,x of that point
+field_numden_peak_y_Lo,output,Lo,raw,7,y of that point (walls at +-3.41; +3.41 = on the upper wall)
+field_nucrate_peak_m3s,output,1/(m3 s),raw,2,Largest nucleation rate (NucRate file holds log10)
+field_T_peak_K,output,K,raw,2,"Largest temperature (Temperature file holds T/To, To = 300 K)"
+field_T_outlet_centerline_K,output,K,raw,2,Temperature at the outlet (x = 40 Lo) on the centre line
+field_T_outlet_max_K,output,K,raw,2,Largest temperature on the outlet
+field_T_outlet_flowmean_K,output,K,raw,2,u-weighted mean temperature on the outlet (no density weighting)
+field_vapor_mf_peak,output,mass frac.,raw,2,Largest DBP vapour mass fraction (SpeciesMF / VaporMF file)
+field_vapor_mf_outlet_max,output,mass frac.,raw,2,Largest DBP vapour mass fraction on the outlet
+vapor_outlet_over_near_wake_flux,output,fraction,raw,2,int u Y dy at the outlet over the same 1 Lo behind the source (no density weighting): rough share of the vapour not yet converted to particles
+field_dam_peak_um,output,um,raw,2,"Largest diameter of average mass in the field (DAM file, m)"
+field_vort_max,output,,raw,2,Largest dimensionless vorticity (Vort file)
+field_vort_min,output,,raw,2,Most negative dimensionless vorticity
+report_mode_diam_um,output,um,report,7,"Most frequent particle size stated in the Final Report text (""approximately"")"
+report_second_mode_diam_um,output,um,report,4,Second local maximum stated in the report
+report_max_diam_um,output,um,report,3,Upper size limit stated in the report (no particles above)
+report_nucrate_peak_m3s,output,1/(m3 s),report,2,Peak nucleation rate stated in section 4.6 (order of magnitude)
+report_peakQ_ratio_vs_base,output,,report,1,"Peak PSD number density relative to the base case, as stated (1MG-NT vs 1MG)"
+report_psd_note,output,text,report,8,"What the report says about this case, section number first (paraphrased)"
+psd_second_max_diam_um,output,um,raw,5,Diameter of the highest local maximum other than the mode (the second mode); blank if unimodal
+psd_second_max_Q_m3,output,#/m3,raw,5,Q_k at that maximum
+psd_vapor_node1_m3,output,#/m3,raw,2,Node 1 (DBP vapour monomers) collected at the plane; only the NS and NoTF PSD files include node 1
+plane_vs_psd_M0_rel,check,,derived,5,(plane_collected_Q_cm3 - psd_M0_number_conc_cm3) / psd_M0_number_conc_cm3
+legacy_psd_M0_number_conc_cm3,check,#/cm3,raw,1,"Same as psd_M0 from the older Raw Data copy of 8cmGravityPSD.dat (PSI category Legacy), which differs from the Analyzed Data copy"
+legacy_psd_mode_diam_um,check,um,raw,1,Mode diameter from that legacy file
+legacy_psd_diam_avg_mass_um,check,um,raw,1,Diameter of average mass from that legacy file
+raw_notes,check,text,raw,7,File-format notes and gaps: which outputs have no file for this case
+psd_peakQ_ratio_vs_base,check,,derived,2,psd_mode_Q_m3 of this case over that of its base case (compare report_peakQ_ratio_vs_base)

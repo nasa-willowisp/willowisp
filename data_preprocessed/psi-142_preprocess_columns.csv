@@ -1,0 +1,45 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,derived,6741,D<Data ID>-<series label>-<point number>: one data point of one curve in the PSI-142 workbook
+data_id,id,,table,6741,"PSI table Data ID (= workbook sheet ""data ID n""): which paper figure the point belongs to"
+series_label,id,,raw,6741,"Curve label as written in the workbook sheet (fuel, O3 level, Xf, or temperature/O3 case); for Data ID 5 prefixed PLIF/T"
+point_index,id,,raw,6741,"Order of the point within its curve, as listed in the sheet"
+sheet,id,,raw,6741,Workbook sheet
+sheet_cells,id,,raw,6741,"Sheet cells of x;y (chart7 cache = x taken from the chart, not the sheet)"
+Data ID,id,,table,6741,"PSI experimental table, verbatim"
+Data Description,id,text,table,6741,"PSI experimental table, verbatim"
+Reference Publication Link,id,,table,6741,"PSI experimental table, verbatim (IDs 7 and 8 point to wrong DOIs: see doi_corrected)"
+Figure ID in Reference,id,,table,6741,"PSI experimental table, verbatim: figure number in the paper"
+wb_publication,id,text,raw,6741,"Citation in the workbook sheet ""data summary"""
+wb_figure,id,,raw,6741,"Figure number in the workbook sheet ""data summary"""
+wb_description,id,text,raw,6741,"Description in the workbook sheet ""data summary"" (IDs 1 and 2: ozone labels swapped, see table_vs_workbook)"
+doi_corrected,id,,derived,2912,"Correct DOI where the table link is wrong (from the workbook citation, checked on OpenAlex)"
+data_kind,id,,raw,6741,"experiment for every point: chart series are named (Exp)/Exp. where named, and the profile data are measurements (PLIF, thermometry, chemiluminescence). No simulation curves are in the workbook"
+chart_series,id,,raw,6741,"Name of the Excel chart series whose cached values equal this curve (some names are stale copies, e.g. Data ID 6 series named Xf = 0.0419 / Xf = 0.009 hold the nC10 / nC7 curves)"
+chart_title,id,text,raw,6741,"Chart title and axis titles of the chart on the sheet, as written"
+fuel,input,,raw,6741,"Fuel label: sheet series label (IDs 1-3, 6), chart title (ID 4 DME), chart text boxes (IDs 7-8 nC12), external-link path ""DBE Multistage flames"" and the review (ID 5 DBE)"
+fuel_name,input,,derived,6741,Fuel name spelled out from the label
+flame_regime,input,cool/hot,raw,104,"Flame whose limit is measured: cool (CFE) or hot (HFE), from chart titles and series names; blank for profiles (regime of each profile not stated in the workbook)"
+measured_quantity,input,text,derived,6741,What the output of this row is
+Y_fuel,input,mass frac.,raw,95,"Fuel mass fraction in the fuel stream: sheet header Yf, chart axis YF; review Fig. 49a axis ""Fuel Mass Fraction, YF"""
+O3_pct_low,input,%,raw,6732,"Ozone level: chart titles (ID 1 ""2.7-4.6% O3"" range, IDs 2-3 ""0% O3""), sheet labels (ID 5, mol.%), chart text boxes (IDs 6-8, 3.8 %). Reference gas (% of O2 or of the oxidizer) not stated"
+O3_pct_high,input,%,raw,6732,Upper end of the ozone range (equal to O3_pct_low when a single value is given)
+configuration,input,text,raw,63,"Counterflow streams: ""N2 vs DME/O2/O3"" (chart 4 title, premixed DME/O2/O3 against N2); ""Fuel/N2 vs O2"" (IDs 2-3, review Fig. 49a). Blank where not stated"
+oxidizer,input,,paper,54,"Oxidizer stream: O2 for the 0 % O3 n-alkane sets (review Fig. 49a ""Fuel/N2 vs O2""). Blank where no source states it"
+strain_rate_s,input,1/s,raw,6646,"Strain rate: ID 4 set values (sheet column a; chart axis aExtinction (s-1)); IDs 5-8 approximate value from the chart text boxes (a ~ 55, 46, 60 s-1)"
+T_N2_stream_K,input,K,raw,9,ID 4: N2 stream temperature (chart title TN2 = 550 K)
+T_mix_stream_K,input,K,raw,9,ID 4: DME/O2/O3 mixture stream temperature (chart title Tmix = 300 K)
+X_fuel,input,mole frac.,raw,3460,"Fuel mole fraction Xf: ID 5 from the chart text boxes (0.129 PLIF, 0.157 thermometry), ID 7 from the sheet series label, ID 8 from the sheet (chart axis ""Fuel mole fraction, Xf""). Which stream it is diluted in is not stated"
+position_cm,input,cm,raw,6623,"Position along the burner axis. ID 5: distance from the fuel nozzle (chart axis); ID 7: axial distance [cm]; ID 6: sheet header distance[cm], but the chart axis says normalized (see table_vs_workbook)"
+position_axis,input,text,raw,6623,"x-axis title of the chart, verbatim"
+T1_K,input,K,raw,6075,"IDs 6-7: temperature labelled T1 on the chart (550 K, 600 K). Which stream T1 is, is not stated in the workbook (paper not retrieved)"
+series_T_K,input,K,raw,14,"ID 8: temperature in the series label (550 / 600; chart legend ""550K (Exp.)""). Presumably the same T1 as IDs 6-7, not stated"
+a_ext_s,output,1/s,raw,95,IDs 1-3: extinction strain rate at the given fuel mass fraction (sheet aCFE / aHFE (1/s))
+phi_ext,output,,raw,9,ID 4: equivalence ratio at extinction at the given strain rate (sheet phi_HFE / phi_CFE; chart axis Equivalence Ratio)
+CH2O_PLIF_signal,output,a.u.,raw,498,ID 5: CH2O PLIF signal (sheet [a.u.]; chart axis says [counts])
+temperature_K,output,K,raw,50,ID 5: measured temperature profile
+chemi_signal_counts,output,counts,raw,6075,IDs 6-7: chemiluminescence signal
+T_max_K,output,K,raw,14,ID 8: maximum flame temperature (sheet T_max [K])
+chart_cache_agrees,check,yes/no,derived,6741,The Excel chart cache holds the same x and y as the sheet for this point (to 1e-9)
+table_vs_workbook,check,text,derived,6691,"Disagreements between the PSI table, the workbook summary sheet, sheet headers and chart titles"
+row_notes,check,text,derived,2122,"Point-level notes: swapped or missing sheet columns, duplicated values"
+strain_rate_approx,check,yes,raw,6637,strain_rate_s is an approximate figure annotation (a ~ ...)

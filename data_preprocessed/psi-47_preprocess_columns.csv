@@ -1,0 +1,70 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,derived,8,Test point: TP1-TP5 as numbered in the 30-day / final reports; BAG1-BAG3 = the three ARD sample bags of 2006 GMT 233
+date,id,date,raw,8,Test date from the instrument log header (StartDate)
+gmt_day,id,day of year,derived,8,Day of year of that date
+campaign,id,,report,8,"DAFT-1/2 (Increment 10, P-Trak + DustTrak only, no sample material on board) or DAFT-3 (Increment 13, with the sample generating and filtering hardware)"
+in_table,id,yes/no,table,8,"The test point belongs to a session row of the PSI experimental table (the table has session rows, not test rows)"
+log_test_id,id,,raw,8,TestID of the instrument logs that hold this test point (both instruments use the same number; logs 6 and 7 were recovered after the hardware returned)
+Session Name,id,,table,4,"PSI table, verbatim: session row this test point belongs to (session-level)"
+Actual Day,id,,table,4,"PSI table, verbatim (session-level). D1 says GMT 54 although 22 Feb 2005 is day 53"
+Hardware Description,input,text,table,4,"PSI table, verbatim (session-level). Describes DAFT-1 (D1) or DAFT-2 (D2) hardware only, although both instruments logged in both sessions"
+Sample Material,input,text,table,4,"PSI table, verbatim (session-level). Says ARD for both 2005 sessions; the reports say no sample material was on board in 2005 (cabin air and Velcro debris were sampled)"
+Sampled Location,input,text,table,4,"PSI table, verbatim (session-level)"
+sample_type,input,,report,8,"What was sampled: cabin air, Velcro debris (crew mating/demating Velcro at the inlet), or ARD aerosol from a sample bag"
+location,input,text,report,5,Where the inlet was (30-day report sessions section; TIMING sheet of flight data 063.xls for TP2/TP3). Blank where no source states it
+ptrak_unit,input,,raw,8,"Particle counter used: modified P-Trak-01, S/N 8525-03031002 (log header). DAFT-4 (unmodified P-Trak) was never run"
+dusttrak_serial,input,,raw,8,DustTrak serial number (log header)
+alcohol_wick,input,,report,8,P-Trak alcohol wick: S/N 01 (wick S/N 02 container could not be opened in 2006; S/N 01 was the wick launched with DAFT-1 in 2004/05)
+log_interval_s,input,s,raw,8,"Logging interval of both instruments (Headers sheet, Log Interval 00:01)"
+ptrak_time_constant_s,input,s,raw,8,P-Trak time constant (log header)
+dusttrak_time_constant_s,input,s,raw,8,DustTrak time constant (log header)
+ptrak_log_duration_s,input,s,raw,8,Duration of the whole P-Trak log holding this test point (header); logs 6 and 7 also hold other activity
+dusttrak_log_duration_s,input,s,raw,8,Same for the DustTrak log
+n_velcro_periods,input,count,raw,1,TP2: number of Velcro mate/demate periods (TIMING sheet)
+dusttrak_2p5um_impactor,input,yes/blank,report,3,2.5 micron impactor installed on the DustTrak inlet (stated for the GMT 233 session only)
+daft_impactor,input,yes/blank,report,3,"Sample extracted through the DAFT Impactor (large-particle filter, about 50 % efficient)"
+ard_dust_holder_g,input,g,report,3,ARD (fine) in the Dust Holder used to fill the bag; about 10 % (about 25 mg) is estimated to reach the bag
+sample_bag_L,input,L,report,3,"Mylar sample bag volume, filled with ISS GN2"
+fill_valve_toggles,input,count,report,3,Toggles of the fill valve used to blow dust into the bag
+ptrak_record_median_pt_cc,output,pt/cc,raw,5,Median of the whole P-Trak log (includes HEPA zero checks). TP1-TP5 only
+ptrak_record_max_pt_cc,output,pt/cc,raw,5,"Highest P-Trak reading in the whole log, values above the 500,000 pt/cc instrument limit dropped. TP1-TP5 only"
+dusttrak_record_median_mg_m3,output,mg/m3,raw,5,Median of the whole DustTrak log. TP1-TP5 only
+dusttrak_record_max_mg_m3,output,mg/m3,raw,5,Highest DustTrak reading in the whole log. TP1-TP5 only
+ptrak_win_mean_pt_cc,output,pt/cc,raw,6,Mean P-Trak count over the sampling window (see ptrak_win_start_s / end_s and window_source)
+ptrak_win_median_pt_cc,output,pt/cc,raw,6,Median over the same window
+ptrak_win_max_pt_cc,output,pt/cc,raw,6,Highest reading in the window
+ptrak_win_sd_pt_cc,output,pt/cc,raw,6,Standard deviation (population) in the window
+dusttrak_win_mean_mg_m3,output,mg/m3,raw,6,Mean DustTrak mass concentration over its sampling window
+dusttrak_win_median_mg_m3,output,mg/m3,raw,6,Median over the same window
+dusttrak_win_max_mg_m3,output,mg/m3,raw,6,Highest reading in the window
+dusttrak_win_sd_mg_m3,output,mg/m3,raw,6,Standard deviation (population) in the window
+report_note,output,text,report,8,What the 30-day / final reports and the ICES 2005-01-2930 paper say about this test point or session
+velcro_ptrak_peaks_pt_cc,output,pt/cc; list,raw,1,TP2: highest P-Trak reading from each Velcro start to 30 s after its stop
+velcro_dusttrak_peaks_mg_m3,output,mg/m3; list,raw,1,TP2: same for the DustTrak
+count_per_mass_ptcc_per_mgm3,output,pt/cc per mg/m3,derived,3,Bags only: ptrak_win_mean / dusttrak_win_mean (DustTrak too close to zero for the cabin-air tests)
+mass_per_particle_g,output,g,derived,3,"Bags only: dusttrak_win_mean x 1e-9 / ptrak_win_mean (team method, Logged Data Summary sheet)"
+d_equiv_um,output,um,derived,3,Bags only: diameter of a sphere of that mass at 1 g/cm3 (team assumption)
+mass_slope_vs_ground,output,ratio,derived,3,"Bags only: (dusttrak/ptrak) on orbit divided by the 1-g ground slope 0.000769 mg/m3 per pt/cc (team spreadsheet, ground tests May 2003); >1 = heavier average particle than on Earth"
+vd_n_readings,output,count,report,3,Bags only: readings voiced down by the crew every 30 s (ISS_Daft_Aug21_0611zgy time hist.xls)
+vd_ptrak_mean_pt_cc,output,pt/cc,report,3,Mean of the voiced-down P-Trak readings
+vd_ptrak_min_pt_cc,output,pt/cc,report,3,Lowest voiced-down P-Trak reading
+vd_ptrak_max_pt_cc,output,pt/cc,report,3,Highest voiced-down P-Trak reading
+vd_dusttrak_mean_mg_m3,output,mg/m3,report,3,Mean of the voiced-down DustTrak readings
+vd_dusttrak_min_mg_m3,output,mg/m3,report,3,Lowest voiced-down DustTrak reading
+vd_dusttrak_max_mg_m3,output,mg/m3,report,3,Highest voiced-down DustTrak reading
+vd_mass_per_particle_g,output,g,derived,3,Same as mass_per_particle_g from the voiced-down means (the numbers in the 30-day report Figure 5)
+vd_d_equiv_um,output,um,derived,3,Same as d_equiv_um from the voiced-down means
+ptrak_log_start_clock,check,hh:mm:ss,raw,8,"Instrument clock at log start (drifting; about 52 min apart between the two instruments in 2005, not GMT)"
+dusttrak_log_start_clock,check,hh:mm:ss,raw,8,"Same, DustTrak"
+ptrak_events_s,check,s; list,raw,3,"P-Trak event times, s after log start (TIMING sheet; TP1 from report Figure 1)"
+dusttrak_events_s,check,s; list,raw,3,DustTrak event times (TIMING sheet; TP1 from report Figure 2)
+ptrak_win_start_s,check,s after log start,raw,6,First second of the P-Trak sampling window (second 1 = first sample)
+ptrak_win_end_s,check,s after log start,raw,6,Last second of the P-Trak window
+dusttrak_win_start_s,check,s after log start,raw,6,First second of the DustTrak window
+dusttrak_win_end_s,check,s after log start,raw,6,Last second of the DustTrak window
+window_source,check,text,derived,8,How the sampling window was set
+raw_notes,check,text,derived,7,"Glitches, file disagreements, window caveats"
+vd_gmt_first,check,GMT,report,3,GMT of the first voiced-down reading with a time
+vd_gmt_last,check,GMT,report,3,GMT of the last voiced-down reading
+team_d_logged_um,check,um,report,3,Particle diameter the team computed from the logged data (Logged Data Summary sheet)
+team_d_voice_um,check,um,report,3,"Particle diameter the team computed from the voiced-down data (Voice Down Data Summary sheet, 30-day report Figure 5)"

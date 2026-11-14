@@ -1,0 +1,68 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,table,129,Test number: PI initial + number from the initial matrix; a/b = two runs of the same sample on one day
+tbl PI,id,,table,129,Principal investigator whose matrix the test belongs to
+tbl Test #,id,,table,129,Test number as written in the table
+tbl Date,id,m/d/yyyy,table,129,"Actual date (video display is one day later). Verbatim, including the 2018 year typo for T9 and T18 (the report has it for F4 too)"
+tbl GMT,id,day of year,table,129,GMT day of year (2014; 2016 for O20-O22)
+tbl Sample #,id,,table,129,Sample number; m/M = sample with built-in igniter; one sample can serve several tests
+in_appendix_A,id,yes/no,report,129,"Test found in the Summary Report Appendix A matrices (O20-O22, run in 2016, are not)"
+date,id,date,derived,129,"Test date: table Date, or the GMT day where the Date has the 2018 year typo (T9, T18); O10 keeps its Date because its table GMT (213) is the error"
+appx_asrun_no,id,,report,126,As-run test number (Appendix A)
+tbl Fuel Sample Material,input,text,table,129,Material and size as written
+tbl Flow restrictor,input,0/1/2,table,129,"Perforated plates on the inlet: 0 = highest flow range, 2 = lowest"
+tbl Fan display,input,text,table,116,"Fan voltage x10 on the video display, and/or control-box pot settings (10 = max), in the order used; may include the setting at extinction or blowoff (so it carries some outcome)"
+tbl Air display,input,cm/s; text,table,125,"Duct anemometer reading on the video display, in the order used (~1 min response); may include the reading near extinction"
+tbl Calibrated  initial O2 % by vol,input,vol %,table,129,Work-volume O2 before the test: CSA-CP reading + daily offset to the ISS MCA
+tbl Initial CO2 % by vol,input,vol %,table,129,CDM CO2 before the test
+tbl Initial CO (ppm),input,ppm,table,129,CSA-CP CO before the test
+geometry,input,,derived,129,"rod / thin film / thick slab / fabric sheet / spherical section / candle, from the material text and the PI"
+fuel,input,,derived,129,"PMMA, SIBAL (75/25 cotton/fiberglass), Nomex III or Japan wax"
+thickness_mm,input,mm,derived,42,Film/slab thickness from the material text (micron / 1000)
+width_cm,input,cm,derived,69,Sample width from the material text (nominal; Table 7.1 gives 2.2 / 1.2 cm for the SIBAL samples)
+flow_config,input,,derived,124,"Opposed / Concurrent / Stagnation (Appendix A; its header calls the column ""Sample distance"" but the values are the flow configuration)"
+igniter,input,,report,120,Igniter as listed in Appendix A (Integral = built into the sample; ~N = igniter number)
+air_cm_s_sequence,input,cm/s; list,derived,123,"Numbers in the Air display cell in order, without values in parentheses or marked pot; ""<1"" kept. A flow history, not a single setting"
+air_cm_s_first,input,cm/s,derived,122,First Air display value: the flow at ignition in most tests
+O2_init_pct,input,vol %,derived,129,Calibrated initial O2 as a number
+sides_burned_table,input,1/2,derived,6,One- or two-sided slab burn when the material text says so
+rep_thickness_mm,input,mm,report,20,"Slab thickness, Summary Report Table 5.1 (Miller)"
+rep_width_cm,input,cm,report,20,"Slab width, Table 5.1"
+rep_sides_burned,input,1/2,report,20,"One or two sides burning, Table 5.1"
+rep_velocity_cm_s,input,cm/s; list,report,20,"Opposed-flow velocities at which spread was tracked, Table 5.1"
+rod_diameter_mm,input,mm,derived,54,"Rod diameter: 1/4 in = 6.35, 3/8 in = 9.525, 1/2 in = 12.7 mm (Appendix A gives the same mm values)"
+pmma_color,input,,derived,54,clear or black (rods; from the material text)
+rep71_width_cm,input,cm,report,27,"Measured SIBAL sample width, Table 7.1"
+rep71_flow_cm_s,input,cm/s; list,report,27,"Flow at ignition and, after the change, the flow it was set to (Table 7.1 ""10 to 2.2""); the last value is the flow at quench in quenched tests"
+sphere_diameter_cm,input,cm,derived,2,Spherical-section diameter from the material text
+tbl Calibrated final O2 % by vol,output,vol %,table,129,"Same, after the test. Verbatim: B2, P22a, P22b, T28a, T28b hold impossible values (formula slip, see notes); use O2_final_pct"
+tbl Final CO2 % by vol,output,vol %,table,128,CDM CO2 after the test
+tbl Final CO (ppm),output,ppm,table,128,CSA-CP CO after the test; OR / over = over range (> 1000 ppm)
+O2_final_pct,output,vol %,derived,124,"Calibrated final O2 as a number; impossible table values replaced by O2_final_corrected_pct, blank otherwise"
+dO2_consumed_pct,output,vol % points,derived,124,O2_init_pct - O2_final_pct (oxygen consumed by the burn in the 250 L work volume; repeated burns start from the previous end state)
+dCO2_pct,output,vol % points,derived,121,Final - initial CO2
+dCO_ppm,output,ppm,derived,118,Final - initial CO (blank when over range)
+appx_window_s,output,s,report,14,End minus start of appx_time_window when both are given (approximate test duration)
+appx_observations,output,text,report,126,"Appendix A ""Test observations and anomalies (ignited, spread, extinguished, burn time, color)"", verbatim apart from line joins"
+ignition,output,yes/brief/no,derived,124,yes = sustained flame; brief = flame only with the igniter or a flash that went out; no = did not ignite. Coded by hand from appx_observations (table text for O20-O22); blank when not stated
+end_mode,output,category,derived,87,"How the flame ended: self_extinguished (went out at a finite flow: quench / low-flow or radiative extinction), blowoff, flow_off (fan turned off), burnout (whole sample burned), crew_ended. Coded by hand from the observations; blank when not stated"
+blowoff_attempt,output,,derived,18,"blew off / did not blow off, for tests where the flow was raised to blow the flame off"
+rep_spread_rate_mm_s,output,mm/s; list,report,18,"Flame spread rate at each of those velocities, same order, Table 5.1"
+rep_burn_time_min,output,min,report,20,"Burn time, Table 5.1"
+obs_burn_time_min,output,min,report,7,"Burn time stated in the observations (""25-min burn"", ""burned for 9 min"")"
+O2_final_corrected_pct,output,vol %,derived,2,Only P22b and T28b (table final O2 impossible): Appendix A sensor final O2 + the calibration offset of the a-run of the same sample that day. Calibrated minus sensor O2 is the same before and after the test in all 119 Appendix A rows with four readings
+rep71_comment,output,text,report,20,"Table 7.1 outcome: Quenched, Blow-off, No blowoff, No ignition, Reused ..."
+tbl Radiometer gain   (1000   250   50   10),check,,table,129,Uncalibrated radiometer gain setting
+tbl Total Frames Shot,check,count,table,129,Nikon still frames shot (test and post-burn)
+flow_config_source,check,,derived,124,Where flow_config came from
+appx_time_window,check,video time,report,53,Approximate start and end time as written in Appendix A (video display time); often blank
+appx_sensor_O2_init,check,vol %,report,126,Uncorrected CSA-CP initial O2 (Appendix A)
+appx_sensor_O2_final,check,vol %,report,126,Uncorrected CSA-CP final O2 (Appendix A)
+outcome_source,check,,derived,129,Text the ignition / end_mode coding was read from
+notes,check,text,derived,14,"Date typos, impossible values, corrections made, inconsistencies"
+table_vs_report,check,text,derived,8,Cells where Appendix A and the PSI table disagree
+rep_spread_note,check,,report,2,Table 5.1 says the flame was not tracked
+rep_O2_init,check,vol %,report,20,Initial O2 in Table 5.1 (compare with the table column)
+rep_O2_final,check,vol %,report,20,Final O2 in Table 5.1
+rep71_gmt,check,day,report,27,GMT day in Table 7.1 (T'ien)
+rep71_O2,check,vol %,report,27,O2 in Table 7.1
+rep71_o2_footnote,check,,report,2,Table 7.1 footnote on the O2 reading

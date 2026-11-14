@@ -1,0 +1,63 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,raw,343,Test point ID without spaces: YYDDD + letter + digit
+Day,id,,table,333,Test-day index in the table
+Test,id,,table,343,Test ID as written in the table
+date,id,date,derived,343,Test day from the YYDDD part of the ID (GMT day of year; not rolled over at midnight)
+raw_folder,id,,raw,337,PSI Raw Data category / day folder
+in_table,id,yes/no,table,343,Row exists in the PSI experimental table
+raw_data_csv,id,yes/no,raw,343,A <test>_data.csv (125 Hz sensors) exists
+raw_tp_txt,id,yes/no,raw,343,A <test>_TP.txt (event log) exists
+ignition_gmt,id,GMT,raw,292,TP.txt 'Ignition and retraction' time stamp
+paper_test_label,id,,paper,7,"Test label in Kim et al. (2023), Table 2"
+Flame Type,input,,table,343,Normal or inverse
+Fuel,input,,table,342,Fuel bottle (normal) or chamber fuel (inverse)
+X_ambient before,input,mole frac.,table,333,Chamber XO2 (normal) or fuel mole fraction (inverse) before the test
+approx p (bar),input,bar,table,333,Approximate chamber pressure
+X_burner,input,mole frac.,table,333,Burner stream: Xf (normal) or XO2 (inverse)
+m_reactant (mg/s),input,mg/s,table,333,mHC (normal) or O2 flow rate (inverse)
+mHC burned (mg/s),input,mg/s,table,154,Inverse flames: fuel burned if all supplied O2 reacts (O2 flow / stoichiometric ratio)
+TFP,input,Yes/No,table,333,Thin-filament pyrometry fibres in use
+Tad (K),input,K,table,333,"Adiabatic flame temperature, computed by the science team"
+Zst,input,,table,333,Stoichiometric mixture fraction at the chamber composition before the test
+burner_T_start_C,input,C,raw,338,Burner thermocouple at the start of the record
+calc_p_start_psia,input,psia,calc,340,Chamber pressure before the test point
+calc_X_ambient_start,input,mole frac.,calc,340,Chamber composition before the test: O2 (normal flames) or fuel (inverse flames)
+paper_mHC_mg_s,input,mg/s,paper,7,Fuel flow quoted in the paper
+Cool flame?,output,text,table,8,Filled where a cool flame was reported
+X_ambient after,output,mole frac.,table,333,"Same, after the test"
+Hot ignition,output,,table,333,Hot flame ignited: yes / no / flash
+burn time (sec),output,s,table,329,Hot-flame burn time
+Self-ext or flow term,output,SE/FT,table,333,"SE = self-extinguished, FT = flow terminated"
+Peak burner T (C),output,C,table,332,Peak burner temperature
+Flame color,output,text,table,144,Inverse table only: flame colour seen on video
+Comments,output,text,table,83,Free-text comments of the test team
+ignited_raw,output,category,raw,338,yes = sustained flame (PMT light outlasting the igniter plus burner heating); brief = a flame of a few seconds; no = no flame; no or brief = cannot tell a flash from the igniter glow (tests without the standard radiometer array)
+flame_duration_s,output,s,raw,266,"Longest continuous PMT light = hot-flame burn time. It can include 1-2 s of igniter glow, so for brief flames it is an upper bound"
+n_flame_segments,output,count,raw,266,"Number of separate light segments (re-ignitions, oscillation drop-outs)"
+flame_span_s,output,s,raw,6,First light to last light when there are several segments
+dark_gaps_s,output,s; list,raw,6,Dark time between successive light segments
+flow_duration_s,output,s,raw,336,Time the burner flow setpoint was above zero (the software or operator cuts it)
+flame_out_minus_flow_off_s,output,s,raw,265,Final flame-out minus flow cut-off; negative = went out with gas still flowing
+end_type_raw,output,SE/FT,raw,266,SE = went out by itself at least 1 s before the flow was cut; FT = burned until the flow was cut
+end_detail,output,text,raw,266,"What ended the flame or the flow (burner temperature limit, extinction detection, planned end)"
+software_extinction_detected,output,yes/no,raw,305,TP.txt has an 'Extinction detected' stamp
+tp_failure_reason,output,text,raw,19,TP.txt 'Test Point Failure' reason
+burner_T_peak_C,output,C,raw,338,Highest burner thermocouple reading
+burner_T_at_flame_out_C,output,C,raw,266,Burner thermocouple when the last light went out
+burner_T_peak_s_after_flame_on,output,s,raw,229,Time from first flame light to the peak burner temperature
+ops_ignite,output,Yes/No,calc,340,Ignition call made during operations (Chamber Calculator column Ignite)
+calc_reactant_SL,output,std L,calc,336,"Gas sent through the burner during the test point: fuel (normal) or oxidizer (inverse); 0 C, 760 torr"
+calc_N2_SL,output,std L,calc,154,N2 sent through the burner N2 MFC during the test point
+calc_p_end_psia,output,psia,calc,340,Chamber pressure after the test point
+calc_X_ambient_final,output,mole frac.,calc,340,"Same, after the test (calculator estimate from the gas burned)"
+paper_n_cool_flames,output,count,paper,7,Cool flames reported at this test point
+paper_cool_flame_duration_s,output,s; list,paper,7,Cool-flame duration
+paper_r_hot_flame_mm,output,mm; list,paper,7,Hot-flame radius before extinction (thesis Table 4.2)
+paper_r_cool_flame_mm,output,mm; list,paper,6,Cool-flame radius
+paper_rhf_over_rcf,output,; list,paper,6,Hot-to-cool flame radius ratio
+paper_Z_cf,output,; list,paper,6,Mixture fraction at the cool flame (thesis Table 4.2)
+pmt_saturated,check,,raw,266,PMTs saturated for more than half of the flame
+raw_notes,check,text,raw,34,"File naming problems, missing TP file, flame-out outside the record, ID typos"
+calc_burn_fraction,check,0-1,calc,340,Share of the burner gas the calculator assumed burned (1 when Ignite = Yes)
+table_vs_raw,check,text,derived,11,Filled where the table and the raw data disagree
+paper_source,check,text,paper,7,Where the paper_* values come from

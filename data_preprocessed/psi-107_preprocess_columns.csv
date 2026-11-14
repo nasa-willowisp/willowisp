@@ -1,0 +1,76 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,derived,581,"D<GMT day>-<nn>: master-sheet flame record nn of that day, in sheet order; SPnn_<TP>: smoke point nn of the smoke point datasheet with its TP label"
+row_kind,id,,derived,581,flame_record (one line of the master sheet: a video reading or a Nikon still set of one flame condition) or smoke_point (one smoke point read from the video)
+in_table,id,yes/no,table,581,Row exists in the PSI experimental table
+table_row,id,,table,469,Line number in the PSI table CSV (header = line 1)
+master_row,id,,raw,526,"Excel row number in 'Spice Flight Test Data II modified.xls', sheet 'Data record of Video and Stills'"
+burn_id,id,,derived,578,One ignition (same GMT day and GMT ignition text in the master sheet). Smoke point rows get it only when their ignition time matches a master burn within 5 s
+master_test_no,id,,raw,193,"Master sheet 'No.' (test point number used in image file names), as written; for smoke point rows the datasheet 'No.'"
+record_gmt,id,GMT,raw,578,Master 'GMT data' / datasheet 'GMT data': time of the reading or of the first Nikon frame
+GMT date,id,GMT day,table,469,"Day of year 2009, as written"
+GMT ignition,id,GMT,table,469,"As written: hh:mm:ss or hh.mm.ss; 'Ku LOS', 'LOS', 'no ku', 'n/a' where no downlink"
+GMT  Flame Off ,id,GMT,table,458,As written (header spacing kept)
+nikon_images,id,,raw,337,"NASA image IDs (ISS0xxE0xxxxx) of the Nikon still set, from the master sheet; ;-separated"
+record_type,id,,raw,581,video = has a radiometer reading (video overlay log); still = Nikon still set only; video+still = both on one line (GMT 052 onward); other = neither
+same_moment_smoke_point,id,,derived,21,"For master records: the smoke point row(s) read within 10 s at the same fuel display (+-3), i.e. the same flame condition"
+sp_tp_label,id,,raw,55,"Smoke point datasheet TP label (E=ethylene, P=propane or propylene, 75P/50P = propylene/N2; 16/7/4 = 1.6/0.76/0.41 mm burner). P16-1 etc. occur twice (propane GMT 048 and propylene)"
+sp_gmt_ignition,id,GMT,raw,55,Smoke point datasheet GMT ignite
+sp_gmt_flame_off,id,GMT,raw,55,Smoke point datasheet GMT flame off
+sp_gmt_date,id,GMT day,raw,55,Smoke point datasheet GMT date
+sp_nearest_record,id,,derived,55,"test_id of the closest-in-time master record of the same day, fuel and burner"
+Fuel,input,,table,469,As written ('75 % Propylene' and '75% Propylene' both occur)
+Nozzle (mm),input,mm,table,469,"Burner inner diameter as written (1.6002, 0.762, 0.4064)"
+Fuel Rate (sccm),input,sccm,table,457,As written. Wrong for the 36 GMT 119/136 75% propylene rows (methane K factor used); see fuel_rate_sccm_corr
+Fuel Rate (mg/s),input,mg/s,table,457,"As written (computed by the team with 24.63 L/mol, about 27 C, not the 21.1 C MFC standard; wrong on GMT 119/136 75% propylene)"
+HC Fuel Rate (mg/s),input,mg/s,table,469,"Hydrocarbon part of the fuel rate, as written"
+Air Rate (cm/s),input,cm/s,table,444,"As written = 0.9402 x AIR display - 5.918; negative (-0.28, -5.92) on 8 rows where the AIR display read 6 or 0"
+fuel,input,,derived,581,"Fuel name normalized (75% Propylene, 50% Propylene = propylene/N2 by mole)"
+X_fuel,input,mole frac.,report,581,Hydrocarbon mole fraction of the burner gas (Final Report: 75 % and 50 % propylene in N2)
+nozzle_mm,input,mm,raw,581,"Burner inner diameter (master sheet; Reference sheet: 0.063, 0.030, 0.016 in)"
+pressure_Pa,input,Pa,raw,581,"Pressure as written in the sheets (nominal 101325 on every row, not a measurement)"
+fuel_display,input,display units,raw,580,Fuel flow on the video overlay = MFC reading in N2-equivalent sccm; text where the overlay was lost (Ku LOS)
+air_display,input,display units,raw,578,AIR reading of the duct anemometer on the video overlay
+fan_setting,input,display units,raw,578,Fan reading on the overlay (about 55-140)
+radiometer_gain,input,,raw,467,"Radiometer amplifier gain switch (10/50/250/1000; Final Report), as written; blank on many records"
+fuel_K_factor,input,,raw,581,"MFC gas correction factor (master Reference sheet, thesis Table 3.2)"
+fuel_rate_sccm_corr,input,sccm,derived,570,K x fuel display (thesis eq. 3.1). Equals the table value except the 36 flagged rows
+fuel_rate_mg_s_corr,input,mg/s,derived,570,"fuel_rate_sccm_corr at the MFC standard state 21.1 C, 101.325 kPa (24.13 L/mol, as in the smoke point datasheet); N2 included for the mixtures. About 2.0 % above the table mg/s"
+hc_fuel_rate_mg_s_corr,input,mg/s,derived,570,Hydrocarbon part of fuel_rate_mg_s_corr
+fuel_jet_velocity_cm_s,input,cm/s,derived,570,"Mean burner exit velocity = fuel_rate_sccm_corr / 60 / (pi d^2/4), as in the smoke point datasheet ufuel"
+air_rate_cm_s_corr,input,cm/s,derived,555,0.9402 x AIR display - 5.918 (master Reference sheet); blank where the AIR display was below 9 (outside the calibration; table shows negative speeds there)
+sp_Re_fuel_visc,input,,raw,55,Smoke point datasheet burner Reynolds number with fuel viscosity
+LO_flag,output,,raw,68,Master column 'LO ?' verbatim (y on 68 records). Not documented; probably lift-off: 13 of the 16 records whose comments say 'Lifted' carry LO = y. Blank = not marked
+smoke_point_record,output,yes/no,raw,89,"yes = this record is at the smoke point. Smoke point rows: always yes. Master rows: from the undocumented 'SH' column (y/n); its y rows coincide with smoke point datasheet readings (see report), blank = not marked"
+radiometer_reading,output,V (overlay),raw,382,"Radiometer reading on the overlay, as written ('sat' = saturated, '2.8?' kept). Qualitative and EMI-sensitive (Science Verification Report); scale depends on radiometer_gain"
+radiometer_saturated,output,yes/no,derived,373,yes when the reading is 'sat' or >= 4.09 (4.1 is the ceiling seen in the sheets)
+video_flame_length_mm,output,mm,raw,138,"Master 'Length': luminous flame length read from the video at this condition (asterisk dropped, see video_length_asterisk)"
+nikon_flame_width_px,output,px,raw,21,Nikon pixel width
+nikon_flame_width_mm,output,mm,raw,21,Master 'Max Flame Width (mm)' from the Nikon still (GMT 045/048)
+nikon_flame_height_px,output,px,raw,21,Nikon pixel of the flame tip; 0 = flame exceeds the frame
+nikon_flame_height_mm,output,mm,raw,21,Master 'Flame Height Nikon (mm)' (GMT 045/048 only). 109.9 mm = length 0 (pixel 0 = 'Exceeds frame')
+flame_lifted_text,output,yes,raw,16,yes when the master comments say 'Lifted Flame' / 'Lifted Stable Flame'; blank = not stated (not 'attached')
+flame_end_text,output,category,raw,17,"From the master comments: blew_out ('Blew Off', 'Blows out', 'Blew out'), fuel_ran_out ('Ran out of fuel', 'Bottle Empty', 'Gas Bottle ran out'), fuel_valve_closed; blank = not stated"
+smoke_point_length_px,output,px,raw,55,Video pixel length behind smoke_point_length_mm
+smoke_point_length_mm,output,mm,raw,55,Smoke point luminous flame length L_SP from the video (smoke point datasheet smk pt mm)
+smoke_point_width_px,output,px,raw,55,Video pixel width
+smoke_point_width_mm,output,mm,raw,55,Smoke point flame width from the video (datasheet flame w)
+fuel_rate_flag,check,text,derived,46,"Sheet fuel rate inconsistent with K x display, or display unreadable"
+air_rate_flag,check,text,derived,26,Why air_rate_cm_s_corr is blank
+smoke_height_YN,check,Y/N,raw,73,"Master column headed 'Smoke / Height', verbatim (73 records, GMT 045-062). Meaning not documented and NOT a smoking/non-smoking call: every Nikon still record is N while the video record of the same condition can be Y, and on GMT 055 the half-flow flames are the Y ones"
+SH_flag,check,,raw,35,"Master column 'SH ?' verbatim (y/n/Y); not documented, read as smoke height = smoke point"
+video_length_asterisk,check,yes,raw,4,"Master Length written with a leading '*' (GMT 055, 4 records); meaning not stated"
+nikon_height_recalc_mm,check,mm,derived,19,"109.9 - 0.0429 x nikon_flame_height_px (master Reference, corrected Nikon calibration)"
+comment,check,text,raw,26,"Master comment columns (AA, AB) verbatim, image numbers removed"
+nikon_comment,check,text,raw,74,Master 'Comments' of the Nikon set verbatim
+nikon_bracket_ev,check,EV,raw,194,"Nikon exposure bracket of the frames, verbatim"
+flamelength_xls_mm,check,mm,raw,11,"GMT 045 video length from 'Spice_Flight_Flamelength.xls' (Photoshop ruler: -14.599 x reading + 111.04), test points 1-12"
+air_display_minus_fan_fit,check,display units,derived,561,"AIR display minus a pooled linear fit of AIR display on fan reading (all days except GMT 119/136; numbers in the report). Strongly negative on GMT 119 and 136: the anemometer read low against the fan on those days, so their air speeds are doubtful"
+sp_sccm,check,sccm,raw,55,Smoke point datasheet Total Fuel Rate
+sp_mdot_mg_s,check,mg/s,raw,55,Smoke point datasheet mdotburner
+sp_mdot_hc_mg_s,check,mg/s,raw,55,Smoke point datasheet mdotHC
+sp_uair_cm_s,check,cm/s,raw,55,Smoke point datasheet uair
+sp_ufuel_cm_s,check,cm/s,raw,55,Smoke point datasheet ufuel
+sp_length_recalc_mm,check,mm,derived,55,b + m x smoke_point_length_px with the x264/DVD correlation of the day (thesis Table 6.1)
+sp_nearest_dt_s,check,s,derived,55,record_gmt of that master record minus the smoke point time
+sp_nearest_fuel_display_diff,check,display units,derived,55,Fuel display of that master record minus the smoke point fuel display
+sp_same_burn_in_master,check,yes/no,derived,55,The smoke point ignition time matches a master burn (within 5 s); no = the burn is missing from the master sheet or its times differ

@@ -1,0 +1,60 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,raw,651,Test point ID as in the file names: series letter + day of year + type letter + number (LCTFnnn = LCTF camera test points)
+date,id,date,raw,650,GMT date of ignition from the event log (IDs repeat across years: C055 is both 2014 and 2016)
+series_letter,id,,raw,651,"First letter of the ID (A-E, H; meaning not documented in PSI)"
+type_letter,id,,raw,592,"Letter after the day of year (D, A-M, N: droplet tests; R points, igniter only, are not rows)"
+ignition_gmt,id,GMT,raw,634,Event log 'AS Burn to Completion/Igniter On' stamp: t = 0 for every *_s column
+raw_main_txt,id,yes/no/wrong test,raw,651,<test>.txt event log + 1 Hz table exists (wrong test = the file holds another test point; not used)
+raw_settings,id,yes/no,raw,651,<test>_MDCA_Testpoint_Settings.txt exists
+raw_cool_flames,id,yes/no,raw,651,<test>_Cool_Flames.txt exists
+igniter_on_ms,input,ms,raw,650,Igniter on time
+igniter_W,input,W,raw,650,Igniter power setting
+burn_to_completion_ms,input,ms,raw,650,Commanded burn (recording) time after igniter on
+fiber_supported,input,yes/no,raw,633,TP_PARAMETER_FIBER_USAGE_FLAG: droplet on the SiC support fibre (no = free-deployed)
+as_dispense,input,yes/no,raw,634,Event log has an 'AS Dispense Start' stamp (fuel dispensed inside the automated sequence; no = deployed before it)
+as_stretch,input,yes/no,raw,634,Event log has an 'AS Stretch Start' stamp (needles stretched to deploy a free droplet)
+dispenser1_moves,input,counts,raw,634,"Commanded dispenser 1 moves (fuel volume, sets the initial droplet size; volume per count not documented here)"
+dispenser2_moves,input,counts,raw,634,Commanded dispenser 2 moves (second fuel reservoir)
+needle_stretch_moves,input,counts,raw,634,Needle stretch moves before retraction
+fiber_indexing_velocity,input,counts,raw,634,Fibre indexing (droplet translation) velocity setting; 0 = stationary droplet
+fiber_indexing_distance,input,counts,raw,634,Fibre indexing (translation) distance setting
+flow_nozzle1_speed,input,counts,raw,634,Flow nozzle 1 speed setting
+flow_nozzle2_speed,input,counts,raw,634,Flow nozzle 2 speed setting
+post_deployment_delay_ms,input,ms,raw,634,Delay between deployment and ignition
+soot_sampler_used,input,yes/no,raw,633,Soot sampler usage flag
+p_start_psia,input,psia,raw,631,Average chamber pressure in the first row of the 1 Hz table (about ignition)
+p_start_atm,input,atm,derived,631,p_start_psia / 14.696
+T_start_C,input,C,raw,634,Average chamber gas temperature in the first row of the 1 Hz table
+mixture_from,input,,raw,488,"R test point of the same series, day of year and date whose _Mixture.txt gives the chamber composition"
+chamber_O2_pct,input,mole %,raw,488,"Chamber O2 (same-day _Mixture.txt; composition at fill, before the tests of the day)"
+chamber_N2_pct,input,mole %,raw,488,Chamber N2 (same-day _Mixture.txt)
+chamber_He_pct,input,mole %,raw,488,Chamber He (same-day _Mixture.txt)
+chamber_CO2_pct,input,mole %,raw,485,Chamber CO2 (same-day _Mixture.txt; small values are combustion products of earlier tests)
+chamber_Xe_pct,input,mole %,raw,352,Chamber Xe (same-day _Mixture.txt)
+chamber_H2O_pct,input,mole %,raw,485,"Chamber H2O (same-day _Mixture.txt, column H20)"
+diluent,input,,derived,488,Inert(s) above 5 mole % in the same-day mixture
+cool_flame_lll_enabled,input,yes/no,raw,51,Cool-flame mode: LLL camera switched on by a radiometer trigger
+rad_wide_rise_after_igniter_off,output,W/cm2,raw,634,"Highest wide-band radiometer value from 1 s after igniter off to the end, minus the pre-ignition baseline (1 Hz table)"
+ignited_rad,output,category,derived,634,"yes = wide-band radiometer rise after the igniter is off above 0.0035 (all igniter-only R points stay below 0.0032); no_or_weak = below 0.0010 (no flame, or a weakly radiating flame); unclear = between"
+rad_wide_peak,output,W/cm2,raw,634,"Highest wide-band radiometer 1 s average after ignition (includes the igniter; units as converted by MDCA, not printed in the file)"
+rad_wide_peak_s,output,s,raw,634,Time of rad_wide_peak after igniter on
+rad_narrow_peak,output,W/cm2,raw,634,Highest narrow-band radiometer 1 s average after ignition
+rad_narrow_peak_s,output,s,raw,634,Time of rad_narrow_peak after igniter on
+rad_wide_last_above_half_s,output,s,derived,504,"Last 1 Hz sample with the wide-band signal above half its peak rise (ignited_rad = yes only): end of the bright hot flame, +-1 s"
+rad_wide_last_above_10pct_s,output,s,derived,504,"Last 1 Hz sample above 10 % of the peak rise (ignited_rad = yes only): hot-flame extinction / burnout time, +-1 s"
+rad_wide_end_minus_base,output,W/cm2,raw,634,"Mean of the last 5 wide-band samples minus baseline (residual emission: hot gas, fibre, or a cool flame)"
+p_max_psia,output,psia,raw,631,Highest average chamber pressure in the 1 Hz table
+p_rise_psia,output,psia,derived,631,p_max_psia - p_start_psia (heat release)
+T_max_C,output,C,raw,631,Highest average chamber gas temperature in the 1 Hz table
+cool_triggered,output,yes/no,raw,44,The on-board cool-flame trigger fired (no = 1970-01-01 placeholder stamp: the radiometers never crossed the thresholds)
+cool_trigger_s,output,s,raw,28,MDCA cool-flame trigger after igniter on: the radiometers fell below the thresholds = hot-flame extinction detected on board
+cool_narrow_s,output,s,raw,28,Narrow-band radiometer threshold crossing
+cool_wide_s,output,s,raw,28,Wide-band radiometer threshold crossing
+mixture_datetime_stated,check,,raw,488,Date/time written inside that _Mixture.txt
+chamber_fuel_vapor_pct,check,mole %; list,raw,162,"Fuel vapour already in the chamber per the same-day _Mixture.txt (left by earlier burns). A hint at the fuel in use, NOT the fuel of this test"
+mixture_date_mismatch,check,yes/no,derived,488,The date inside the _Mixture.txt differs from the test date by more than a day (file probably copied from an earlier fill)
+record_s,check,s,raw,634,Length of the 1 Hz record after igniter on
+raw_comment,check,text,raw,91,_Comments.txt lines other than downlink / image bookkeeping
+raw_notes,check,text,derived,64,File and ID problems found while assembling
+cool_thr_narrow_V,check,V,raw,51,Narrow-band trigger threshold
+cool_thr_wide_V,check,V,raw,51,Wide-band trigger threshold

@@ -1,0 +1,90 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,raw,230,Test point ID without spaces: YYDDD + letter + digit
+test_day,id,YYDDD,raw,230,Test day (the day the test day began; not rolled over at midnight)
+date,id,date,derived,230,Test day from the YYDDD part of the ID (GMT day of year; not rolled over at midnight)
+day_in_table,id,yes/no,table,230,The test day has a row in the PSI experimental table
+Year,id,,table,230,"Table: year (day-level row, verbatim)"
+Month,id,,table,230,"Table: month, verbatim. Two rows are wrong (Oct for Sept 17 = 20261, Dec for Oct 5 = 20279); see table_day_note"
+Date,id,,table,230,"Table: day of month, verbatim"
+in_calc,id,yes/no,calc,230,Test point listed in a Chamber Calculator EventData sheet
+raw_data_csv,id,yes/no,raw,230,A <test>_data.csv (125 Hz sensors) exists
+raw_tp_txt,id,yes/no,raw,230,A <test>_TP.txt (event log) exists
+ignition_gmt,id,GMT,raw,184,TP.txt 'Ignition and retraction' time stamp
+Burner Size (mm),input,mm,table,230,"Table: burner diameter of the day, verbatim"
+Fuel Bottle,input,,table,230,"Table: fuel bottle of the day, verbatim"
+Oxygen Conc (percent),input,% O2,table,230,"Table: approximate chamber O2 of the tests that ignited that day, verbatim ('3400%' and '2100%' are spreadsheet artefacts for 34 and 21)"
+burner_mm,input,mm,raw,190,"BRE burner diameter from the data.csv header Burner code (6 = 25 mm, 7 = 50 mm; ACME-DOC-010 3.1.3.1)"
+fuel_bottle,input,,raw,190,"Fuel bottle from the MFCA3 Gas code (0 = CH4, 4 = C2H4, 6 = C2H4/N2 50/50)"
+mfc_fuel_full_scale_slpm,input,slpm,raw,190,Fuel MFC full scale (header)
+mfc_N2_full_scale_slpm,input,slpm,raw,190,Dilution N2 MFC full scale (header)
+fuel_bottle_flow_cmd_N2slpm,input,slpm N2-eq.,raw,189,"Commanded fuel-bottle flow (as-run fuelBottleTestFlowRateN2Slpm), as the N2-calibrated MFC reads it"
+N2_flow_cmd_slpm,input,slpm,raw,189,Commanded on-orbit dilution N2 (as-run nitrogenTestFlowRateN2Slpm)
+mass_flux_cmd_g_m2s,input,g/m2-s,derived,185,Commanded burner mass flux: (fuel-bottle reading x GCF + N2) x density / burner face area (pi D2/4). Hastings convention actual = reading x GCF
+X_fuel_cmd,input,mole frac.,derived,185,Fuel mole fraction of the commanded burner gas
+dhc_mixture_kJ_g,input,kJ/g,derived,185,"Heat of combustion of the commanded burner gas per unit mass: fuel mass fraction x LHV (47.2 C2H4, 50.0 CH4)"
+constant_flow_s,input,s,raw,189,Planned constant-flow time (as-run constantFlowTimeSec)
+flow_timeout_s,input,s,raw,189,Flow time-out (as-run flowTimeoutSec)
+ramp_holds,input,count,raw,189,Ramp-and-hold steps commanded (as-run numberOfRampHolds; 0 = constant flow)
+ramp_size_pct,input,%,raw,189,Flow change per ramp step (as-run rampSizePercent; used only when ramp_holds > 0)
+burner_T_limit_C,input,C,raw,189,Burner temperature at which the script ends the constant-flow period (as-run temperatureLimitC)
+igniter_on_ms,input,ms,raw,181,Igniter on time (as-run igniterIgnitionDurationMs)
+extinction_detection_stops_test,input,,raw,178,as-run extinctionDetectionStopsTest
+copper_T_start_C,input,C,raw,182,"Burner copper top at the start of the record: mean of the two type-K copper thermocouples (BRECenter180 - 0.127 mV, BREOffset180)"
+chamber_T_start_C,input,C,raw,182,Far-field gas thermocouple TC200A (type K) at the start of the record
+calc_p_start_psia,input,psia,calc,227,Chamber pressure before the test point
+calc_X_ambient_start,input,mole frac.,calc,228,Chamber O2 mole fraction before the test (calculator start mixture)
+mass_flux_end_g_m2s,input,g/m2-s,derived,184,"Measured burner mass flux in the same window (Hastings convention; burner face pi D2/4). The set condition, measured"
+paper_XO2,input,mole frac.,paper,113,Chamber O2 before the test (Table 3.1 XO2; Tables E.1/F.1 XO2 before test)
+paper_Xf,input,mole frac.,paper,59,Fuel mole fraction of the burner gas (Table 3.1)
+paper_dhc_kJ_g,input,kJ/g,paper,54,Heat of combustion of the burner gas (Tables E.1/F.1)
+paper_p_bar,input,bar,paper,113,Chamber pressure
+paper_mass_flux_g_m2s,input,g/m2-s,paper,113,Fuel-mixture mass flux
+Flames Ignited,output,count,table,230,Table: flames ignited that day (day-level)
+ops_ignite,output,Yes/No,calc,228,Ignition call made during operations (Chamber Calculator column Ignite)
+calc_reactant_SL,output,std L,calc,223,"Fuel-bottle gas through the burner during the test point (0 C, 760 torr)"
+calc_N2_SL,output,std L,calc,202,N2 sent through the burner N2 MFC during the test point
+calc_p_end_psia,output,psia,calc,228,Chamber pressure after the test point
+calc_X_ambient_final,output,mole frac.,calc,228,"Chamber O2 after the test (calculator estimate, complete combustion when Ignite = Yes)"
+software_extinction_detected,output,yes/no,raw,184,TP.txt has an 'Extinction detected' stamp
+tp_failure_reason,output,text,raw,118,TP.txt 'Test Point Failure' reason
+flow_duration_s,output,s,raw,190,Time the burner flow setpoint was above zero (the software or operator cuts it)
+ignited_raw,output,category,raw,190,yes = PMT light (heat-flux gauges where the PMTs were off) at least 3 s longer than the igniter on-time and copper heated by >= 2 C; brief = light outlasting the igniter by 1-3 s; no = otherwise (the igniter alone glows for its on-time and warms the copper by up to 6 C)
+flame_duration_s,output,s,raw,184,"Longest continuous PMT light (burn time, from ignition stamp; includes the 4 s igniter glow at the start)"
+n_flame_segments,output,count,raw,184,"Number of separate light segments (re-ignitions, oscillation drop-outs)"
+flame_out_minus_flow_off_s,output,s,raw,184,Final flame-out minus flow cut-off; negative = went out with gas still flowing
+end_type_raw,output,SE/FT,raw,184,SE = light gone at least 1 s before the burner flow was cut; FT = burned until the flow was cut
+end_detail,output,text,raw,184,"What ended the flame or the flow (burner temperature limit, extinction detection, planned end)"
+q_gauge_center_end_kW_m2,output,kW/m2,raw,184,"Centre Schmidt-Boelter gauge (BREHeatFluxCenter), mean of the 3 s before the end point, with the device-quote conversion 1 mV = 1 BTU/ft2-s = 11.357 kW/m2. Not the team calibration: the dissertation values are higher (see REPORT)"
+q_gauge_offset_end_kW_m2,output,kW/m2,raw,184,"Offset gauge (r = 9.5 mm, BREHeatFluxOffset), same window and conversion"
+q_gauge_mean_end_kW_m2,output,kW/m2,derived,184,"Arithmetic mean of the two gauge values above (the quantity the team used as net surface heat flux, here on the device-quote scale)"
+q_gauge_center_max_kW_m2,output,kW/m2,raw,184,"Highest centre-gauge value while the flame was lit (often the early transient, or a condensation artefact)"
+q_gauge_offset_max_kW_m2,output,kW/m2,raw,184,Highest offset-gauge value while the flame was lit
+copper_T_end_C,output,C,raw,184,"Copper top temperature at the end point (mean of the two copper thermocouples, 3 s mean)"
+gauge_T_center_end_C,output,C,raw,184,"Centre heat-flux gauge body temperature at the end point (BRECenter, type T per the Final Report)"
+gauge_T_offset_end_C,output,C,raw,184,"Offset gauge body temperature at the end point (BREOffset, type T)"
+fuel_flow_end_N2slpm,output,slpm N2-eq.,raw,184,Measured fuel-bottle MFC in the 3 s before the end point
+N2_flow_end_slpm,output,slpm,raw,184,Measured dilution N2 in the same window
+radiometer_offset_end_W_cm2,output,W/cm2,raw,184,"Offset radiometer (relay board) at the end point, 0.001798 V - 0.002307 (ACME-RPT-011)"
+copper_T_peak_C,output,C,raw,190,Highest copper top temperature in the record
+paper_XO2_after,output,mole frac.,paper,54,Chamber O2 after the test (Tables E.1/F.1)
+paper_q_gauge_center_kW_m2,output,kW/m2,paper,110,"End-point heat flux of the centre gauge (first kW/m2 column of Tables 3.1/E.1/F.1; assignment to the centre gauge inferred: it tracks the raw centre gauge, see REPORT)"
+paper_q_gauge_offset_kW_m2,output,kW/m2,paper,110,End-point heat flux of the offset gauge (second kW/m2 column; inferred the same way)
+paper_q_calorimeter_kW_m2,output,kW/m2,paper,112,Copper-calorimeter heat flux: Tables E.1/F.1 'Calorimeter'; for Table 3.1 the third kW/m2 column (header symbol lost in extraction; read as the calorimeter value before the bevel-edge correction)
+paper_q_calorimeter_corrected_kW_m2,output,kW/m2,paper,21,"Table 3.1 fourth kW/m2 column, filled for steady end points only: read as the calorimeter corrected for bevel-edge heating (dissertation Appendix A)"
+paper_T_copper_C,output,C,paper,53,Tables E.1/F.1 temperature column (C); read as the burner (copper) temperature at the end point
+paper_flame_height_mm,output,mm,paper,108,"Flame height at the end point (Table 3.1 yf; E.1/F.1 hf), from video"
+paper_flame_radius_mm,output,mm,paper,59,"Flame base radius at the end point (Table 3.1 rf), from video"
+paper_Xr,output,,paper,48,Radiative loss fraction (blank where no radiometer data)
+paper_burn_time_s,output,s,paper,112,Burn time (Table 3.1 tb) or extinction / end time (Tables E.1/F.1 Ext Time)
+paper_osc_onset_s,output,s,paper,54,Time when oscillations began (Tables E.1/F.1)
+paper_end_condition,output,SE/FT/FTO,paper,113,"SE self-extinguished, FT fuel (flow) terminated, considered steady; FTO fuel terminated with oscillations"
+flame_span_s,output,s,raw,13,First light to last light when there are several segments
+dark_gaps_s,output,s; list,raw,13,Dark time between successive light segments
+Notes,check,text,table,22,"Table: notes, verbatim (only on the first two rows of the table)"
+table_day_note,check,text,derived,38,Where the table date does not give this test day
+tc_precheck_spread_C,check,C,raw,182,Spread of the four BRE burner thermocouples at the start of the record (all should read the same before ignition): checks the thermocouple types and the 0.127 mV correction
+calc_burn_fraction,check,0-1,calc,228,Share of the burner gas the calculator assumed burned (1 when Ignite = Yes)
+radiometer_offset_saturated,check,yes/no,raw,184,Offset radiometer reached its rail (> 4.80 V) during the flame: its values are then lower bounds
+paper_source,check,text,paper,113,Table the paper_* values come from
+check_vs_paper,check,text,derived,9,Filled where raw values and the paper disagree beyond the stated tolerance
+raw_notes,check,text,raw,83,"File naming problems, missing TP file, flame-out outside the record, ID typos"

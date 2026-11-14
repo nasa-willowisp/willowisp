@@ -1,0 +1,110 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,derived,2,"S1 (concurrent burn) or S2 (opposed burn), from Sample Number"
+burn_order,id,,raw,2,"Order of the burns from the record time stamps: S2 (opposed) ran first, S1 (concurrent) second"
+Sample Number,id,,table,2,As written in the table
+Camera 1,id,,table,2,Image set of camera 1
+Camera 2,id,,table,2,Image set of camera 2
+record_start_gmt,id,GMT,raw,2,"Start of the 30 Hz sensor record ('Epoch Time' row 1, 'Saffire III Sample <k> Sensors' workbook, sheet 'Calibrated Data')"
+ignition_gmt,id,GMT,raw,2,Igniter switched on ('Igniter Current' > 0.5 A)
+igniter_select,id,,raw,2,"Which of the nine igniter lines was selected ('Igniter Select <n>' = 1): 1 = upstream edge, 2 = downstream edge"
+Material,input,,table,2,Fuel as written
+Sample Thickness,input,as written,table,2,"Fabric thickness as written ('.33 cm'); really about 0.33-0.37 mm, see sample_thickness_mm"
+Sample Length,input,as written,table,2,"Sheet length along the flow as written (94 cm; S2 had only about 10 cm of it, see paper_sample_length_cm)"
+Sample Width,input,as written,table,2,Sheet width as written
+Air Flow,input,as written,table,2,"Nominal air speed as written (30 cm/s, the pre-flight plan; flown at 25 cm/s, see air_flow_measured_cm_s and paper_air_flow_cm_s)"
+Direction,input,,table,2,"Concurrent (flame spreads with the flow) or Opposed, as written"
+sample_thickness_mm,input,mm,paper,2,Fabric thickness in mm (slides Table 1: 0.37 mm)
+area_density_mg_cm2,input,mg/cm2,paper,2,SIBAL fabric area density (slides: 18 mg/cm2; 75 % cotton / 25 % fiberglass)
+igniter_duration_s,input,s,raw,2,"Time 'Igniter Current' was above 0.5 A ('Saffire III Sample <k> Sensors' workbook, sheet 'Calibrated Data')"
+flow_after_igniter_on_s,input,s,raw,2,Programmed flow time: igniter on to the fan stop ('Average Fan Speed' < 1000 RPM)
+O2_pre_pct,input,% O2,raw,2,"'O2' sensor (avionics bay), mean 5-59 s, before the igniter. Reads about 1.4 % below the ISS-referenced value"
+CO2_pre_pct,input,% CO2,raw,2,"'CO2' sensor, mean 5-59 s"
+p_pre_psia,input,psia,raw,2,"'Ambient Pressure' (Saffire sensor), mean 5-59 s"
+anemometer1_pre_cm_s,input,cm/s,raw,2,"'Anemometer 1', mean 5-59 s (one anemometer on each side of the sample)"
+anemometer2_pre_cm_s,input,cm/s,raw,2,"'Anemometer 2', mean 5-59 s"
+fan_rpm_pre,input,RPM,raw,2,"'Average Fan Speed', mean 5-59 s"
+humidity_pre_pct,input,% RH,raw,2,"'Humidity', mean 5-59 s"
+inlet_T_pre_C,input,C,raw,2,"'Test Section Inlet Temp', mean 5-59 s"
+plume_T_pre_max_C,input,C,raw,2,Warmest plume thermocouple (TC1-TC6) before the igniter (S1: still warm from S2)
+sample_T_pre_mean_C,input,C,raw,2,Mean of the six sample thermocouples (TC7-TC12) before the igniter (channel offset: about 7 C below the inlet air)
+air_flow_measured_cm_s,input,cm/s,derived,2,Mean of anemometer1_pre_cm_s and anemometer2_pre_cm_s: the flow speed actually run
+O2_ISS_basis_pre_pct,input,% O2,derived,2,"21.2 % (slides, start of Saffire-III) minus the CO2 produced since the start of the first burn S2 (CO2_pre - CO2_pre of S2); method of psi-98"
+paper_sample_label,input,,paper,2,Sample label in the slides Table 1
+paper_sample_length_cm,input,cm,paper,2,Fuel length available for this burn (Table 1)
+paper_air_flow_cm_s,input,cm/s,paper,2,Air flow speed (Table 1 and results slide)
+paper_O2_pct,input,% O2,paper,2,"Table 1 %O2: ISS-referenced value at the start, falling as CO2 is produced (same text for both burns)"
+paper_sample_thickness_mm,input,mm,paper,2,Table 1 thickness
+paper_ignition_power_W,input,W,paper,2,Table 1 ignition power
+paper_ignition_time_s,input,s,paper,2,Table 1 ignition time
+ignition_edge,input,,derived,2,Edge lit by the hot-wire igniter (from igniter_select and the radiometer / thermocouple sequence; slides: opposed flame at the upper = downstream end)
+ignition_delay_s,output,s,raw,2,Igniter on to the first time the largest offset-corrected radiometer (1 s mean) exceeds 2 mW/cm2
+flame_duration_s,output,s,raw,2,First to last time the largest radiometer (1 s mean) exceeds 2 mW/cm2
+burn_time_from_igniter_on_s,output,s,raw,2,Igniter on to the last time the largest radiometer exceeds 2 mW/cm2 (includes the radiometer decay)
+burn_time_half_from_igniter_on_s,output,s,raw,2,Igniter on to the last time the largest radiometer is above half its median level 40-20 s before the 2 mW/cm2 flame-out (the definition that matched the table on Saffire-I; here it is 46 s longer than the slides for S1)
+flame_out_minus_fan_off_s,output,s,raw,2,Last 2 mW/cm2 radiation minus the fan stop; negative = went out with the flow on
+O2_ISS_basis_end_pct,output,% O2,derived,2,"21.2 % minus the CO2 produced since the start of S2, at the end of this record (reproduces Table 1 21.2 to 21.0)"
+end_type_raw,output,FT/SE,derived,2,FT = half-level flame-out within 3 s of the fan stop (flow terminated); SE = went out earlier with the flow on
+end_detail,output,text,derived,2,"What ended the flame, from the radiometer and fan records"
+rad_R1_peak_mW_cm2,output,mW/cm2,raw,2,"Peak (1 s mean, after igniter on) of 'Radiometer 1' minus its 5-59 s mean (offset about -17 mW/cm2). View inferred from the data: upstream half (peaks first in the concurrent burn, silent in the opposed burn). Front/back side not stated in PSI-100; psi-98 names its radiometers by view, which differs from this unit for R1/R2"
+rad_R1_peak_s,output,s,raw,1,Time of that peak after igniter on; blank when the channel stayed below 2 mW/cm2
+rad_R2_peak_mW_cm2,output,mW/cm2,raw,2,"Peak (1 s mean, after igniter on) of 'Radiometer 2' minus its 5-59 s mean (offset about -17 mW/cm2). View inferred from the data: downstream half (peaks late in the concurrent burn, sees the opposed flame). Front/back side not stated in PSI-100; psi-98 names its radiometers by view, which differs from this unit for R1/R2"
+rad_R2_peak_s,output,s,raw,2,Time of that peak after igniter on; blank when the channel stayed below 2 mW/cm2
+rad_R3_peak_mW_cm2,output,mW/cm2,raw,2,"Peak (1 s mean, after igniter on) of 'Radiometer 3' minus its 5-59 s mean (offset about -17 mW/cm2). View inferred from the data: upstream half (as R1). Front/back side not stated in PSI-100; psi-98 names its radiometers by view, which differs from this unit for R1/R2"
+rad_R3_peak_s,output,s,raw,1,Time of that peak after igniter on; blank when the channel stayed below 2 mW/cm2
+rad_R4_peak_mW_cm2,output,mW/cm2,raw,2,"Peak (1 s mean, after igniter on) of 'Radiometer 4' minus its 5-59 s mean (offset about -17 mW/cm2). View inferred from the data: downstream half (as R2). Front/back side not stated in PSI-100; psi-98 names its radiometers by view, which differs from this unit for R1/R2"
+rad_R4_peak_s,output,s,raw,2,Time of that peak after igniter on; blank when the channel stayed below 2 mW/cm2
+rad_sum_peak_mW_cm2,output,mW/cm2,raw,2,Peak of the sum of the four offset-corrected radiometers (1 s means)
+rad_mean4_during_flame_mW_cm2,output,mW/cm2,raw,2,Mean of the four radiometers over the flame period (radiant-output index)
+sample_TC7_peak_C,output,C,raw,2,"Peak (1 s mean) of 'Sample Temp 1 (TC7)' after igniter on; position A, surface, x=30 cm from the upstream (igniter 1) edge (Saffire-I slide; same card drawing; mapping inferred from peak values and times)"
+sample_TC7_peak_s,output,s,raw,1,Time of that peak after igniter on (flame arrival); blank when TC7 rose less than 10 C
+sample_TC8_peak_C,output,C,raw,2,"Peak (1 s mean) of 'Sample Temp 2 (TC8)' after igniter on; position B, 3 mm above, x=32 cm from the upstream (igniter 1) edge (Saffire-I slide; same card drawing; mapping inferred from peak values and times)"
+sample_TC8_peak_s,output,s,raw,1,Time of that peak after igniter on (flame arrival); blank when TC8 rose less than 10 C
+sample_TC9_peak_C,output,C,raw,2,"Peak (1 s mean) of 'Sample Temp 3 (TC9)' after igniter on; position C, 10 mm above, x=34 cm from the upstream (igniter 1) edge (Saffire-I slide; same card drawing; mapping inferred from peak values and times)"
+sample_TC9_peak_s,output,s,raw,1,Time of that peak after igniter on (flame arrival); blank when TC9 rose less than 10 C
+sample_TC10_peak_C,output,C,raw,2,"Peak (1 s mean) of 'Sample Temp 4 (TC10)' after igniter on; position D, surface, x=60 cm from the upstream (igniter 1) edge (Saffire-I slide; same card drawing; mapping inferred from peak values and times)"
+sample_TC10_peak_s,output,s,raw,1,Time of that peak after igniter on (flame arrival); blank when TC10 rose less than 10 C
+sample_TC11_peak_C,output,C,raw,2,"Peak (1 s mean) of 'Sample Temp 5 (TC11)' after igniter on; position E, 8 mm above, x=62 cm from the upstream (igniter 1) edge (Saffire-I slide; same card drawing; mapping inferred from peak values and times)"
+sample_TC11_peak_s,output,s,raw,1,Time of that peak after igniter on (flame arrival); blank when TC11 rose less than 10 C
+sample_TC12_peak_C,output,C,raw,2,"Peak (1 s mean) of 'Sample Temp 6 (TC12)' after igniter on; position F, 15 mm above, x=64 cm from the upstream (igniter 1) edge (Saffire-I slide; same card drawing; mapping inferred from peak values and times)"
+sample_TC12_peak_s,output,s,raw,1,Time of that peak after igniter on (flame arrival); blank when TC12 rose less than 10 C
+plume_TC1_peak_C,output,C,raw,2,Peak (1 s mean) of 'Plume Temp 1 (TC1)' after igniter on; position not given in the PSI files
+plume_TC1_peak_s,output,s,raw,1,Time of that peak after igniter on; blank when TC1 rose less than 10 C above its pre-ignition mean
+plume_TC2_peak_C,output,C,raw,2,Peak (1 s mean) of 'Plume Temp 2 (TC2)' after igniter on; position not given in the PSI files
+plume_TC2_peak_s,output,s,raw,2,Time of that peak after igniter on; blank when TC2 rose less than 10 C above its pre-ignition mean
+plume_TC3_peak_C,output,C,raw,2,Peak (1 s mean) of 'Plume Temp 3 (TC3)' after igniter on; position not given in the PSI files
+plume_TC3_peak_s,output,s,raw,2,Time of that peak after igniter on; blank when TC3 rose less than 10 C above its pre-ignition mean
+plume_TC4_peak_C,output,C,raw,2,Peak (1 s mean) of 'Plume Temp 4 (TC4)' after igniter on; position not given in the PSI files
+plume_TC4_peak_s,output,s,raw,2,Time of that peak after igniter on; blank when TC4 rose less than 10 C above its pre-ignition mean
+plume_TC5_peak_C,output,C,raw,2,Peak (1 s mean) of 'Plume Temp 5 (TC5)' after igniter on; position not given in the PSI files
+plume_TC5_peak_s,output,s,raw,1,Time of that peak after igniter on; blank when TC5 rose less than 10 C above its pre-ignition mean
+plume_TC6_peak_C,output,C,raw,2,Peak (1 s mean) of 'Plume Temp 6 (TC6)' after igniter on; position not given in the PSI files
+plume_TC6_peak_s,output,s,raw,1,Time of that peak after igniter on; blank when TC6 rose less than 10 C above its pre-ignition mean
+inlet_T_peak_C,output,C,raw,2,Highest 'Test Section Inlet Temp' (1 s mean) after the igniter came on
+spread_rate_TC_surface_mm_s,output,mm/s,derived,1,"300 mm / (peak time of surface TC10 at x=60 cm - peak time of surface TC7 at x=30 cm); positions from the Saffire-I paper slide (same card drawing per SFSDP-VIS-0295), TC mapping matched by peak shape"
+O2_min_pct,output,% O2,raw,2,Lowest 'O2' (5 s mean) after the igniter came on
+O2_end_pct,output,% O2,raw,2,"'O2', mean of the last 10 s of the record"
+dO2_end_pct,output,% O2,derived,2,O2_end_pct - O2_pre_pct (within the sensor noise; see raw_notes)
+CO2_max_pct,output,% CO2,raw,2,Highest 'CO2' (5 s mean) after the igniter came on
+CO2_end_pct,output,% CO2,raw,2,"'CO2', mean of the last 10 s of the record"
+dCO2_end_pct,output,% CO2,derived,2,CO2_end_pct - CO2_pre_pct
+p_max_psia,output,psia,raw,2,Highest 'Ambient Pressure' (5 s mean) after the igniter came on
+dp_max_psi,output,psi,derived,2,p_max_psia - p_pre_psia
+p_end_psia,output,psia,raw,2,"'Ambient Pressure', mean of the last 10 s"
+anemometer1_flame_mean_cm_s,output,cm/s,raw,2,'Anemometer 1' mean from flame start to flame-out or fan stop
+anemometer2_flame_mean_cm_s,output,cm/s,raw,2,'Anemometer 2' mean over the same period
+fan_rpm_min_during_flame,output,RPM,raw,2,Lowest 'Average Fan Speed' (5 s mean) while the flame burned and the fan ran (the fan slows as hot gas passes)
+paper_burn_duration_s,output,s,paper,2,Table 1 burn duration
+paper_burn_length_cm,output,cm,paper,2,Table 1 microgravity burn length
+paper_spread_rate_mm_s,output,mm/s,paper,2,Table 1 average flame spread rate
+paper_note,output,text,paper,2,What the slides say about the burn (condensed)
+igniter_current_A,check,A (as recorded),raw,2,"Mean 'Igniter Current' while above 0.5 A; about 1/4.4 of the Saffire-I value, the channel calibration looks missing"
+igniter_voltage_V,check,V (as recorded),raw,2,Mean 'Igniter Voltage' over the same samples; about 1/10.5 of the Saffire-I value
+igniter_power_W,check,W (as recorded),raw,2,igniter_voltage_V x igniter_current_A sample by sample (3.9 W): not the real igniter power (182 W per the slides); kept to document the discrepancy
+spread_rate_TC_pairs_mm_s,check,mm/s; list,derived,1,"Same for the pairs TC7-TC10 (surface), TC8-TC11 (3 and 8 mm above), TC9-TC12 (10 and 15 mm above); the heights differ in the last two pairs"
+O2_noise_sd_pre_pct,check,% O2,raw,2,Standard deviation of the raw 'O2' signal 5-59 s (30 Hz samples)
+paper_1g_burn_length,check,cm / text,paper,2,Table 1: normal-gravity comparison test burn length (not this burn)
+paper_1g_spread_rate,check,text,paper,2,Table 1: normal-gravity comparison spread behaviour (not this burn)
+paper_source,check,text,paper,2,Where the paper_* values come from
+xcheck_1hz,check,text,raw,2,Cross-check against the 1 Hz Saffire housekeeping file 'Saffire_Data_Table2017.161.00.42.03-EU.csv' (Saffire clock)
+table_vs_raw,check,text,derived,2,Table values compared with the sensor record and the slides
+raw_notes,check,text,raw,2,Sensor caveats

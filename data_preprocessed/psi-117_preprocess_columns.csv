@@ -1,0 +1,95 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,derived,35,Case ID made here: sim_<paper>_<fuel>_D<D0 mm>_<pressure or composition>
+case_group,id,,derived,35,Figure group the case belongs to
+data_files,id,,raw,35,PSI-117 Analyzed Data file(s) the row is built from (;-separated)
+paper_doi,id,,paper,35,DOI of the paper(s) the figure data belong to (ReadMe_List_of_Data.xlsx)
+paper_figure,id,,paper,35,Figure number(s) in the paper (ReadMe workbook) or slide
+fuel,input,,raw,35,Liquid fuel of the simulated droplet (ReadMe workbook)
+D0_mm,input,mm,raw,32,"Initial droplet diameter of the simulation (same quantity as psi-69 D0_mm). From the file (D0 column, or D at t=0) or the ReadMe workbook; blank when not stated"
+p_atm,input,atm,raw,35,Ambient pressure of the simulation
+X_O2,input,mole frac.,raw,35,Ambient O2 mole fraction (ReadMe workbook; dissertation ch. 7 for the ozone cases)
+X_N2,input,mole frac.,raw,35,Ambient N2 mole fraction (balance where the source says balance)
+X_O3,input,mole frac.,paper,2,Ambient ozone seeding (dissertation ch. 7: 5% v/v)
+X_He,input,mole frac.,raw,1,Ambient He mole fraction
+T_amb_K,input,K,paper,2,"Ambient temperature where a source states it (298 K, dissertation ch. 7)"
+diluent,input,,derived,35,Inert(s) in the ambient
+kinetic_model,input,text,report,28,Kinetic mechanism stated for these simulations (presentation / dissertation); blank when not stated
+model_dim,input,text,report,29,Model geometry stated in the presentations/dissertation. All PSI-117 data files are 1-D spherically symmetric droplet results
+hist_burn_mode,output,category,derived,6,"Burning stages found in the simulated time history: hot = Tmax > 1200 K after the ignition transient (from t = 2% of burn time); second stage warm if its median Tmax > 850 K, else cool; warm->cool = Tmax falls below 850 K; ""(oscillatory)"" = >= 3 Tmax peaks of >= 1 K prominence"
+hist_burn_time_s,output,s,derived,4,Time at which (D/D0)^2 of the simulated history first falls to 0.01
+hist_t_HF_ext_s,output,s,derived,4,"Hot-flame extinction time: first time after 2% of the burn time at which Tmax falls below 1200 K; where the file has no Tmax (MST24 Fig. 1), time the radiance falls below half its peak after the peak (chk_t_HF_ext_method)"
+hist_Dext_HF_mm,output,mm,derived,2,"Droplet diameter at hist_t_HF_ext_s, interpolated in the simulated D(t)"
+hist_t_warm_to_cool_s,output,s,derived,1,Time Tmax falls below 850 K during a warm second stage (warm -> cool transition)
+hist_D_warm_to_cool_mm,output,mm,derived,1,Droplet diameter at hist_t_warm_to_cool_s
+hist_cool_flame_extinction,output,yes/no,derived,5,yes = Tmax falls below 600 K before the end of the history (cool-flame extinction); no = cool/warm flame lasts to burn-out or to the end of the file
+hist_t_CF_ext_s,output,s,derived,1,Cool-flame extinction time: Tmax falls below 600 K after the second stage began
+hist_k_HF_mm2_s,output,mm2/s,derived,2,"Hot-flame burning rate: -slope of a least-squares line of D^2 vs t over the hot stage (2% of burn time to hist_t_HF_ext_s), first 20% and last 5% of the window left out"
+hist_k_warm_mm2_s,output,mm2/s,derived,1,Same fit over the warm stage
+hist_k_CF_mm2_s,output,mm2/s,derived,4,Same fit over the cool-flame stage (to cool-flame extinction or burn-out)
+hist_K_inst_max_mm2_s,output,mm2/s,derived,3,Largest instantaneous burning rate K in the file column K(mm^2/sec)
+hist_T_max_peak_K,output,K,derived,5,Highest gas-phase Tmax after 2% of the burn time (the files start at the imposed ignition-kernel temperature)
+hist_T_max_HF_median_K,output,K,derived,3,Median Tmax over the hot stage (same window as hist_k_HF)
+hist_T_max_warm_median_K,output,K,derived,2,Median Tmax over the warm stage (plateau temperature)
+hist_T_max_CF_median_K,output,K,derived,4,Median Tmax over the cool-flame stage (plateau temperature)
+hist_FSR_HF_median,output,,derived,1,"Median flame standoff ratio D_Tmax/D_drop (file column) over the hot stage (same quantity as psi-69 FSR, but located at Tmax)"
+hist_FSR_warm_median,output,,derived,1,Median D_Tmax/D_drop over the warm stage
+hist_FSR_CF_median,output,,derived,3,Median D_Tmax/D_drop over the cool-flame stage
+hist_rad_peak_W,output,W,derived,4,Peak simulated flame radiance (radiative output) in the file
+hist_rad_peak_t_s,output,s,derived,3,Time of hist_rad_peak_W
+hist_t_rad_half_after_peak_s,output,s,derived,2,Time the simulated radiance first falls below half its peak after the peak
+hist_rad_stage2_median_W,output,W,derived,3,Median simulated radiance over the second stage
+hist_Dflame_HF_max_mm,output,mm,derived,3,Largest simulated flame diameter during the hot stage (after 0.5 s)
+hist_Dflame_stage2_median_mm,output,mm,derived,3,Median simulated flame diameter over the second stage
+hist_t_last_s,output,s,derived,4,Last time in the simulated history (when no D(t) gives a burn time)
+hist_T_max_0p12_0p18s_median_K,output,K,derived,2,Median Tmax over t = 0.12-0.18 s (the brief quasi-steady cool flame before pulsing; dissertation ch. 7 states ~710 K for XO2 10%)
+hist_osc_n_Tmax_peaks,output,count,derived,1,Tmax peaks (prominence >= 1 K) from 0.18 s (end of the stable plateau per dissertation) to 95% of the burn time
+hist_osc_t_first_peak_s,output,s,derived,1,Time of the first Tmax oscillation peak
+hist_osc_t_last_peak_s,output,s,derived,1,Time of the last Tmax oscillation peak
+hist_osc_freq_mean_Hz,output,Hz,derived,1,Mean oscillation frequency = (peaks - 1) / (last peak time - first peak time)
+hist_osc_period_first_s,output,s,derived,1,First peak-to-peak period
+hist_osc_period_last_s,output,s,derived,1,Last peak-to-peak period
+hist_osc_Tmax_amp_first_K,output,K,derived,1,First cycle Tmax amplitude: peak minus the preceding trough
+hist_osc_Tmax_amp_last_K,output,K,derived,1,Last cycle Tmax amplitude: peak minus the preceding trough
+hist_osc_Tmax_min_K,output,K,derived,1,Lowest Tmax in the oscillation window
+hist_osc_Tmax_max_K,output,K,derived,1,Highest Tmax in the oscillation window
+hist_osc_FSR_min,output,,derived,1,Smallest D_Tmax/D_drop in the oscillation window
+hist_osc_FSR_max,output,,derived,1,Largest D_Tmax/D_drop in the oscillation window
+exp_flex_test,output,,report,1,FLEX test number of the experimental comparison (slides)
+exp_source,output,text,derived,22,Which experimental points/curves are attached to this simulated case and how they were matched
+exp_X_O2,output,mole frac.,report,1,"O2 mole fraction of the FLEX test (slides) - experiment, not model input"
+exp_X_N2,output,mole frac.,report,1,N2 mole fraction of the FLEX test
+exp_X_He,output,mole frac.,report,1,He mole fraction of the FLEX test
+exp_hist_k_mm2_s,output,mm2/s,derived,1,FLEX 1268 overall burning rate: -slope of (D/D0)^2 vs t/D0^2 for 0.1 < (D/D0)^2 < 0.9
+exp_hist_rad_peak_W,output,W; list,derived,4,Peak FLEX radiometer signal(s) in the file (two radiometer curves for FLEX 1268: Radiance I; II)
+Dext_HF_mm,output,mm,raw,26,Simulated hot-flame extinction droplet diameter as given in the data file (fd23 Fig. 3/7) or slide 9. 0 is verbatim (see chk_dext_zero_in_file)
+Dext_CF_mm,output,mm,raw,26,Simulated cool-flame extinction droplet diameter as given in the data file or slide 9 (same quantity as psi-69 Dext_mm when the FLEX flame ends as a cool flame). 0 = verbatim; at 3 atm the slides say no CF extinction (burns to completion)
+exp_D0_mm,output,mm; list,raw,7,Initial diameters of the attached FLEX points (fd23 Fig. 3)
+exp_Dext_HF_mm,output,mm; list,raw,15,Measured hot-flame extinction diameter(s) of the attached FLEX points (fd23 Fig. 3/7) or slide 9
+exp_Dext_CF_mm,output,mm; list,raw,15,"Measured cool-flame extinction diameter(s) (fd23 Fig. 3/7, slide 9). 0 verbatim from the file"
+Dext_CF_errbar_upper_mm,output,mm,raw,5,"fd23 Fig. 7 model Dext_CF error bar, upper end as given (file column Dext_CF_ErrorBar+; the values bracket the model point, so read as absolute bounds; meaning of the band not stated in the file)"
+Dext_CF_errbar_lower_mm,output,mm,raw,5,"Same, lower end (Dext_CF_ErrorBar-)"
+mst24_Dext_HF_mm,output,mm,raw,5,Simulated hot-flame extinction diameter from MST 2024 Fig. 5 (MST_2024_Dext.csv Dext_hot): second digitisation of the same model series
+mst24_Dext_CF_mm,output,mm,raw,5,Simulated cool-flame extinction diameter from MST 2024 Fig. 5 (Dext_cool)
+burn_mode_stated,output,category,report,5,"Burning mode the Farouk & Dryer 2022 slides (slides 12, 15) state for the D0 4.00 mm n-dodecane pressure series"
+exp_mst24_Dext_CF_mm,output,mm; list,raw,4,"Measured cool-flame extinction diameters at this pressure, MST 2024 Fig. 5 (individual FLEX tests)"
+exp_hist_D0_mm,output,mm,derived,3,D0 of the FLEX history: sqrt of the first d^2 point (MST24 Fig. 1) or the file label (MST24 Fig. 11)
+exp_hist_t_HF_ext_s,output,s,derived,1,FLEX hot-flame extinction time: radiometer (first Q column) falls below half its peak after the peak
+exp_hist_Dext_HF_mm,output,mm,derived,1,FLEX droplet diameter at exp_hist_t_HF_ext_s (interpolated in the measured d^2)
+exp_hist_k_HF_mm2_s,output,mm2/s,derived,1,"FLEX hot-stage burning rate: d^2 line fit from the first point to exp_hist_t_HF_ext_s (first 20%, last 5% left out)"
+exp_hist_k_CF_mm2_s,output,mm2/s,derived,1,FLEX cool-stage burning rate: d^2 line fit after exp_hist_t_HF_ext_s (10% trimmed at each end)
+exp_hist_last_d2_t_s,output,s,derived,1,Last time with a FLEX droplet d^2 in the file
+k_CF_mm2_s,output,mm2/s,raw,9,Simulated average cool-flame burning rate constant: MST 2024 Fig. 4 model kb (file MST_2024_Kavg.csv) or slide 9 Kavg CF (same quantity as psi-69 kavg_mm2_s for cool-flame burns)
+exp_k_CF_mm2_s,output,mm2/s; list,raw,9,"Measured cool-flame Kavg at this pressure (MST 2024 Fig. 4, individual tests) or slide 9"
+exp_hist_rad_peak_t_s,output,s,derived,2,Time of the FLEX radiance peak
+exp_hist_t_rad_half_after_peak_s,output,s,derived,2,Time the FLEX radiance falls below half its peak after the peak
+exp_hist_Dflame_max_mm,output,mm,derived,2,Largest FLEX flame diameter in the file
+exp_hist_Dflame_last_t_s,output,s,derived,2,Last time with a FLEX flame diameter in the file (visible flame end of the record)
+k_HF_mm2_s,output,mm2/s,report,3,Simulated average hot-flame burning rate constant stated on slide 9 (Kavg HF)
+exp_k_HF_mm2_s,output,mm2/s,report,3,"Measured hot-flame Kavg, slide 9"
+chk_k_fit_r2,check,,derived,4,R^2 of the D^2 line fits (hot stage; second stage)
+notes,check,text,derived,8,Caveats for the row
+chk_dext_zero_in_file,check,yes,derived,4,"Both simulated Dext are 0 in the file (small D0 for C7/C10); the file does not say whether 0 means no extinction, burn to completion, or no ignition"
+chk_exp_D0_minus_sim_mm,check,mm; list,derived,7,D0 of each attached FLEX point minus the simulated D0
+chk_Dext_HF_fd23_minus_mst24_mm,check,mm,derived,5,Dext_HF_mm - mst24_Dext_HF_mm (two digitisations of the same model series)
+chk_Dext_CF_fd23_minus_mst24_mm,check,mm,derived,5,Dext_CF_mm - mst24_Dext_CF_mm
+chk_t_HF_ext_method,check,text,derived,3,How hist_t_HF_ext_s was found for this row

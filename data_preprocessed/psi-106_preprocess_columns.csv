@@ -1,0 +1,66 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,derived,737,GMT day _ log test label _ c + flow-condition index within that ignition; photo-only rows: day _ pic + image-index test point _ f + first image number
+gmt_day,id,GMT day of 2012,log,737,Test session (GMT day of year)
+date,id,date,report,737,Calendar date of the session (Final Report Table 6)
+in_table,id,yes/no,table,737,"The session has a row in the PSI experimental table (GMT 055, the SPICE propane day, has none)"
+in_log,id,yes/no,report,737,Row comes from the SLICE Summary Log (Post Flight Report App. B); no = photo set found only in the image index
+log_test,id,,report,480,"Test (ignition) label in the Summary Log, verbatim; labels repeat across days"
+log_condition,id,index,report,480,Order of the flow condition within the ignition in the log
+log_page,id,page,report,480,Page of SLICE-RPT-002 holding the entry
+pic_test_point,id,,raw,661,Test point label in pic_info_ISS.txt for the matched photo sets (the team relabelled some days 'R..')
+photo_files,id,image no.,raw,661,First-last DSC image number of each matched bracketed photo set (pic_info File #)
+Test Date,input,,table,687,"PSI table, verbatim (day-level; includes run-together description text)"
+Fuel Type,input,,table,687,"PSI table, verbatim (day-level)"
+log_fuel,input,,report,480,"Fuel as written on the ignition in the Summary Log, verbatim"
+fuel_bottle,input,,report,737,"Fuel bottle of the session (Final Report 2015 Table 6), confirmed by the pic_info fuel code"
+fuel_species,input,,derived,737,Fuel species from fuel_bottle
+fuel_mole_pct,input,mole %,derived,737,Fuel in the bottle (balance N2)
+N2_dilution_pct,input,mole %,derived,737,N2 in the fuel bottle
+burner_id_nominal_mm,input,mm,raw,737,"Burner tube nominal inner diameter: image index (pic_info) where photos are matched, else the log"
+burner_id_measured_mm,input,mm,report,737,Measured inner-diameter range of that tube size (Final Report 2015 Table 5)
+log_fuel_display,input,display,report,480,"FUEL display in the log, verbatim (may be text such as max)"
+log_fan_display,input,display,report,478,"FAN display in the log, verbatim"
+fuel_flow_sccm_N2eq,input,sccm N2-eq.,report,736,Fuel flow as read on the MKS 1179A 500-sccm N2-calibrated MFC (FUEL display; no gas correction applied). Photo-only rows: image-index value
+fan_display,input,display,report,732,Coflow fan setting as displayed (55-139). Photo-only rows: image-index value
+fan_voltage_V,input,V,derived,728,Fan voltage = display / 10 (SPICE-RPT-002 verification 9: display 55-139 = 5.5-13.9 V)
+coflow_u2_fancal_cm_s,input,cm/s,derived,608,"Reference coflow velocity u2 from the session's on-orbit fan calibration (FAN display -> u2, linear between the 6 calibration points; 'SLICE fan calibration 20140828.xls')"
+air_display,input,display,raw,661,Median overlay AIR (velocity-probe) value of the matched photos; the probe responds slowly to fan changes (Engineering Documents overview)
+coflow_u2_airprobe_cm_s,input,cm/s,derived,661,u2 from air_display with the pre-launch fit u2 = -0.0044 AIR^2 + 1.2899 AIR - 11.828 (fan calibration workbook)
+ISS_O2_log,input,mmHg (inferred),report,39,"ISS cabin O2 written on the ignition line (ignition-level; the log gives no unit, mmHg inferred from the magnitudes 738-751 / 160-172)"
+ISS_CO2_log,input,mmHg (inferred),report,39,"ISS cabin CO2 (ignition-level; the log gives no unit, mmHg inferred from the magnitudes 738-751 / 160-172)"
+ISS_pressure_log,input,mmHg (inferred),report,47,"ISS cabin pressure (ignition-level; the log gives no unit, mmHg inferred from the magnitudes 738-751 / 160-172)"
+pic_radiometer,output,display,raw,661,Median radiometer overlay value of the matched photos
+soot_fv_max_ppm,output,ppm,raw,347,"Peak soot volume fraction, median over the matched images in the team's sootfv_max.txt (colour-ratio pyrometry)"
+soot_fv_max_range_ppm,output,ppm,raw,347,Min-max of the per-image peak soot volume fraction
+log_radiometer,output,display,report,421,"Radiometer display (flame thermal radiation) in the log, verbatim"
+log_note_near,output,text,report,43,"NOTES text placed next to this condition in the log, verbatim (assigned to the nearest condition line within 3 text lines; placement in the PDF is approximate)"
+log_notes_test,output,text,report,99,"All NOTES text of the ignition, verbatim"
+noted_blowoff_fuel_display,output,sccm N2-eq.,report,3,"FUEL display at which the log says the flame blew off ('Blow off @ Fuel = 108'; 'prior to fuel = 80' gives 80), ignition-level"
+note_codes_near,output,codes,derived,37,"Codes from log_note_near through the explicit NOTE_CODES mapping in assemble106.py (lifted, blow-off, fuel ran out, above/below smoke point, saturated, ...)"
+test_lifted_noted,output,yes,derived,20,"Some note of the ignition mentions a lifted flame (ignition-level, not this condition specifically)"
+test_blowoff_noted,output,yes,derived,52,"Some note of the ignition mentions blow-off / blowout (ignition-level; the log gives no unit, mmHg inferred from the magnitudes 738-751 / 160-172)"
+test_fuel_ran_out_noted,output,yes,derived,23,"The ignition ended with the fuel bottle running out (ignition-level; the log gives no unit, mmHg inferred from the magnitudes 738-751 / 160-172)"
+test_smoke_point_noted,output,codes,derived,3,Above / below smoke point noted for the ignition (SPICE-type tests)
+n_photo_sets,check,count,raw,737,Bracketed photo sets matched to the condition
+n_photos,check,count,raw,737,Photos in those sets
+pic_fuel_code,check,code,raw,661,"pic_info 'Fuel type' code: 1 CH4, 2 70% CH4, 3 40% CH4, 4 C2H4, 5 20% C2H4, 6 C2H6, 7 C3H8, 0 pyrometry calibration (mapping inferred from the days)"
+pyrometry_calibration,check,yes,raw,11,"Row is (part of) a pyrometry / absolute-light calibration with the fibre array, not a flame-behaviour test"
+log_burner_mm,check,mm,report,480,"Burner ID written on the ignition in the log, verbatim"
+pic_burner_mm,check,mm,raw,661,Burner in the image index for the matched photos
+fancal_basis,check,text,derived,737,Which fan calibration was used
+pic_fuel_display,check,sccm N2-eq.,raw,661,Median overlay FUEL value of the matched photos (pic_info)
+pic_fan_display,check,display,raw,661,Median overlay FAN value of the matched photos
+n_fv_images,check,count,raw,347,Images with a soot volume fraction value
+photo_saturated_frac,check,0-1,raw,661,Share of those photos flagged saturated in pic_info
+photo_time_gmt,check,GMT,raw,661,Time of the first matched photo
+photo_match,check,text,derived,661,"How the photo sets were matched (same day and burner, fuel within 3 % or 4, fan within 4)"
+log_time_gmt,check,GMT,report,137,"Time stamp written next to the condition in the log, when there is one"
+radiometer_gain,check,,report,112,Radiometer gain written on the line (50 or 250)
+bg7_filter,check,Y/N,report,474,BG7 filter on the camera (log)
+shutter_1_per_s,check,1/s,report,480,Shutter of the first bracket frame (log)
+f_stop,check,,report,480,F-stop (log)
+iso,check,,report,480,ISO (log)
+log_notes_page_top,check,text,report,44,"NOTES found at the top of the next page, before its first ignition: they belong to this ignition or to the next one (cannot be told from the text)"
+page_top_note_codes,check,codes,derived,34,NOTE_CODES applied to log_notes_page_top (kept apart from the outcome codes)
+log_tick_marks,check,text,report,22,Tick marks (X) found in the observation columns; their column cannot be told reliably from the text extraction
+flags,check,text,derived,339,Parsing and consistency notes

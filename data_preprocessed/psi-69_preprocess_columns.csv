@@ -1,0 +1,130 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,derived,404,"<CIR id>_<YYYYMMDD>; _a/_b where the PSI table lists the same CIR id, date and time twice"
+cir_id,id,,table,404,"CIR test point ID: the table's FLEX Identifier, or the raw log name for raw-only rows"
+date,id,date,table,404,Test date (table Test Date; igniter-on date of the CIR log for raw-only rows)
+in_table,id,yes/no,table,404,Row exists in the PSI experimental table
+FLEX Test #,id,,table,274,As written. Equals the science team's FLEX-n number only up to 156; from 157 on the TestSheet numbering runs ahead (see flex_no)
+FLEX Identifier,id,,table,274,CIR test point as written in the PSI table
+Test Date,id,m/d/y,table,274,As written
+Test GMT,id,GMT,table,273,As written
+flex_no,id,,sheet,271,Science-team test number of the matched FLEX-n_TestSheet (matched by CIR id + date)
+test_sheet,id,yes/no,sheet,404,A FLEX-n_TestSheet.txt was matched to this row
+summary_pdf,id,,sheet,259,FLEX-n_Summary.pdf used for the sm_* columns
+reduced_histories,id,,sheet,268,"Which FLEX-n history files exist: droplet (DropletData), colorcam (ColorCamData), lluv (LLUVData)"
+ts_cir_id,id,,sheet,271,CIR Test Number stated on the TestSheet
+ts_date,id,,sheet,271,"Test Date stated on the TestSheet ('December 31, 0002' = placeholder)"
+ts_time_gmt,id,GMT,sheet,271,Test Time stated on the TestSheet
+raw_cir_log,id,yes/no,raw,404,<cir_id>.txt CIR event log with the 1 Hz table exists and is dated on the test day
+igniter_on_gmt,id,GMT,raw,383,CIR log 'AS Burn to Completion/Igniter On' stamp
+Fuel,input,,table,274,As written (Methanol / Heptane)
+Ambient pressure; mmHg,input,mmHg,table,274,"As written; one row (C11M201) has 0 = not recorded, see p_atm"
+O initial ambient composition; mole fraction,input,mole frac.,table,274,O2 mole fraction as written (header lost the subscript: O = O2)
+N initial ambient composition; mole fraction,input,mole frac.,table,274,N2 mole fraction as written (N = N2)
+CO initial ambient composition; mole fraction,input,mole frac.,table,274,As written; the header says 'CO' but the gas is CO2 (TestSheets and Summary PDFs: CO2). Copy in X_CO2_table
+He initial ambient composition; mole fraction,input,mole frac.,table,274,He mole fraction as written
+Droplet initial diameter; mm,input,mm,table,268,Initial droplet diameter as written ('–' = not measured)
+fuel_sheet,input,,sheet,268,Fuel stated on the TestSheet
+p_atm_sheet,input,atm,sheet,271,Pressure stated on the TestSheet
+X_O2_sheet,input,mole frac.,sheet,271,O2 stated on the TestSheet
+X_N2_sheet,input,mole frac.,sheet,271,N2 stated on the TestSheet
+X_CO2_sheet,input,mole frac.,sheet,271,CO2 stated on the TestSheet
+X_He_sheet,input,mole frac.,sheet,271,He stated on the TestSheet
+T_K_sheet,input,K,sheet,271,Ambient temperature stated on the TestSheet
+fiber_sheet,input,yes/no,sheet,271,Fiber stated on the TestSheet
+D0_mm_sheet,input,mm,sheet,260,D0 stated on the TestSheet (numbers only)
+sm_p_mmHg,input,mmHg,sheet,235,Pressure printed on the Summary PDF (3 decimals)
+sm_Y_O2,input,mole frac.,sheet,235,YO2 printed on the Summary PDF
+sm_Y_N2,input,mole frac.,sheet,235,YN2 printed on the Summary PDF
+sm_Y_CO2,input,mole frac.,sheet,235,YCO2 printed on the Summary PDF
+sm_Y_He,input,mole frac.,sheet,186,YHe printed on the Summary PDF
+sm_D0_mm,input,mm,sheet,235,D0 printed on the Summary PDF
+p_table_atm,input,atm,derived,273,Table pressure / 760; blank for the 0 mmHg row
+X_CO2_table,input,mole frac.,table,274,"Copy of the table column headed 'CO', which is CO2"
+fuel,input,,derived,403,Fuel: table Fuel; for raw-only rows fuel_from_id
+p_atm,input,atm,derived,402,Ambient pressure: table / 760; TestSheet value for the 0 mmHg row; raw starting pressure for raw-only rows (p_atm_source)
+diluent,input,,derived,347,Inert gases above 2 mol% (table composition; R-point mixture for raw-only rows)
+fiber_supported,input,yes/no,derived,402,"Fibre-supported droplet: TestSheet Fiber, else settings TP_PARAMETER_FIBER_USAGE_FLAG"
+igniter_on_ms,input,ms,raw,383,Igniter on time (CIR log)
+igniter_W,input,W,raw,308,Igniter wattage (CIR log)
+burn_to_completion_ms,input,ms,raw,383,Commanded recording time after igniter on
+fiber_flag_settings,input,yes/no,raw,379,TP_PARAMETER_FIBER_USAGE_FLAG
+dispense_logged,input,yes/no,raw,383,CIR log has an 'AS Dispense Start' stamp
+dispenser1_moves,input,counts,raw,379,TP_PARAMETER_DISPENSER_MOVES_1 (stand-in for droplet size)
+dispenser2_moves,input,counts,raw,379,TP_PARAMETER_DISPENSER_MOVES_2
+needle_stretch_moves,input,counts,raw,379,TP_PARAMETER_NEEDLE_STRETCH_MOVES
+fiber_indexing_velocity,input,counts,raw,379,TP_PARAMETER_FIBER_INDEXING_VELOCITY (fibre translation; also set on free-droplet tests)
+fiber_indexing_distance,input,counts,raw,379,TP_PARAMETER_FIBER_INDEXING_DISTANCE
+p_start_psia,input,psia,raw,381,Mean 1 Hz chamber pressure in the 40 s before igniter on (this test only)
+p_start_atm_raw,input,atm,raw,381,p_start_psia / 14.696
+T_start_C,input,C,raw,382,Mean 1 Hz chamber temperature before igniter on
+fuel_from_id,input,,derived,129,"Raw-only rows: from the CIR id letter M = methanol, H = heptane (the letter agrees with the table fuel on every table row that follows the pattern)"
+X_O2_mixture,input,mole frac.,raw,73,Raw-only rows: O2 from the same-day igniter-only R point's _Mixture.txt
+X_N2_mixture,input,mole frac.,raw,73,"As X_O2_mixture, N2"
+X_CO2_mixture,input,mole frac.,raw,73,"As X_O2_mixture, CO2"
+X_He_mixture,input,mole frac.,raw,73,"As X_O2_mixture, He"
+X_Xe_mixture,input,mole frac.,raw,59,"As X_O2_mixture, xenon (2013 X series)"
+Visible flame extinction diameter; mm,output,mm,table,225,Visible flame extinction droplet diameter as written ('–' / blank = none)
+Burning rate; mm,output,mm2/s,table,258,Burning-rate constant as written (header unit mm is mm2/s: matches TestSheet kavg)
+Burn time; s,output,s,table,268,"Burn time as written ('~6', '~9' approximate)"
+Test end,output,,table,274,Extinction / Disruption / Completion as written
+kavg_mm2_s_sheet,output,mm2/s,sheet,260,kavg stated on the TestSheet
+Dext_mm_sheet,output,mm,sheet,217,Dext stated on the TestSheet (numbers only)
+sheet_comment,output,text,sheet,271,"TestSheet COMMENTS, verbatim (observations: extinction mode, disruption, drift, cool flame)"
+sm_Dext_mm,output,mm,sheet,167,Dext printed on the Summary PDF
+sm_lluv_FSR_ave,output,,sheet,108,"LLUV (OH*) flame standoff ratio Df/Dd, average, printed on the Summary PDF"
+sm_lluv_FSR_min,output,,sheet,108,LLUV FSR minimum (Summary PDF)
+sm_lluv_FSR_max,output,,sheet,108,LLUV FSR maximum (Summary PDF)
+sm_cc_FSR_ave,output,,sheet,90,Colour-camera flame standoff ratio average (Summary PDF)
+sm_cc_FSR_min,output,,sheet,90,Colour-camera FSR minimum (Summary PDF)
+sm_cc_FSR_max,output,,sheet,90,Colour-camera FSR maximum (Summary PDF)
+dd_D_at_withdrawal_mm,output,mm,derived,259,DropletData: median of the first 3 diameters at t >= 0 (igniter withdrawal)
+dd_last_t_s,output,s,derived,259,DropletData: time of the last measured diameter after withdrawal
+dd_last_D_mm,output,mm,derived,259,DropletData: last measured diameter (extinction diameter when the droplet stays in view)
+dd_k_fit_mm2_s,output,mm2/s,derived,259,"DropletData: -slope of a straight line through D^2(t), t >= 0 with the first 10 % of the record skipped"
+cc_last_t_s,output,s,derived,215,"ColorCamData: last time with a visible flame diameter (flame end, s after withdrawal)"
+cc_D_max_mm,output,mm,derived,215,ColorCamData: largest flame diameter after withdrawal
+cc_FSR_mid_median,output,,derived,212,ColorCamData: median standoff ratio over the middle third of the flame record
+cc_FSR_max,output,,derived,212,ColorCamData: largest standoff ratio
+uv_last_t_s,output,s,derived,257,LLUVData: last time with an OH* flame diameter
+uv_D_max_mm,output,mm,derived,257,LLUVData: largest flame diameter after withdrawal
+dd_D_at_flame_end_mm,output,mm,derived,142,"DropletData diameter interpolated at the flame end (uv_last_t_s, else cc_last_t_s): extinction diameter from the histories"
+uv_FSR_mid_median,output,,derived,255,LLUVData: median standoff ratio over the middle third
+uv_FSR_max,output,,derived,255,"LLUVData: largest standoff ratio (often the last frames, where Dd is small)"
+ignited,output,yes,derived,274,yes when the table states an end mode or burn time (every table row)
+comment_extinction_mode,output,,derived,84,From sheet_comment through the regex mapping in assemble69.py: 'radiative' / 'diffusive' / both
+comment_disruption,output,yes,derived,89,sheet_comment mentions disruption / disintegration / burst / fragment
+comment_cool_flame,output,yes,derived,54,sheet_comment mentions a cool flame (stated or suspected)
+end_mode,output,,derived,274,"Test end refined with comment_extinction_mode: radiative / diffusive extinction, extinction (mode not stated), disruption, burn to completion"
+Dext_sheet_text,output,text,sheet,9,"Non-numeric Dext entry ('Burn to completion', 'Disruption', 'out of FOV', ...)"
+p_rise_psia,output,psia,raw,381,Max 1 Hz chamber pressure during the test minus p_start_psia
+T_rise_C,output,C,raw,382,Max 1 Hz chamber temperature minus T_start_C
+rad_wb_peak_rise_V,output,V,raw,382,"Wide-band radiometer: max of the 1 Hz averages from 1 s after igniter off, minus the pre-ignition median (volts; see rad_scale)"
+rad_nb_peak_rise_V,output,V,raw,382,"Narrow-band radiometer, same definition"
+rad_wb_peak_s,output,s,raw,382,Time of the wide-band peak after igniter on
+rad_nb_peak_s,output,s,raw,382,Time of the narrow-band peak after igniter on
+rad_wb_last_above_half_s,output,s,raw,382,Last 1 Hz sample with wide band above half its rise (s after igniter on)
+rad_nb_last_above_half_s,output,s,raw,382,Same for the narrow band
+rad_wb_integral_Vs,output,V s,raw,382,"Sum of positive wide-band rise over the 1 Hz samples after igniter off (radiant output, uncalibrated)"
+rad_nb_integral_Vs,output,V s,raw,382,Same for the narrow band
+ignited_rad,output,,raw,382,"From rad_wb_peak_rise_V: 2013-14 scale yes > 0.0035, no_or_weak < 0.0010; 2009-11 scale yes > 0.10, else unclear"
+dd_n,check,,sheet,259,Rows in FLEX-n_DropletData
+dd_k_fit_r2,check,,derived,259,R^2 of that fit
+p_atm_source,check,,derived,402,table / sheet / raw
+X_sum_table,check,,derived,274,O2 + N2 + CO2 + He from the table
+chk_D0_table_minus_sheet,check,mm,derived,260,Table D0 minus TestSheet D0
+chk_Dext_table_minus_sheet,check,mm,derived,192,Table Dext minus TestSheet Dext
+chk_k_table_minus_sheet,check,mm2/s,derived,257,Table burning rate minus TestSheet kavg
+chk_Dext_sheet_minus_history,check,mm,derived,139,TestSheet Dext minus dd_D_at_flame_end_mm
+chk_burn_time_minus_flame_end,check,s,derived,262,Table burn time minus the LLUV (else colour-camera) flame end after withdrawal
+chk_k_sheet_minus_fit,check,mm2/s,derived,259,TestSheet kavg minus dd_k_fit_mm2_s
+chk_O2_table_minus_sheet,check,,derived,271,Table O2 minus TestSheet O2
+chk_p_table_minus_sheet_atm,check,atm,derived,270,p_table_atm minus TestSheet pressure
+notes,check,text,derived,12,Matching and data problems for this row
+rad_scale,check,,raw,383,2009-11 or 2013-14: the radiometer output scale differs between the two periods
+raw_comment,check,text,raw,77,<cir_id>_Comments.txt without the image/downlink bookkeeping
+raw_note,check,text,raw,4,Problems found in the CIR files
+D0_sheet_text,check,text,sheet,1,Non-numeric D0 entry on the TestSheet
+kavg_sheet_text,check,text,sheet,1,Non-numeric kavg entry
+mixture_from,check,,raw,73,R point whose _Mixture.txt gave X_*_mixture
+mixture_datetime_stated,check,,raw,73,Date/Time written in that _Mixture.txt
+chamber_fuel_vapor_pct,check,mol%,raw,40,Fuel vapour listed in that _Mixture.txt (nonzero entries)

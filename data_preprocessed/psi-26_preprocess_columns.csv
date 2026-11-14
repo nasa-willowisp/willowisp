@@ -1,0 +1,66 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,derived,122,"Year _ AR + as-run test number _ T + test number (the table has no unique ID: test numbers 53, 75, 114, 118 and as-run numbers 24, 85, 89-91 repeat)"
+table_row,id,,table,122,Row number in the PSI experimental table (table order = as-run order)
+in_table,id,yes/no,table,122,Row exists in the PSI experimental table (all rows do)
+row_type,id,,derived,122,"burn attempt, or the soot-cleaning maintenance entry of 8/3/2012"
+Date,id,m/d/yyyy,table,122,"Test date as written in the table (typos kept: 6/29/`12, 5/15/2103, 6/1/2013 for six tests)"
+GMT,id,day of year,table,122,GMT day of year as written in the table
+As Run Test #,id,,table,121,Sequential as-run number (repeats where a test was re-run or numbering restarted)
+Test #,id,,table,121,Test point number of the plan (paper Table I uses these numbers for the SIBAL tests)
+Sample #,id,,table,121,Physical sample number (bar code); several samples were burned more than once
+date_corrected,id,date,derived,122,Test date with the table/as-run typos fixed (see date_note)
+gmt_day_corrected,id,day of year,derived,122,GMT day of year with the typo fixed
+asrun_start_time,id,text,raw,122,"As-run 'Approx Start Time (with GMT)', verbatim (rows of 8/9 and 8/16/2012 hold Excel day fractions)"
+psi_media_same_day,id,text,raw,113,"PSI Raw Data videos (.mp4) and image zips dated the test day or the next day (cameras showed date +1); not downloaded, not matched to single tests"
+paper_test,id,,paper,11,Test number in Ferkul et al. 2013 Table I (= Test #)
+Fuel Sample Material,input,,table,122,Fuel sample as written in the table
+fuel_material,input,,derived,121,"Material from the table text (2 cm sphere / PMMA 1-2 cm = PMMA sphere, see sample numbers)"
+sample_geometry,input,,derived,121,"thin flat (fabric or film in a frame, 8.5 cm long), sphere, thick flat slab, wax slab, candle in tube"
+sample_size_cm,input,cm,table,83,"Nominal size in the material text: width of flat samples, diameter of spheres. Re-burned spheres were smaller (see observations)"
+sample_prior_attempts,input,count,derived,121,"Earlier table rows on the same sample number (re-burned, pre-heated sample when > 0; includes attempts that did not ignite)"
+flame_spread_direction,input,,paper; raw,16,"Flat samples: concurrent (igniter upstream, flame spreads with the flow) or opposed"
+igniter,input,,raw,121,"As-run igniter (pre-wired, igniter serial, wake, spice)"
+flow_restrictor,input,,raw,120,As-run flow restrictor setting
+sample_distance,input,text,raw,100,"As-run sample position in the duct, verbatim"
+fan_display,input,text,raw,120,"As-run fan display / pot sequence, verbatim (fan 38 = off; 'pot' values are the fine pot)"
+air_display_cm_s,input,cm/s; list,raw,109,"As-run air-speed display sequence, verbatim"
+gn2_pot,input,text,raw,99,"As-run GN2 pot setting, verbatim. Set on most tests even when N2 was not used: see n2_applied"
+gn2_display_cc_min,input,text,raw,79,"As-run GN2 display, verbatim (about 495 cc/min at max)"
+air_speed_first_cm_s,input,cm/s,derived,108,First number of the air display (speed at ignition)
+air_speed_max_cm_s,input,cm/s,derived,108,Largest number in the air display
+air_speed_min_cm_s,input,cm/s,derived,108,Smallest number in the air display (0 = flow off; may be a lower bound when the text says <1)
+air_speed_steps,input,count,derived,108,Comma-separated settings in the air display (1 = constant flow as written; 'etc' and ranges such as 3-4 count once)
+ambient_O2_frac,input,mole frac.,raw,121,As-run ISS / MSG O2 by volume (2013: MSG vitiated with N2 down to ~0.16)
+ambient_p_atm,input,atm,raw,121,As-run pressure
+ambient_CO2_mmHg,input,mm Hg,raw,111,As-run CO2
+atmosphere,input,,derived,121,"N2-vitiated MSG air when O2 < 0.19, else ISS cabin air"
+paper_width_cm,input,cm,paper,11,"Sample width, paper Table I"
+paper_direction,input,,paper,11,"Concurrent or opposed, paper Table I"
+paper_flow_speeds_cm_s,input,cm/s; list,paper,11,"Flow speed steps, paper Table I"
+ignition_location,input,,raw,46,Spheres and candles: forward stagnation or wake ignition
+ignition_procedure,input,text,raw,5,"Non-standard igniter use stated in the observations (pre-heating, igniter left on)"
+paper_comment,output,text,paper,5,Paper Table I comment (quenching / blowoff)
+paper_spread_rate_mm_s,output,mm/s,paper,2,"Steady spread rate at ~10 cm/s stated in the paper (Fig. 12): concurrent = flame base, opposed = flame"
+ignited,output,yes/brief/no,raw,118,From the as-run observations: yes = flame established; brief = flame of a few seconds that did not spread or died with the igniter; no = no flame. Blank = not stated
+flame_sustained,output,yes/no,derived,118,yes when ignited = yes
+ignition_delay_s,output,s,raw,9,"Time to ignite as stated ('took 3 min', 'within 15 s'); approximate"
+burn_duration_s,output,s,raw,23,"Burn duration as stated in the observations, or from flame start/end clock times there; approximate"
+end_mode,output,category,raw,87,"How the flame ended, from the observations: burnout (fuel consumed), flow_off (air flow turned off), low_flow (went out as the flow was turned down, at a finite low flow), self_extinguished (at constant settings), n2 (extinguished by the N2 jet), not_sustained (brief flame), not_ignited. Blank = not stated"
+extinction_setting,output,text,raw,22,"Fan display or fine-pot setting (or GN2 pot) at which the flame went out, as stated"
+n2_applied,output,yes,raw,18,N2 suppressant jet turned on during the burn (stated in the observations; blank = not stated). N2 used to vitiate the MSG before the 2013 tests is not counted (see atmosphere)
+n2_result,output,text,raw,18,"Effect of the N2 jet: extinguished, partial (part of the flame blown off), not extinguished"
+blowoff_at_high_flow,output,text,raw,4,Blow-off tried with high air flow and not attained
+soot_seen,output,yes/no,raw,52,Soot / yellow flame reported (no = flame described as all blue / dim blue throughout; blank = not stated)
+radiometer_display,output,text,raw,27,"As-run radiometer display reading, verbatim (gain-dependent, e.g. saturated, 2.37 max)"
+asrun_observations,output,text,raw,122,"As-run 'Test Observations and Anomalies' text, verbatim (flame shape, colour, spread, extinction, crew comments)"
+report_note,output,text,paper,1,What the BASS poster / overview slides say about this test
+date_note,check,text,derived,9,Why the date or day was corrected
+flame_spread_direction_source,check,,derived,16,Where flame_spread_direction comes from
+radiometer_gain,check,,raw,121,"As-run radiometer gain (1000, 250, 50, 10)"
+paper_source,check,text,paper,11,Where the paper_* values come from
+burn_duration_basis,check,text,raw,23,Wording or clock times behind burn_duration_s
+outcome_note,check,text,raw,14,"Short note on the outcome (igniter failure, pre-burned sample, propagation)"
+stills_frames_shot,check,text,raw,114,As-run total still frames shot
+ignition_location_source,check,,derived,46,"as-run text, or the planned 2013 matrix when the as-run text is silent"
+ambient_CO2_mmHg_text,check,text,raw,5,As-run CO2 cell when not a number ('?')
+planned_igniter,check,,raw,19,Planned 2013 matrix: igniter and FORWARD/WAKE configuration of this test point (igniter cell carried down within a sample block only; blank where the planned cell is blank)

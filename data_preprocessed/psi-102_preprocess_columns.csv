@@ -1,0 +1,125 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,summary,72,SAME # (test number; suffix 'a' = secondary-aging measurement of the same smoke). PSI table rows: table_sample_<Sample #>
+in_table,id,yes/no,table,72,Row exists in the PSI experimental table (only the 8 planned-matrix rows)
+row_type,id,,derived,72,"'flight measurement' (64 rows, from the summary sheet) or 'planned matrix (PSI table)' (8 rows, verbatim; not tied to any flight test)"
+parent_test,id,,derived,64,Smoke-generation test the row belongs to (test number without the a)
+measurement,id,,derived,64,"primary = measured after the primary aging; secondary aging = rows 'Na', same smoke measured again after 6-30 min"
+sum_carousel,id,,summary,64,Sample carousel number (1-5)
+sum_flight_test_id,id,,summary,64,Test ID as the summary writes it (number + material letter; 'a' = aged)
+sum_carousel_position,id,,summary,64,Position of the sample in the carousel (1-6)
+sum_gmt,id,day [time],summary,63,"GMT day of year 2007 (time where given), as written"
+sum_team_test_id,id,,summary,5,Team test ID (test-matrix number used for SAME 1-5)
+sum_date,id,date,summary,63,Summary Date column (Excel serial) converted to a date
+report_gmt_day,id,day,report,64,Final Report Appendix A: GMT day
+report_carousel,id,,report,64,Appendix A: carousel number
+report_position,id,,report,64,Appendix A: carousel position
+report_record_time,id,mm:ss; list,report,63,"Appendix A: video record time(s), as extracted"
+raw_files,id,,raw,48,Workbooks whose full housekeeping sheet covers this heating
+raw_heat_start_gmt,id,day/hh:mm:ss,raw,48,GMT start of the heating in the housekeeping record
+sum_sample_type,input,,summary,64,"Material: Silicone, DBP, Teflon, Lampwick, Kapton"
+sum_description,input,text,summary,64,"Test description, verbatim (baseline, repeat, air flow down, heat down, aging ...)"
+sum_inlet_velocity_cm_s,input,cm/s,summary,64,Air velocity past the sample during heating
+sum_Rt_over_R0,input,,summary,64,Heater set point: target heater-wire resistance over its cold resistance; the control parameter for the sample temperature
+sum_heating_s,input,s,summary,59,Heating duration set point
+sum_aging_s,input,s,summary,64,"Aging duration: primary aging for rows N, secondary aging for rows Na"
+sum_diluting_A,input,y/n,summary,64,Smoke diluted ahead of enclosure A
+sum_diluting_B,input,y/n,summary,64,Smoke diluted ahead of enclosure B
+sum_impactor_A_um,input,um,summary,64,Impactor cut size on DustTrak A inlet
+sum_impactor_B_um,input,um,summary,64,Impactor cut size on DustTrak B inlet
+sum_ptrak_aerosol_fraction,input,fraction,summary,64,Aerosol concentration to the P-Trak (dilution set by the dynamic dilutor; %)
+material,input,,derived,64,"Material in words (Lampwick = cotton lamp wick, cellulose; DBP = dibutyl phthalate on a porous wick, a test aerosol)"
+flow_condition,input,,derived,64,"baseline flow (>= 5 cm/s) or low flow (< 5 cm/s), from sum_inlet_velocity_cm_s"
+sample_tests,input,list,derived,64,"Tests that heated the same physical sample (same carousel and position), in order"
+sample_prior_heatings,input,count,derived,64,How many times this sample had been heated before this test (0 = fresh sample)
+report_sample_type,input,,report,64,Appendix A: material
+report_initial_reheat,input,,report,64,Appendix A: Initial (fresh sample) or Reheat ('Intiial' typo kept)
+raw_heat_s,input,s,raw,48,Seconds with HeatingInProgress = 1 (drop-outs < 10 s bridged)
+raw_R0_ohm,input,ohm,raw,48,Heater wire resistance in the 11 s before heating (median)
+raw_plume_T_start_C,input,C,raw,48,Gas plume thermocouple before heating
+raw_mfc_flow_heating_lpm,input,LPM,raw,48,Air MFC flow while heating
+sum_net_aging_s,input,s,summary,45,Net aging time of the smoke at measurement (team estimate)
+sum_dusttrak_aerosol_fraction,input,fraction,summary,30,DustTrak aerosol fraction = 1 / dilution ratio
+sum_refr_index_real,input,,summary,25,Refractive index (real part) assumed for the scattering calculation
+sum_refr_index_imag,input,,summary,25,Refractive index (imaginary part)
+sum_particle_density_g_cc,input,g/cm3,summary,25,Particle density assumed for the material (mass moment)
+sum_dusttrak_cal_factor,input,,summary,25,TEOM calibration factor applied to the DustTrak
+sum_sample_T_C,input,C,summary,41,Sample temperature derived by the team from the wire resistance (Eq. 2); '??' as written where not derived
+sum_primary_mixing_s,input,s,summary,52,Primary mixing duration
+Sample #,input,,table,8,Planned-matrix sample number (not the flight test number)
+Sample Material  ,input,,table,8,"Material; rows 5-8 read ""<material>: same conditions as 1-4"" (header has trailing spaces in the PSI file)"
+Air Flow (cm/s),input,cm/s,table,4,Planned air velocity past the sample
+Weight loss rate (mg/min),input,mg/min,table,4,Planned sample mass loss rate (the heating target of the plan; compare mass_loss_rate_mg_min of the flight rows)
+Aging Duration (minutes),input,min,table,4,Planned smoke aging duration
+sum_mass_loss_mg,output,mg,summary,40,"Sample mass loss (post-flight weighing), as written ('n/a' kept). For a sample heated in several tests (sample_tests) it is the total, entered on one of its tests"
+sum_ISS_obscuration_V,output,V,summary,62,ISS smoke detector obscuration channel
+sum_ISS_scatter_V,output,V,summary,62,ISS smoke detector scatter channel (smoke = positive deflection)
+sum_STS_V,output,V,summary,60,STS (Shuttle ionisation) detector reading (smoke = negative deflection; sign differs between tests)
+sum_ionB_V,output,V,summary,62,Ionisation detector B (first-moment instrument) reading
+sum_ionA_offset_V,output,V,summary,62,Ion detector A clean-air offset
+sum_ionB_offset_V,output,V,summary,62,Ion detector B clean-air offset V0
+sum_ptrak_raw_pt_cc,output,pt/cc,summary,64,"P-Trak (condensation particle counter) reading, as read (not dilution corrected)"
+sum_dtA_raw_mg_m3,output,mg/m3,summary,62,"DustTrak A (1 um impactor) reading, as read"
+sum_dtB_raw_mg_m3,output,mg/m3,summary,62,"DustTrak B (10 um impactor) reading, as read"
+sum_ionB_delta_V,output,V,summary,62,Ion detector B response: reading minus offset
+sum_M0_cpc100cal_cm3,output,#/cm3,summary,62,"M0 with the P-Trak 100 nm calibration, dilution corrected"
+sum_M0_cpc600cal_cm3,output,#/cm3,summary,62,M0 with the P-Trak 600 nm calibration
+sum_M0_cpc1200cal_cm3,output,#/cm3,summary,62,M0 with the P-Trak 1200 nm calibration
+mass_loss_rate_mg_min,output,mg/min,derived,28,"sum_mass_loss_mg / sum_heating_s x 60, only for samples heated once (the quantity of the PSI table Weight loss rate)"
+report_t1_geo_mean_diam_nm,output,nm,report,33,"Final Report Table 1: geometric mean diameter, material-level (unaged or aged), repeated on every row of that material; not per test"
+report_t1_arith_mean_diam_nm,output,nm,report,33,"Table 1: arithmetic mean diameter, material-level"
+report_t1_diam_avg_mass_nm,output,nm,report,33,"Table 1: diameter of average mass, material-level"
+report_t1_sigma_g,output,,report,33,"Table 1: geometric standard deviation, material-level"
+raw_Rt_ohm,output,ohm,raw,48,Median heater wire resistance while heating (first 5 s left out)
+raw_Rt_over_R0,output,,raw,48,Achieved Rt/R0 = raw_Rt_ohm / raw_R0_ohm (recomputes sum_Rt_over_R0)
+raw_plume_T_peak_C,output,C,raw,48,Peak gas plume thermocouple during heating and 30 s after
+raw_ptrak_pt_cc,output,pt/cc,raw,47,"P-Trak plateau mean in the measurement window, as read"
+raw_dtB_mg_m3,output,mg/m3,raw,45,"DustTrak B plateau mean, as read"
+raw_dtA_mg_m3,output,mg/m3,raw,47,"DustTrak A plateau mean, as read"
+raw_ionA_V,output,V,raw,47,Ion detector A plateau mean
+raw_ionB_V,output,V,raw,47,Ion detector B plateau mean
+raw_ionB_base_V,output,V,raw,47,"Ion detector B, median of the 10 s before the window"
+raw_STS_V,output,V,raw,47,STS detector plateau mean (reads ~0 when the STS is not in the measured enclosure)
+raw_STS_base_V,output,V,raw,47,STS detector before the window
+raw_ISS_scatter_V,output,V,raw,47,ISS detector scatter channel plateau mean (sign differs from the summary column)
+raw_ISS_obscuration_V,output,V,raw,47,ISS detector obscuration channel plateau mean
+sum_dtA_dil_corr_mg_m3,output,mg/m3,summary,46,DustTrak A corrected for dilution
+sum_dtB_dil_corr_mg_m3,output,mg/m3,summary,45,DustTrak B corrected for dilution
+sum_M0_number_conc_cm3,output,#/cm3,summary,25,"Moment M0: number concentration from the P-Trak, best-diameter calibration, dilution corrected"
+sum_M1_mm_cm3,output,mm/cm3,summary,25,Moment M1: diameter concentration from ionisation detector B (chamber-constant based)
+sum_M3_mass_conc_mg_m3,output,mg/m3,summary,24,"Mass concentration: DustTrak TEOM-calibrated, dilution corrected"
+sum_count_mean_diam_um,output,um,summary,25,Count (arithmetic) mean diameter M1/M0
+sum_diam_avg_mass_um,output,um,summary,24,"Diameter of average mass, TEOM calibrated"
+sum_sigma_g,output,,summary,24,"Geometric standard deviation, Hatch-Choate from the moments"
+sum_geo_mean_diam_um,output,um,summary,24,"Geometric mean diameter, Hatch-Choate"
+sum_ionB_X,output,,summary,25,Ion detector B X parameter (team intermediate for M1)
+sum_yield,output,,summary,30,DustTrak mass / mass lost
+sum_scat_pred_mass_conc_mg_m3,output,mg/m3,summary,24,DustTrak scattering program: predicted DustTrak reading
+sum_scat_pred_geo_mean_diam_um,output,um,summary,24,Scattering program: predicted geometric mean size
+sum_scat_pred_sigma_g,output,,summary,24,Scattering program: predicted geometric standard deviation
+sum_scat_pred_diam_avg_mass_um,output,um,summary,24,Scattering program: predicted diameter of average mass
+sum_pred_mass_conc_mg_m3,output,mg/m3,summary,24,Scattering program: predicted mass concentration
+sum_dtA_impactor_frac_change,output,,summary,23,Fractional change in DustTrak A corrected for its impactor
+sum_dtB_impactor_corr,output,,summary,23,DustTrak B corrected for its impactor
+sum_eta_1um_dtA,output,,summary,23,Eta for the 1 um impactor (DustTrak A)
+sum_eta_10um_dtB,output,,summary,23,Eta for the 10 um impactor (DustTrak B)
+sum_dusttrak_ratio_impactor_corr,output,,summary,23,DustTrak B/A ratio corrected for the impactors (mass above 1 um)
+sum_dusttrak_ratio_dil_only,output,,summary,23,DustTrak ratio corrected for dilution only
+sum_mass_loss_mg_col2,check,mg,summary,32,Second Mass Loss (mg) column of the sheet (blank/NA for reheated DBP samples)
+sum_test_number_col,check,,summary,38,Test Number column near the end of the sheet
+report_comment,check,text,report,9,"Appendix A comment, verbatim as extracted (pdftotext -raw)"
+raw_Rt_over_R0_minus_sum,check,,derived,33,raw_Rt_over_R0 minus sum_Rt_over_R0
+raw_window_start_after_heat_s,check,s,raw,47,"Start of the measurement window used (EventCode bit 32), after the start of heating"
+raw_window_s,check,s,raw,47,Length of that window
+raw_plateau_s,check,s,raw,47,Seconds of the window with the P-Trak >= 90 % of its window maximum (averaged)
+raw_mfc_flow_window_lpm,check,LPM,raw,47,MFC flow during the window
+raw_vs_sum_ptrak_rel,check,,derived,46,(raw_ptrak_pt_cc - sum_ptrak_raw_pt_cc) / sum_ptrak_raw_pt_cc
+raw_vs_sum_dtB_rel,check,,derived,44,(raw_dtB_mg_m3 - sum_dtB_raw_mg_m3) / sum_dtB_raw_mg_m3
+raw_vs_sum_ionB_rel,check,,derived,46,(raw_ionB_V - sum_ionB_V) / sum_ionB_V
+raw_notes,check,text,derived,23,"Shared samples, missing records, conflicting mass-loss columns"
+sum_fan_problem,check,y/n,summary,45,Fan problem flag
+sum_flat_profiles,check,y/n,summary,45,Flat instrument profiles flag
+calc_cmd_um,check,um,derived,25,Recomputed M1/M0 from the summary moments (checks sum_count_mean_diam_um)
+calc_dam_um,check,um,derived,24,Recomputed (6 M3 / (pi rho M0))^(1/3) from the summary moments and density (checks sum_diam_avg_mass_um)
+report_vs_summary,check,text,derived,2,"Where Final Report Appendix A disagrees with the summary (material, carousel/position, initial/reheat)"
+sum_teom_sigma_g_old,check,,summary,24,Older version of the sigma_g calculation
+sum_teom_dg_old_um,check,um,summary,24,Older version of the Dg calculation

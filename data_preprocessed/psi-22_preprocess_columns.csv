@@ -1,0 +1,118 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,raw,233,Test point ID without spaces: YYDDD + letter + digit
+test_day,id,YYDDD,raw,233,Test day (first five characters of the test ID)
+date,id,date,derived,233,Test day from the YYDDD part of the ID (GMT day of year; not rolled over at midnight)
+raw_folder,id,,raw,203,PSI Raw Data folder of the data.csv (Legacy/<ID> Raw Data)
+in_table,id,day/no,table,233,"day = the test day has a row in the PSI experimental table (the table is per day, not per test)"
+Test Type,id,,table,233,"Verbatim: round of tests (first round coflow burner, second round gas-jet burner)"
+Test Day,id,YYDDD,table,233,Verbatim test day
+Year,id,,table,233,Verbatim
+Month,id,,table,233,Verbatim
+Date,id,,table,233,Verbatim day of month
+raw_data_csv,id,yes/no,raw,233,A <test>_data.csv (125 Hz sensors) exists
+raw_tp_txt,id,yes/no,raw,233,A <test>_TP.txt (event log) exists
+ignition_gmt,id,GMT,raw,196,TP.txt 'Ignition and retraction' time stamp
+log_run_count,id,count,log,190,Number of runs of this test ID in the day ACME.log (blank: no log for that day)
+Mesh Polarity,input,,table,233,"Verbatim, day level: polarity of the high-voltage supply and copper mesh relative to the burner"
+Fuel Bottle,input,,table,233,"Verbatim, day level: fuel bottle (fuel in N2 by volume)"
+Fuel Conc,input,%; list,table,233,"Verbatim, day level: fuel concentrations used that day among ignited flames (table continuation rows joined with '; '). Per-test value: fuel_conc_set"
+burner,input,,raw,202,"data.csv header Burner code: 3 coflow, 5 gas-jet 2.1 mm (codes from ACMEFlowCalculator.xlsx HeaderTables)"
+efield_polarity,input,,raw,202,"data.csv header EFieldPol: 1 negative, 2 positive"
+mesh_position,input,,raw,202,"data.csv header EField: 1 = mesh in 35 mm position, 2 = 40 mm"
+fuel_bottle_header,input,,raw,202,"data.csv header MFCA3 Gas code decoded (0 = 100% CH4, 4 = 100% C2H4, ...). Compare Fuel Bottle"
+coflow_gas_header,input,,raw,202,data.csv header MFCA1 Gas code decoded (0 = 21% O2 in N2)
+mfc_coflow_full_scale_slpm,input,slpm,raw,202,"Full scale of the coflow (air) MFC, data.csv header"
+mfc_N2_full_scale_slpm,input,slpm,raw,202,Full scale of the N2 dilution MFC
+mfc_fuel_full_scale_slpm,input,slpm,raw,202,Full scale of the fuel MFC
+fuel_conc_set,input,fraction,log,218,concentrationFinal: fuel fraction of the burner gas (bottle fuel diluted on orbit with N2)
+fuel_conc_at_ignition,input,fraction,log,218,concentrationInitial (at ignition)
+fuel_velocity_set_m_s,input,m/s,log,218,velocityMixFinalMPerSec: mean fuel-mixture velocity at the burner exit set by the script
+fuel_velocity_at_ignition_m_s,input,m/s,log,218,velocityMixIgnitionMPerSec
+coflow_velocity_set_m_s,input,m/s,log,218,velocityAirFinalMPerSec: coflow air velocity (0 = no coflow; gas-jet burner tests)
+coflow_velocity_at_ignition_m_s,input,m/s,log,218,velocityAirIgnitionMPerSec
+flow_ramp_count,input,count,log,218,rampCount: number of flow ramps (0 = constant flow)
+flow_ramp_size_m_s,input,m/s,log,218,rampSizeMPerSec (only acts when flow_ramp_count > 0)
+flow_ramp_time_s,input,s,log,218,rampTimeSec (only acts when flow_ramp_count > 0)
+constant_flow_s,input,s,log,218,constantFlowTimeSec: constant-flow time before and after the voltage programme
+flow_timeout_s,input,s,log,218,flowTimeoutSec
+stabilization_1_s,input,s,log,218,stabilizationTime1Sec: wait after ignition before the field is enabled
+efield_init_V,input,V,log,218,"efieldInitializeVolts: voltage applied first, before the programme"
+efield_init_s,input,s,log,218,efieldInitializeTimeSec
+igniter_power_V,input,V,log,218,igniterIgnitionPowerV
+igniter_on_ms,input,ms,log,218,igniterIgnitionDurationMs
+extinction_detection_stops_test,input,true/false,log,218,extinctionDetectionStopsTest
+pmt1_gain,input,V,log,218,"PMT1 (OH*, 310 nm) gain setting"
+pmt2_gain,input,V,log,218,PMT2 (broadband) gain setting
+pmt3_gain,input,V,log,218,PMT3 gain setting
+efield_waveform,input,stepped/ramped,log,218,Type of voltage programme
+efield_min_V,input,V,log,218,minVoltage of the programme (signed; for the negative supply the most negative value)
+efield_max_V,input,V,log,218,maxVoltage of the programme (signed)
+efield_cycles,input,count,log,218,Number of cycles of the programme
+efield_step_V,input,V,log,143,Stepped programme: voltage step
+efield_step_s,input,s,log,143,Stepped programme: duration of each step
+fuel_flow_meas_N2slpm,input,slpm (N2-equiv.),raw,200,"Measured fuel MFC flow, mean over the flame (2 s after flame start to 0.5 s before flame-out or flow cut). Not converted with a gas factor"
+N2_flow_meas_slpm,input,slpm,raw,200,"Measured N2 dilution flow, same window"
+coflow_flow_meas_N2slpm,input,slpm (N2-equiv.),raw,200,"Measured coflow air flow, same window"
+fuel_flow_cmd_N2slpm,input,slpm (N2-equiv.),log,188,"Commanded fuel-bottle MFC flow, ACME.log 'final flow mfca3/fuel'"
+N2_flow_cmd_slpm,input,slpm,log,188,"Commanded N2 dilution flow, ACME.log 'final flow mfca2/inert'"
+coflow_flow_cmd_N2slpm,input,slpm (N2-equiv.),log,188,"Commanded coflow air flow, ACME.log 'final flow mfca1/coflow'"
+efield_ramp_rate_V_s,input,V/s,log,75,Ramped programme: ramp rate
+efield_ramp_s,input,s,log,75,Ramped programme: ramp duration
+efield_hold_s,input,s,log,75,Ramped programme: hold duration
+burner_T_start_C,input,C,raw,88,Burner thermocouple at the start of the record (gas-jet burner only; the coflow burner has no thermocouple)
+Flames Ignited,output,count,table,233,"Verbatim, day level: number of flames ignited that day (Data Interpretation Table 1). Compare with the count of ignited_raw = yes per day"
+tp_failure_reason,output,text,raw,31,TP.txt 'Test Point Failure' reason
+software_extinction_detected,output,yes/no,raw,199,TP.txt has an 'Extinction detected' stamp
+flow_duration_s,output,s,raw,202,Time the burner flow setpoint was above zero (the software or operator cuts it)
+ignited_raw,output,category,raw,203,"yes = PMT light outlasting the igniter on-time by 3 s or more, with ion current while the field is on (above ion_flame_threshold_uA) or burner heating (gas-jet, >= 1 mV); brief = light outlasting the igniter by 0.5-3 s or with ion current; no or brief = light no longer than the igniter on-time; no = no light"
+flame_duration_s,output,s,raw,201,Longest continuous PMT light = burn time; starts no earlier than the TP ignition stamp - 1 s (see pre_ignition_light_clipped_s)
+n_flame_segments,output,count,raw,201,Separate light segments of at least 1 s
+flame_out_minus_flow_off_s,output,s,raw,201,Final flame-out minus flow cut-off; negative = went out with gas still flowing
+end_type_raw,output,SE/FT,raw,201,SE = went out by itself at least 1 s before the flow was cut; FT = burned until the flow was cut
+end_detail,output,text,raw,201,What ended the flame; for SE whether the field was on at flame-out and the voltage then
+efield_on_with_flame_s,output,s,raw,201,Time the supply was driven (|V - rest| > 150 V) while the flame burned
+flame_V_at_first_field_on,output,V,raw,198,"Measured voltage when the field first came on with the flame (the initialisation voltage, + about 140 V offset)"
+flame_V_max_abs,output,V,raw,198,"Highest |voltage| the flame experienced (measured, ACME-DOC-010 conversion). Lower than |efield_min/max_V| when the flame went out first"
+ion_I_first_peak_uA,output,microA,raw,198,First local maximum of |ion current| along the V-I curve (not exceeded in the next 1 kV): the saturation peak described in the 30-day reports. Signed (negative supply gives negative current). Ion current (microA) = 1000 x V / 162
+ion_V_first_peak,output,V,raw,198,Voltage at ion_I_first_peak_uA
+ion_V_at_90pct_first_peak,output,V,raw,197,Lowest |voltage| where |ion current| reaches 90 % of the first peak (onset of saturation)
+ion_I_min_after_peak_uA,output,microA,raw,132,Smallest |current| at voltages beyond the first peak: the plateau after the microgravity overshoot
+ion_V_min_after_peak,output,V,raw,132,Voltage at ion_I_min_after_peak_uA
+ion_I_max_uA,output,microA,raw,198,Largest |ion current| of the flame sweep (0.5 s running median). Far above the first peak in many C2H4 tests at > 6 kV
+ion_V_at_max_I,output,V,raw,198,Voltage at ion_I_max_uA
+ion_I_at_max_V_uA,output,microA,raw,198,Ion current at the highest field the flame saw (top 5 % of |V|)
+vi_curve_kV_uA,output,kV:microA; list,raw,198,"Measured V-I curve during the flame: median voltage and current in 0.5 kV bins of |V|, 'kV:microA' pairs separated by ';'"
+efield_on_at_flame_out,output,yes/no,raw,201,Field still driven when the last light went out
+efield_V_at_flame_out,output,V,raw,39,"Voltage 0.5 s before the last light went out, when the field was on"
+ion_I_before_flame_out_uA,output,microA,raw,39,"Ion current 0.5 s before flame-out, when the field was on"
+pmt1_field_low_V,output,V,raw,198,PMT1 (OH*) median in the first 2 s of field-on (low field)
+pmt1_field_max_V,output,V,raw,198,PMT1 median at the highest field of the flame sweep
+pmt2_field_low_V,output,V,raw,198,PMT2 (broadband luminosity) median at low field
+pmt2_field_max_V,output,V,raw,198,PMT2 median at the highest field
+pmt3_field_low_V,output,V,raw,198,PMT3 median at low field
+pmt3_field_max_V,output,V,raw,198,PMT3 median at the highest field
+log_ignition_detected,output,yes/no,log,188,ACME.log 'IGNITION DETECTED' (software PMT threshold) in the run
+log_abort_reason,output,text,log,41,ACME.log abort reason of the run (e.g. EXTINCTION DETECTED)
+burner_T_peak_C,output,C,raw,88,Highest burner thermocouple reading (gas-jet burner only)
+burner_T_at_flame_out_C,output,C,raw,88,Burner thermocouple at the last light (gas-jet burner only)
+flame_span_s,output,s,raw,1,First light to last light when there are several segments
+dark_gaps_s,output,s; list,raw,1,Dark time between successive light segments
+Notes,check,text,table,26,"Verbatim table notes. They are footnotes for the whole table, written on the rows of the first days; joined with ' | '"
+psi_video_category,check,,raw,222,PSI folder of the test video (e.g. Co-Flow Burner - Negative Power Supply); compared with the header
+params_source,check,,log,218,"Where the as-run parameters come from: ACME.log (day log, preferred) or VoltageSweep.txt (per-test parameter file; not always reliable)"
+efield_programme_source,check,,log,218,ACME.log command = the EFieldStepped/RampedSignal command sent; otherwise built from the parameters
+flame_on_s_after_ignition_stamp,check,s,raw,194,Start of the first light segment relative to the TP.txt 'Ignition and retraction' stamp (large values: late or second ignition)
+pre_ignition_light_clipped_s,check,s,raw,194,"PMT light before the TP ignition stamp - 1 s that was cut off the first segment (a PMT2 residual after the chamber lights go off, not flame). Where > 0 and flame_on_s_after_ignition_stamp = -1.0 the residual ran into the flame, so flame_duration_s may include up to ~2 s before the real flame light"
+pmt_saturated,check,,raw,201,PMTs saturated for more than half of the flame
+efield_V_rest,check,V,raw,203,EfieldVoltage converted with the ACME-DOC-010 fit while the supply is off (about +140 V instead of 0: offset of the empirical fit; not subtracted anywhere)
+ion_I_rest_uA,check,microA,raw,203,Ion current at the start of the record (zero check)
+ion_first_peak_is_last_point,check,yes/no,raw,198,yes = no turnover seen: the current was still rising at the highest voltage reached
+vi_n_points,check,count,raw,198,Number of points in vi_curve_kV_uA
+ion_I_flame_no_field_uA,check,microA,raw,201,Ion current while the flame burned with the supply off (should be ~0)
+ion_flame_threshold_uA,check,microA,raw,201,"Current that counts as flame current: max(0.01, 3 x |leak_I_at_max_V_uA|)"
+leak_V_max_abs,check,V,raw,200,Highest |voltage| of the no-flame 'leak check' sweep run after each test
+leak_I_at_max_V_uA,check,microA,raw,200,Leak current at the top of the no-flame sweep (baseline to compare with the flame current)
+leak_slope_uA_per_kV,check,microA/kV,raw,200,Linear fit of leak current against voltage in the no-flame sweep
+raw_notes,check,text,raw,36,"File naming problems, header/table disagreements, missing files, re-runs, how ignition was decided"
+voltagesweep_vs_log_diff,check,list,derived,4,Parameters where <ID>_VoltageSweep.txt differs from ACME.log: key VoltageSweep/log
+log_status,check,,log,188,ACME.log end line of the run: complete / complete after abort

@@ -1,0 +1,108 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,table,109,SAME Test # as written in the table; the second '57' row (Teflon) is renamed 57_dup_teflon
+in_table,id,yes/no,table,109,Row exists in the PSI experimental table (all rows do)
+parent_test,id,,derived,109,Smoke-generation test the row belongs to (test number without the a)
+measurement,id,,derived,109,"primary = measured after the primary aging; secondary aging = rows 'Na', same smoke measured again later"
+SAME Test #,id,,table,109,Test number; suffix 'a' = secondary-aging measurement of the same smoke
+sum_carousel,id,,summary,108,Carousel number; 7(4)-11(4) = loose samples reloaded in carousel 4
+sum_sample_id,id,,summary,108,Sample ID as the summary workbook gives it (see raw_notes where Appendix C disagrees)
+sum_flight_test_id,id,,summary,108,Flight test ID (SAMERFLT nn + material letter; a trailing A = aged)
+sum_carousel_position,id,,summary,58,Position in the carousel
+sum_gmt,id,day-of-year [hh:mm],summary,108,"GMT day (and time where given) of the test, 2010"
+report_sample_id,id,,report,108,Sample weighed in Final Report Appendix C for this flight test
+raw_files,id,,raw,106,Housekeeping files that hold this test (HKPData csv and per-run xls)
+Sample Type,input,,table,109,"Material: Kapton, Silicone, Lampwick, Teflon, Pyrell"
+Description,input,text,table,109,"Test description (baseline / mid / high temperature, aging, no flow, STS detector ...)"
+Date,input,d-Mon 2010,table,109,Test date
+Inlet velocity (cm/s),input,cm/s,table,109,Air velocity past the sample during heating (0 = no flow)
+Rt/R0,input,,table,109,"Heater set point: target resistance of the heating wire over its room-temperature resistance. It is the CONTROL parameter for the sample temperature (Final Report, Sample heating temperature derivation), not a detector ratio and not an outcome"
+Duration (sec),input,s,table,68,Heating duration
+Primary aging time (sec),input,s,table,67,Primary aging duration set point
+Primary mixing time (sec),input,s,table,67,Primary mixing duration set point
+Net aging time (sec),input,s,table,109,Net aging time of the smoke at measurement (secondary rows: total incl. secondary aging); n/a where not determined
+material,input,,derived,109,"Material in words (Lampwick = cotton lamp wick, cellulose)"
+flow_condition,input,,derived,109,"baseline flow (~8 cm/s), low flow (1-2 cm/s) or no flow, from the table inlet velocity"
+sum_primary_TP_used,input,y/n,summary,63,Thermal precipitator (TEM grid) sampled during the primary aging
+sum_primary_TP_s,input,s,summary,54,"Thermal precipitator sampling time (""?"" = not known, as written)"
+sum_use_STS_detector,input,y/n,summary,108,STS (Space Shuttle) photoelectric smoke detector in the diagnostics
+sum_use_CDA_MPASS,input,y/n,summary,108,Commercial Diagnostic Enclosure A (MPASS) in use
+sum_diluting_A,input,y/n,summary,108,Smoke diluted ahead of enclosure A (MPASS)
+sum_diluting_B,input,y/n,summary,108,"Smoke diluted ahead of enclosure B (DustTrak B, ionisation detector B)"
+sum_ptrak_aerosol_fraction,input,fraction,summary,108,Fraction of aerosol in the P-Trak inlet stream (dynamic dilution set point)
+sum_secondary_aging_s,input,s,summary,56,Secondary aging duration set point
+sum_particle_density_g_cc,input,g/cm3,summary,108,Particle density the team assumed for the material (used in the mass moment)
+sum_dusttrak_cal_factor,input,,summary,108,DustTrak calibration factor (TEOM/DustTrak) applied by the team
+sum_mpass_dilution,input,,summary,108,Dilution factor applied to MPASS readings
+sum_dusttrakB_dilution,input,,summary,108,Dilution factor applied to DustTrak B readings
+sum_sample_T_C,input,C,summary,107,"Sample heating temperature derived by the team from the logged wire resistance (Final Report heater model, Eq. 2)"
+raw_heat_s,input,s,raw,103,"Seconds with HeatingInProgress = 1 (about 52-54 s for a 60 s set duration, 60-61 s on day 253)"
+raw_R0_ohm,input,ohm,raw,103,Heater wire resistance in the 10 s before heating (median)
+raw_plume_T_start_C,input,C,raw,103,Gas plume thermocouple before heating (chamber temperature)
+raw_mfc_flow_heating_lpm,input,LPM,raw,103,Air MFC flow while heating (0 for no-flow tests)
+report_tem_T_C,input,C,report,3,Final Report Table 2: sample temperature
+sum_secondary_volume_pct,input,%,summary,55,Share of the smoke kept in the aging chamber for secondary aging
+sum_ISS_scatter_V,output,V,summary,108,ISS smoke detector scatter reading (6.2-6.3 = saturated)
+sum_STS_V,output,V,summary,108,STS photoelectric detector reading
+sum_STS_offset_V,output,V,summary,108,STS detector clean-air offset
+sum_ionA_MPASS3_V,output,V,summary,108,MPASS 3rd output (logged on the Ion A channel)
+sum_ionA_offset_V,output,V,summary,108,Its offset
+sum_ionB_V,output,V,summary,108,Ionisation detector B (first-moment instrument) reading
+sum_ionB_offset_V,output,V,summary,108,Its clean-air offset V0
+sum_ionB_delta_V,output,V,summary,108,Ionisation detector B response: reading minus offset
+sum_ptrak_raw_pt_cc,output,pt/cc,summary,107,"P-Trak reading, as read"
+sum_dtA_MPASS2_raw,output,mg/m3,summary,108,"MPASS 2nd output (DustTrak A channel), as read"
+sum_dtA_MPASS2_offset,output,mg/m3,summary,108,Its offset
+sum_dtB_raw_mg_m3,output,mg/m3,summary,108,"DustTrak B (light-scattering, mass) reading, as read"
+sum_M0_number_conc_cm3,output,#/cm3,summary,105,"Moment M0: number concentration from the P-Trak, dilution corrected (best-diameter calibration)"
+sum_M1_mm_cm3,output,mm/cm3,summary,108,Moment M1: diameter concentration from ionisation detector B
+sum_M3_mass_conc_mg_m3,output,mg/m3,summary,108,Mass concentration: DustTrak B calibrated and dilution corrected
+sum_MPASS3_corrected,output,,summary,97,"MPASS 3rd output, offset and dilution corrected"
+sum_MPASS2_corrected,output,mg/m3,summary,97,"MPASS 2nd output, offset, dilution and gain corrected"
+sum_count_mean_diam_um,output,um,summary,105,Count mean diameter M1/M0 (labelled AMD in the workbook)
+sum_diam_avg_mass_um,output,um,summary,105,Diameter of average mass (M3/M0)^(1/3)
+sum_d21_um,output,um,summary,108,"Diameter d2,1 ('George's')"
+sum_MPASS_3_over_2,output,,summary,88,MPASS 3rd / 2nd output ratio
+sum_sigma_g,output,,summary,99,"Geometric standard deviation, Hatch-Choate from the moments (lognormal assumption)"
+sum_geo_mean_diam_um,output,um,summary,99,"Geometric mean diameter Dg, Hatch-Choate"
+sum_M0_cpc600cal_cm3,output,#/cm3,summary,106,M0 with the P-Trak 600 nm calibration
+sum_M0_cpc1200cal_cm3,output,#/cm3,summary,106,M0 with the P-Trak 1200 nm calibration
+sum_ionB_X,output,,summary,108,Ionisation detector B X parameter (team intermediate for M1)
+report_mass_pre_g,output,g,report,108,Final Report Appendix C: pre-flight sample mass (average)
+report_mass_post_g,output,g,report,108,Post-flight sample mass (average)
+report_mass_loss_mg,output,mg,report,108,Sample mass loss; when report_mass_loss_tests lists two tests it is their sum
+tem_grid_comment,output,text,report,70,"Thermal precipitator usage map: TEM grid viewing comment, verbatim ('particles present', 'no particles' ...)"
+tem_morphology,output,text,report,70,"'Sample descriptions tables.docx': TEM morphology note for this grid, verbatim (first grid of a run -> row N, second -> row Na)"
+tem_particles_coded,output,none/few/yes,derived,70,"Coded from tem_morphology with the TEM_CODE rules in assemble101.py (first match): none = no smoke particles, few = few/faint/not enough to measure, yes = particles present"
+sum_mass_loss_mg,output,mg,summary,89,Sample mass loss as entered in the summary workbook (blank for the early tests)
+sum_yield,output,,summary,89,DustTrak mass / mass lost
+raw_Rt_ohm,output,ohm,raw,103,Median heater wire resistance while heating (first 5 s left out)
+raw_Rt_over_R0,output,,raw,103,Achieved Rt/R0 = raw_Rt_ohm / raw_R0_ohm: recomputation of the table Rt/R0 (a set point) from the log
+raw_plume_T_peak_C,output,C,raw,103,Peak gas plume thermocouple during heating and 30 s after
+raw_ptrak_pt_cc,output,pt/cc,raw,101,"P-Trak (condensation counter) plateau mean, as read (not dilution corrected)"
+raw_dtB_mg_m3,output,mg/m3,raw,102,"DustTrak B plateau mean, as read (not calibrated or dilution corrected)"
+raw_dtA_mg_m3,output,mg/m3,raw,102,DustTrakA channel plateau mean (MPASS 2nd output in SAME-R; this digital channel alternates 10009/20013 in many logs: see summary instead)
+raw_ionA_V,output,V,raw,102,Ion detector A channel plateau mean (MPASS 3rd output in SAME-R)
+raw_ionB_V,output,V,raw,102,Ionisation detector B plateau mean
+raw_ionB_base_V,output,V,raw,102,"Ionisation detector B, median of the 10 s before the window (clean-air offset)"
+raw_STS_V,output,V,raw,102,STS photoelectric detector plateau mean (only meaningful when sum_use_STS_detector = y)
+raw_STS_base_V,output,V,raw,102,STS detector before the window
+raw_ISS_scatter_V,output,V,raw,102,ISS smoke detector scatter channel plateau mean (sign and scale differ from the summary column: not reconciled)
+raw_ISS_obscuration_V,output,V,raw,102,ISS smoke detector obscuration channel plateau mean
+report_tem_particles,output,count,report,3,Table 2: particles sized on the TEM images
+report_tem_Dm_um,output,um,report,3,Table 2: diameter of average mass from TEM
+report_moment_Dm_um,output,um,report,3,Table 2: same from the moment method
+report_tem_Dave_um,output,um,report,3,Table 2: average (count mean) diameter from TEM
+report_moment_Dave_um,output,um,report,3,Table 2: same from the moment method (M1/M0)
+report_tem_Dg_um,output,um,report,3,Table 2: geometric mean diameter from TEM
+report_moment_Dg_um,output,um,report,3,Table 2: same from the moment method
+report_tem_sigma_g,output,,report,3,Table 2: geometric standard deviation from TEM
+report_moment_sigma_g,output,,report,3,Table 2: same from the moment method
+report_mass_loss_tests,check,list,report,108,Flight tests in which this sample was heated
+raw_notes,check,text,derived,35,"Duplicate rows, shared samples, sample-ID conflicts, missing logs"
+raw_Rt_over_R0_minus_table,check,,derived,103,raw_Rt_over_R0 minus table Rt/R0
+raw_window_start_after_heat_s,check,s,raw,99,"Start of the piston-push window used, after the start of heating"
+raw_window_s,check,s,raw,102,Length of that window (EventCode bit 32)
+raw_plateau_s,check,s,raw,102,Seconds of that window with the P-Trak at >= 90 % of its window maximum (the plateau averaged)
+raw_mfc_flow_window_lpm,check,LPM,raw,102,MFC flow during the window (piston push ~4.9 LPM)
+raw_vs_sum_ptrak_rel,check,,derived,101,(raw_ptrak_pt_cc - sum_ptrak_raw_pt_cc) / sum_ptrak_raw_pt_cc
+raw_vs_sum_dtB_rel,check,,derived,102,(raw_dtB_mg_m3 - sum_dtB_raw_mg_m3) / sum_dtB_raw_mg_m3

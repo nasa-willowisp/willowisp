@@ -1,0 +1,89 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,raw,384,Test point ID without spaces: YYDDD + letter + digit
+test_day,id,YYDDD,raw,384,Test day (first five digits of the ID)
+date,id,date,derived,384,Test day from the YYDDD part of the ID (GMT day of year; not rolled over at midnight)
+raw_folder,id,,raw,345,PSI Raw Data category / day folder
+Test Day,id,YYDDD,table,384,"Test day, as written in the PSI table"
+raw_data_csv,id,yes/no,raw,384,A <test>_data.csv (125 Hz sensors) exists
+raw_tp_txt,id,yes/no,raw,384,A <test>_TP.txt (event log) exists
+param_source,id,text,raw,345,"Where the test parameters were read: the day's ACME.log (preferred by the Data Interpretation document), 'as run<ID>.txt', or the '<ID>.txt' parameter file"
+ignition_gmt,id,GMT,raw,289,TP.txt 'Ignition and retraction' time stamp
+Test Type,input,,table,384,"Day-level test series, as written in the PSI table"
+Fuel MFC,input,slpm N2-eq.,table,384,"Full scale of the fuel MFC that day (day-level, verbatim)"
+N2 MFC,input,slpm N2-eq.,table,384,"Full scale of the N2 dilution MFC that day (day-level, verbatim)"
+Fuel Bottle,input,,table,384,"Fuel bottle of the day, verbatim. Spreadsheet auto-increment typos: '40% CH5'...'40% CH14', '100% C2H5'... mean CH4 / C2H4; use fuel and fuel_bottle_pct"
+Fuel conc. Range,input,mole %,table,384,"Range of fuel concentration (in N2) used that day, verbatim; day-level"
+round,input,1/2/3,report,384,"Test round: 1 = Nov. 2017-Feb. 2018 (methane), 2 = May-Sept. 2018 (ethylene), 3 = Feb.-March 2021 (replacement coflow MFC)"
+fuel,input,,raw,345,"Fuel, from the MFCA3 gas code"
+fuel_bottle_pct,input,mole %,raw,345,"Fuel in the bottle (balance N2), from the MFCA3 gas code"
+mfc1_full_scale_slpm,input,slpm N2-eq.,raw,345,"Coflow (oxidizer, 21% O2 / 79% N2) MFC full scale from the data.csv header (20 slpm in all rounds; a replacement unit of the same range in round 3)"
+mfc2_full_scale_slpm,input,slpm N2-eq.,raw,345,N2 dilution MFC full scale (data.csv header)
+mfc3_full_scale_slpm,input,slpm N2-eq.,raw,345,Fuel MFC full scale (data.csv header)
+v_mix_ignition_m_s,input,m/s,raw,345,"Commanded mean velocity of the fuel mixture (inner tube, 2.2 mm ID) from priming through ignition and stabilization (velocityMixIgnitionMPerSec)"
+v_mix_final_m_s,input,m/s,raw,345,Commanded fuel-mixture velocity during the constant-flow phase (velocityMixFinalMPerSec)
+v_coflow_ignition_m_s,input,m/s,raw,345,Commanded air coflow velocity at ignition (velocityAirIgnitionMPerSec)
+v_coflow_final_m_s,input,m/s,raw,345,Commanded air coflow velocity during the constant-flow phase (velocityAirFinalMPerSec)
+X_fuel_initial,input,mole frac.,raw,345,Commanded fuel fraction in the burner gas at ignition (concentrationInitial)
+X_fuel_final,input,mole frac.,raw,345,Commanded fuel fraction after the dilution step (concentrationFinal); below X_fuel_initial = dilution-to-extinction test
+dilution_time_s,input,s,raw,345,Time over which the fuel fraction is ramped from initial to final at constant velocity (dilutionTimeSec)
+matching_coflow_ramp_s,input,s,raw,345,Time to ramp the coflow from its ignition velocity to the mixture velocity (matchingCoflowRampTimeSec)
+fuel_coflow_ramp_s,input,s,raw,345,Time to ramp fuel and coflow to their final velocities (fuelAndCoflowRampTimeSec)
+constant_flow_s,input,s,raw,345,Planned constant-flow time (constantFlowTimeSec)
+ramp_count,input,count,raw,345,Number of velocity ramp-and-hold steps after the constant-flow phase (rampCount); 0 = none
+ramp_step_m_s,input,m/s,raw,345,"Velocity change per step, applied to both mixture and coflow (rampSizeMPerSec)"
+ramp_time_s,input,s,raw,345,Duration of each ramp (rampTimeSec)
+ramp_hold_s,input,s,raw,345,Hold after each ramp (rampConstantFlowTimeSec)
+flow_timeout_s,input,s,raw,345,Flow time-out (flowTimeoutSec)
+n2_priming_s,input,s,raw,208,N2 pre-flow before the fuel (nitrogenPrimingDurationSec)
+igniter_power_V,input,V,raw,345,Igniter power (igniterIgnitionPowerV)
+igniter_duration_ms,input,ms,raw,345,Igniter pulse length (igniterIgnitionDurationMs)
+igniter_retract_delay_ms,input,ms,raw,345,Igniter retraction delay (igniterDelayBeforeRetractMs); ignition detection can retract it earlier
+extinction_detection_stops_test,input,true/false,raw,345,Software extinction detection ends the test (extinctionDetectionStopsTest)
+fiber_moves_during_test,input,true/false,raw,345,Thin-filament pyrometry fibre array swept through the flame (fiberMoveDuringTest)
+v_mix_meas_constflow_m_s,input,m/s,raw,173,"Measured fuel-mixture velocity, mean over the constant-flow phase (MFCA3 x GCF + MFCA2) / 0.2012 slpm per m/s"
+X_fuel_meas_constflow_pct,input,mole %,raw,173,Measured fuel fraction in the burner gas over the constant-flow phase
+v_coflow_meas_constflow_m_s,input,m/s,raw,173,Measured coflow velocity over the constant-flow phase (MFCA1 / 26.84 N2-eq. slpm per m/s); the round 1-2 MFC stuck and overshot
+calc_p_start_psia,input,psia,calc,246,Chamber pressure before the test point
+calc_X_O2_chamber_start,input,mole frac.,calc,246,Chamber O2 before the test (the chamber was normally filled with N2; the coflow supplies the air)
+Flames ignited,output,count,table,384,"Flames ignited that day (day-level, verbatim)"
+ignited_raw,output,category,raw,344,"yes = PMT light lasts at least 2 s beyond the igniter on-time (pulse or retraction, whichever is shorter, + 1 s glow); brief = 0.2-2 s beyond it; no = no light after the igniter; flame (radiometer only) / unknown (PMTs off) = PMT modules not working, centre-radiometer rise above / below 0.45 V (igniter alone reaches 0.41 V). The coflow burner has no burner thermocouple"
+tp_failure_reason,output,text,raw,12,TP.txt 'Test Point Failure' reason
+flow_duration_s,output,s,raw,345,Time the burner flow setpoint was above zero (the software or operator cuts it)
+flame_duration_s,output,s,raw,328,Longest continuous PMT light segment (includes the igniter period at its start)
+flame_after_igniter_s,output,s,raw,328,PMT light time after the igniter on-time ended
+n_flame_segments,output,count,raw,328,"Number of separate light segments (re-ignitions, oscillation drop-outs)"
+flame_out_s_after_ignition,output,s,raw,328,"Last PMT light, seconds after the TP.txt 'Ignition and retraction' stamp"
+flame_out_minus_flow_off_s,output,s,raw,324,Final flame-out minus flow cut-off; negative = went out with gas still flowing
+end_type_raw,output,SE/FT,raw,324,SE = flame went out by itself at least 1 s before the flow was cut (extinction / blow-off); FT = burned until the flow was cut
+end_detail,output,text,raw,324,"What ended the flame or the flow (burner temperature limit, extinction detection, planned end)"
+v_mix_at_flame_out_m_s,output,m/s,raw,328,Measured mixture velocity in the last second before flame-out (for SE flames the extinction condition; for FT flames the final flow)
+X_fuel_at_flame_out_pct,output,mole %,raw,327,Measured fuel fraction in the last second before flame-out (dilution limit for SE flames in a dilution test)
+v_coflow_at_flame_out_m_s,output,m/s,raw,328,Measured coflow velocity in the last second before flame-out
+pmt1_OH_mean_V,output,V,raw,326,"Mean PMT1 (OH*) signal over the main flame segment, dark-level not subtracted; depends on pmt1_gain"
+pmt2_broadband_mean_V,output,V,raw,326,Mean PMT2 (broadband) signal; depends on pmt2_gain
+pmt3_CH_mean_V,output,V,raw,326,Mean PMT3 (CH*) signal; depends on pmt3_gain
+radiometer_center_peak_W_cm2,output,W/cm2,raw,344,Peak of the 1 s running median of the centre radiometer after ignition (ACME-DOC-010: 0.002894 V - 0.003932)
+radiometer_center_rise_W_cm2,output,W/cm2,raw,344,"Rise of the centre radiometer over its pre-ignition level; larger for sooting flames (a proxy, not a soot measurement)"
+software_extinction_detected,output,yes/no,raw,333,TP.txt has an 'Extinction detected' stamp
+extinction_phase,output,text,raw,42,Script phase (TP.txt stamps) running when an SE flame went out
+ops_ignite,output,Yes/No,calc,246,Ignition call made during operations (Chamber Calculator column Ignite)
+calc_p_end_psia,output,psia,calc,246,Chamber pressure after the test point
+calc_fuel_SL,output,std L,calc,244,Fuel-bottle gas sent through the burner during the test point
+calc_N2_SL,output,std L,calc,231,N2 sent through the dilution MFC during the test point
+Notes,check,text,table,10,"Footnote of the PSI table, verbatim (only on the first table row, 17319)"
+mfc_fuel_gas_code,check,code,raw,345,"MFCA3 Gas code in the data.csv header (ACME-DOC-010 Table 34: 0 CH4, 1/2/3 CH4 30/40/45% in N2, 4 C2H4, 5/6 C2H4 30/50% in N2)"
+ignition_time_source,check,text,raw,346,"Where the ignition time comes from: TP.txt 'Ignition and retraction' stamp (1 s resolution), ACME.log 'Igniting with' message, or fuel setpoint on + priming time"
+pmt_saturated,check,,raw,328,PMTs saturated for more than half of the flame
+pmt1_gain,check,,raw,345,"PMT1 (OH*, 310 nm) gain setting"
+pmt2_gain,check,,raw,345,PMT2 (broadband) gain setting
+pmt3_gain,check,,raw,345,"PMT3 (CH*, 430 nm) gain setting"
+report_day_note,check,text,report,384,"Final Report (30 March 2022) sections 3.B and 4: round and day-level operational notes (hardware state), repeated on that day; not per test"
+raw_notes,check,text,raw,68,"File naming problems, missing TP file, flame-out outside the record, ID typos"
+v_mix_commanded_m_s,check,m/s,derived,179,"Mixture velocity from the commanded MFC setpoints 1 s into the constant-flow phase, converted with the constants fitted in assemble21 (Hastings: actual = reading x GCF)"
+X_fuel_commanded_pct,check,mole %,derived,178,Fuel fraction from the same setpoints
+v_coflow_commanded_m_s,check,m/s,derived,179,Coflow velocity from the commanded coflow setpoint
+setpoint_vs_params,check,text,derived,179,agree / differ: commanded setpoints against the parameter values (3 % tolerance); differ = the parameter record probably does not describe the run
+paper_tfp_Kg,check,,paper,39,"Absolute light-calibration constant of the data camera from this test (Tinajero et al. 2020); instrument calibration, not flame physics"
+paper_tfp_mm_per_pixel,check,mm/pixel,paper,39,Image scale of that calibration
+paper_source,check,text,paper,39,Where the paper_* values come from
+calc_burn_fraction,check,0-1,calc,246,Share of the burner gas the calculator assumed burned (1 when Ignite = Yes)

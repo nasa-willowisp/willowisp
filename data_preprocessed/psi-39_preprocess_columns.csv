@@ -1,0 +1,100 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,sheet,227,FLEX-<Flex Number> (the science team test number; 1274A is a test of its own)
+cir_id,id,,sheet,227,"CIR test point ID from the Master Sheet, upper case (FdddXnn: day of year, fuel/series letter, point); key of the raw files"
+date,id,date,sheet,227,Test date from the Master Sheet (Excel serial converted); see date_check for disagreements
+in_table,id,yes/no,table,227,Row exists in the PSI experimental table
+raw_cir_log,id,yes/no,raw,227,A <cir_id>.txt MDCA sequence log exists in PSI Raw Data
+raw_reduced_set,id,yes/no,raw,227,Reduced FLEX-n_DropletData / ColorCamData / TestSheet files exist (FLEX-1206..1264 only)
+raw_folder,id,,raw,122,PSI Raw Data fuel folder the test sits in
+Flex Number,id,,table,79,As written in the PSI table
+Test Date,id,,table,79,As written in the PSI table
+Local Time,id,EST,table,79,As written in the PSI table
+CIR,id,,table,79,CIR test point as written in the PSI table (lower case)
+master_local_time,id,EST,sheet,227,Master Sheet Local Time
+igniter_on_gmt,id,GMT,raw,121,AS Burn to Completion/Igniter On stamp
+Pressure,input,atm (text),table,79,"Nominal chamber pressure, as written"
+Oxygen,input,mole frac.,table,79,Nominal O2 mole fraction
+Nitrogen,input,mole frac.,table,79,Nominal N2 mole fraction (0.76 on FLEX-1219..1222 does not sum to 1 with O2 0.21)
+Helium,input,mole frac.,table,79,Nominal He mole fraction
+Fiber,input,Yes/No,table,70,Droplet deployed on the 40 um SiC support fibre (Yes) or free-floated (No); blank = not stated
+Fuel,input,,table,79,Fuel as written: C12H26 = n-dodecane; [.75]/[.25] C12H26/iso-dodecane = mass fractions
+p_nominal_atm,input,atm,sheet,227,"Nominal chamber pressure (Master Sheet Pressure, number only)"
+X_O2_nominal,input,mole frac.,sheet,227,Nominal O2 (Master Sheet)
+X_N2_nominal,input,mole frac.,sheet,227,Nominal N2 (Master Sheet)
+X_He_nominal,input,mole frac.,sheet,227,Nominal He (Master Sheet). No CO2 or Xe tests in CFI
+fiber_supported,input,yes/no,sheet,158,Master Sheet Fiber; blank where the sheet leaves it empty
+fuel,input,,sheet,227,"n-dodecane, n-dodecane/iso-dodecane, or farnesane"
+n_dodecane_mass_frac,input,0-1,sheet,183,"n-dodecane mass fraction of the liquid fuel (1, 0.75, 0.60; blank for farnesane)"
+D0 ( mm ),input,mm,sheet,148,"Initial droplet diameter (DATA sheet, stated)"
+Ignition Power ( W ),input,W,sheet,227,"Igniter power, Igniter sheet (text with unit)"
+Ignition Time ( ms ),input,ms,sheet,227,"Igniter on time, Igniter sheet (text with unit)"
+summary_P_mmHg,input,mmHg,report,15,Measured chamber pressure printed on the Analyzed Data FLEX-n_Summary.pdf (19 tests)
+summary_Y_O2,input,mole frac.,report,15,Measured O2 printed on the Summary PDF (labelled Y but values are mole fractions)
+summary_Y_N2,input,mole frac.,report,15,Measured N2 on the Summary PDF
+summary_Y_CO2,input,mole frac.,report,14,Measured CO2 on the Summary PDF
+summary_Y_He,input,mole frac.,report,10,Measured He on the Summary PDF
+ts_p_atm,input,atm,raw,21,Chamber pressure stated on FLEX-n_TestSheet.txt
+ts_X_O2,input,mole frac.,raw,21,O2 stated on the TestSheet
+ts_X_N2,input,mole frac.,raw,21,N2 stated on the TestSheet
+ts_X_CO2,input,mole frac.,raw,21,CO2 stated on the TestSheet
+ts_X_He,input,mole frac.,raw,21,He stated on the TestSheet
+ts_T_K,input,K,raw,21,Chamber gas temperature stated on the TestSheet
+igniter_on_ms,input,ms,raw,121,Igniter On Time in the CIR sequence log
+igniter_W,input,W,raw,121,Igniter Wattage in the CIR sequence log
+burn_to_completion_ms,input,ms,raw,121,Planned recording time after igniter on
+needles_retract_to_igniter_on_s,input,s,raw,121,Dwell from deployment-needle retraction to igniter on
+p_start_psia,input,psia,raw,121,Chamber pressure before ignition (1 Hz table of the CIR log)
+T_start_C,input,C,raw,121,Chamber gas temperature before ignition
+"Dext, hot ( mm )",output,mm,sheet,144,Droplet diameter at hot-flame (radiative) extinction
+khot ( mm^2/s ),output,mm2/s,sheet,148,Hot-flame burning rate constant (average d(D2)/dt)
+kcool ( mm^2/s ),output,mm2/s,sheet,127,Cool-flame burning rate constant
+"Dext,cool ( mm )",output,mm,sheet,122,Droplet diameter at cool-flame extinction. 0 = burned to completion / no residual droplet seen; nan as written in the sheet
+Reignitions,output,count,sheet,151,Number of hot-flame re-ignitions after the first extinction
+HF Burn Time,output,s,sheet,147,Hot-flame burn time from igniter withdrawal to hot-flame extinction (matches the end of the color-camera flame record)
+Peak HF Rad,output,W,sheet,145,Peak wide-band (total) flame radiance during the hot flame (unit from the Summary plots and SRD: W)
+Peak Water Vapor Rad,output,W,sheet,145,Peak narrow-band (about 6 um water band) radiance
+Rad Ratio,output,,sheet,145,Peak Water Vapor Rad / Peak HF Rad
+2.5mm rad,output,W,sheet,88,"Wide-band radiance when the droplet is 2.5 mm (in the cool-flame phase); column meaning inferred from its values, not documented"
+2.5mm narrow,output,W,sheet,88,"Narrow-band radiance at D = 2.5 mm (inferred, not documented)"
+CF Rad Ratio,output,,sheet,88,2.5mm narrow / 2.5mm rad (checked: equals the ratio)
+2.5mm CF,output,grayscale,sheet,65,"Cool-flame image intensity at D = 2.5 mm (inferred from magnitude and the Summary plots, not documented)"
+2.5mm time,output,s/mm2 (?),sheet,96,"Time at D = 2.5 mm; magnitude (1-2.6) fits t/D0^2 in s/mm2, unit not documented"
+Comments,output,text,sheet,227,Operations comments of the science team (Comments sheet)
+summary_Dext_mm,output,mm,report,15,Hot-flame extinction diameter on the Summary PDF (only source for FLEX-1393)
+summary_kavg_mm2_s,output,mm2/s,report,15,Hot-flame k on the Summary PDF
+summary_kcool_mm2_s,output,mm2/s,report,11,Cool-flame k on the Summary PDF
+summary_Dext_cool_mm,output,mm,report,7,Cool-flame extinction diameter on the Summary PDF (~ values marked approximate in summary_note)
+ts_comment,output,text,raw,20,Comment on the TestSheet
+cc_flame_last_t_s,output,s,raw,24,Last time with a non-zero hot-flame diameter in FLEX-n_ColorCamData (t = 0 at igniter withdrawal); includes re-ignited flames
+cc_flame_D_max_mm,output,mm,raw,24,Largest hot-flame diameter in the color-camera record
+cc_FSR_mid_median,output,,raw,24,"Hot-flame standoff ratio (flame / droplet diameter), median over the middle third of the visible-flame record"
+cf_first_t_s,output,s,raw,17,"First time in FLEX-n_CoolFlameData (cool-flame image record start, after withdrawal)"
+cf_last_t_s,output,s,raw,17,Last time in the cool-flame record
+cf_D_FWHM_median_mm,output,mm,raw,17,Median cool-flame diameter (FWHM of the intensified image)
+cf_FSR_FWHM_median,output,,raw,16,Median cool-flame standoff ratio: FWHM diameter / droplet diameter at the same time (DropletData interpolated)
+rd_narrow_peak_W,output,W,raw,21,Peak narrow-band power in FLEX-n_RadiometerData above its pre-ignition level (re-computes Peak Water Vapor Rad)
+p_end_psia,output,psia,raw,121,Chamber pressure at the end of the record
+T_end_C,output,C,raw,121,Chamber gas temperature at the end of the record
+wide_peak_V,output,V,raw,121,"Peak wide-band radiometer rise above the pre-ignition baseline, later than 1 s after igniter withdrawal (0.25 s median filter; no V-to-W calibration available)"
+wide_first_peak_V,output,V,raw,120,Peak wide-band rise of the first hot flame (before its first drop below half of the running maximum)
+narrow_peak_V,output,V,raw,121,Same for the narrow-band (water) radiometer
+wide_halfmax_end_s,output,s,raw,120,Time after igniter withdrawal when the wide-band signal of the first hot flame drops below half its running maximum (first hot-flame extinction); unreliable when wide_saturated
+wide_relit_after_first,output,yes/no,raw,120,Wide-band signal rises above half the first-flame peak again after the first extinction (re-ignition indicator)
+narrow_tail_end_s,output,s,raw,115,Time after withdrawal when the narrow-band signal falls to 10 % of its level at wide_halfmax_end_s (end of the cool-phase emission; indicator only)
+hot_ignition,output,yes/no,derived,164,"yes = DATA sheet gives a hot-flame burn time or extinction diameter, or the raw wide-band radiometer shows a flame after igniter withdrawal; no = comments say no (hot-flame) ignition and the radiometer agrees; blank = cannot tell"
+cool_flame_reported,output,yes,derived,127,"yes = DATA sheet states kcool or Dext,cool. Blank does NOT mean no cool flame (droplet may have left the view or the test is unreduced)"
+hot_flame_D2_drop_frac,output,0-1,derived,144,"1 - (Dext,hot/D0)^2: share of the droplet D2 burned in the hot flame"
+table_rows,check,count,table,79,Number of times the test appears in the PSI table (2 = repeated row at the end of the table)
+Pressure (atm),check,atm,sheet,227,Pressure column of the DATA sheet (nominal; compare p_nominal_atm)
+Extrap CF?,check,0/1,sheet,149,1 = cool-flame extinction diameter extrapolated (droplet left the view or record ended)
+Actual D,check,mm,sheet,96,Droplet diameter actually used for the 2.5 mm values
+Completed Analysis?,check,Yes/No,sheet,227,Science team finished reducing this test
+HF Gain,check,,sheet,227,"Intensified camera gain, hot flame (Camera Settings sheet)"
+CF Gain,check,,sheet,227,"Intensified camera gain, cool flame (Camera Settings sheet)"
+summary_D0_mm,check,mm,report,15,D0 on the Summary PDF (compare D0 ( mm ))
+summary_note,check,text,report,15,Which Summary PDF was used; ~ = value printed as approximate
+dd_last_D_mm,check,mm,raw,23,"Last droplet diameter in FLEX-n_DropletData (end of the tracked record, not an extinction diameter)"
+log_runs_in_table,check,count,raw,121,Number of separate runs in the 1 Hz table of the CIR log (earlier attempts or earlier tests appended); only the run around this igniter-on stamp is used
+wide_saturated,check,yes/no,raw,121,Wide-band radiometer reached its rail (rise of 19 V or more): wide_peak_V is a lower bound
+raw_notes,check,text,raw,106,"File problems: missing logs, test point ID inside the file differing from the name"
+table_vs_sheet,check,text,derived,7,"Where the PSI table, Master Sheet, TestSheet or Summary PDF disagree"

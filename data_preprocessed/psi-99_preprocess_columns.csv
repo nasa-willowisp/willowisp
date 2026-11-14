@@ -1,0 +1,99 @@
+﻿column,role,unit,source,filled_rows,description
+test_id,id,,table,11,Sample Number of the table (2-1 ... 2-9); F1 / F2 for the two flow-visualisation rows
+row_kind,id,,derived,11,"sample_burn, or flow_visualization (smoke-wire image set, no burn)"
+in_table,id,yes/no,table,11,Row exists in the PSI experimental table
+Sample Number,id,,table,11,As written in the table
+Camera 1,id,,table,8,"Image set of camera 1, as written"
+Camera 2,id,,table,9,"Image set of camera 2, as written (S56C2 is a typo for S6C2)"
+record_start_gmt,id,GMT,raw,9,First 'Epoch Time' of the sample's sensor workbook
+ignition_gmt,id,GMT,raw,9,Igniter current on (> 1 A)
+sensor_file,id,,raw,9,Sensor workbook of the sample (PSI Raw Data / Legacy SAFFIRE_II_Sn_Data Package Sensor Telemetry)
+position_on_card,id,,paper,9,Position of the sample on the 3 x 3 sample card (paper slide 9: 2-1 2-2 2-3 / 2-4 2-5 2-6 / 2-7 2-8 2-9)
+Material,input,,table,9,As written; blank for 2-6 and 2-9 (merged cell with the row above)
+Samle Thickness ,input,as written,table,9,Thickness as written (header typo kept; '037 mm' = 0.37 mm)
+Sample Length ,input,as written,table,9,"Length along the flow, as written"
+Sample Width (cm),input,as written,table,9,"Width, as written"
+Air Flow (cm/s),input,as written,table,9,Duct air speed as written (2-6 says 20 cm/s; paper and anemometers give 25)
+Percent O2 (Note 1),input,% O2,table,9,"Oxygen as written: derived from measured CO2 production, referenced to the ISS reading (table note 1). 2-1 reads ~21.5 where the paper has ~22.1"
+Ignition Power (W),input,as written,table,9,Igniter power as written
+Ignition Time (s),input,as written,table,9,Igniter on-time as written
+Flow Direction,input,,table,9,"Concurrent (flame spreads with the flow, upward burn) or Opposed (against the flow)"
+1-g Burn Length,input,as written,table,9,Normal-gravity upward (2-4: downward) ground test of the same material: burn length. Known before the flight
+1-g Spread Rate,input,as written,table,9,Same ground test: spread rate (Acceleratory = not steady)
+material_filled,input,,derived,9,"Material with the merged cells of the table filled from the row above (2-6 SIBAL, 2-9 PMMA; paper Table I agrees)"
+material_class,input,,derived,9,"silicone / SIBAL (75 % cotton, 25 % fiberglass) / PMMA+Nomex / PMMA (structured) / PMMA (flat)"
+thickness_mm,input,mm; list,paper,9,"Thickness in mm (2-7: PMMA;Nomex; 2-8: 1 cm slab whose middle 1.8 cm wide strip is 0.4 cm thick, paper slide 10)"
+sample_length_cm,input,cm; list,table,9,Length along the flow (2-7: 5 cm PMMA then 24 cm Nomex)
+sample_width_cm,input,cm,table,9,Width
+flow_speed_cm_s,input,cm/s,paper,9,"Duct air speed, corrected: 25 cm/s for 2-6 (paper Table I and slide 9; anemometers read 25.2 / 24.9), 20 cm/s otherwise"
+flow_direction,input,,table,9,Concurrent / Opposed
+ignition_end,input,,derived,9,"End of the sample where the igniter sits, from the flow direction (paper: all upward burns except 2-4 downward)"
+igniter_power_W_nominal,input,W,table,9,Ignition Power as a number
+igniter_time_s_nominal,input,s,table,9,Ignition Time as a number
+paper_O2_pct,input,% O2,paper,9,Oxygen in paper Table I (from CO2 production referenced to the ISS reading 22.1 %)
+paper_flow_cm_s,input,cm/s,paper,9,Flow speed in paper Table I
+paper_thickness,input,as written,paper,9,Thickness in paper Table I
+igniter_duration_s,input,s,raw,9,Time the igniter current was above 1 A (one 33 ms sample added)
+igniter_current_A,input,A,raw,9,Mean igniter current while on
+flow_time_after_ignition_s,input,s,raw,9,Fan-off minus igniter-on: the planned time the flow was kept on after ignition
+anemometer1_pre_cm_s,input,cm/s,raw,9,"Anemometer 1, median of 30-55 s (fan on, before ignition)"
+anemometer2_pre_cm_s,input,cm/s,raw,9,"Anemometer 2, same window"
+fan_rpm_pre,input,RPM,raw,9,"Average Fan Speed, same window"
+p_pre_psia,input,psia,raw,9,"Saffire Ambient Pressure, same window"
+O2_pre_pct,input,% O2,raw,9,"Saffire O2 sensor, same window (reads about 0.3-0.6 % below the ISS-referenced 22.1 %; noisy +-0.2)"
+CO2_pre_pct,input,% CO2,raw,9,"Saffire CO2 sensor, same window (cabin CO2 accumulates over the series of burns)"
+humidity_pre_pct,input,% RH,raw,9,"Humidity, same window"
+inlet_T_pre_C,input,C,raw,9,"Test section inlet temperature, same window"
+plume_T_pre_max_C,input,C,raw,9,Warmest plume TC (TC1-6) before ignition (2-9 starts warm after 2-8)
+sample_T_pre_max_C,input,C,raw,9,Warmest sample TC (TC7-12) before ignition
+Burn Time (s),output,as written,table,9,"Burn duration as written (2-8, 2-9: equal to the flow time after ignition, the flame was still burning when the fan stopped)"
+?-g Burn Length,output,as written,table,9,Microgravity burn length as written (header lost the mu)
+?-g Spread Length,output,as written,table,9,Microgravity flame spread RATE as written (the header says Length; paper: mu-g Spread Rate)
+burn_time_s_table_num,output,s,table,5,Burn Time as a number; blank for Insignificant
+spread_rate_mm_s_table_num,output,mm/s,table,2,"Spread rate as a number where the table gives one (2-5, 2-6)"
+burn_length_cm_table_num,output,cm,table,9,"Burn length as a number (~ 0 -> 0; 2-7: the 5 cm PMMA part, Nomex 0)"
+sustained_flame_raw,output,yes/no,raw,9,"yes = radiometer signal (max of the four, 1 s mean, above its pre-burn level) > 0.5 mW/cm2 for more than 20 s in total from igniter-off + 5 s to fan-off + 5 s"
+rad_on_after_igniter_s,output,s,raw,9,Total time with that signal above 0.5 mW/cm2 in the same window
+burn_duration_raw_s,output,s,raw,9,Last time the radiometer signal is above 0.5 mW/cm2 (up to fan-off + 5 s) minus igniter-on. Compare with Burn Time. For silicone it is igniter glow plus the tiny flame
+flame_end_after_igniter_off_s,output,s,raw,9,Same end time minus igniter-off
+flame_out_minus_fan_off_s,output,s,raw,9,Flame end minus fan-off; about +5 = still burning when the flow stopped
+end_type_raw,output,SE/FT,raw,9,FT = radiometer signal still on in the 5 s before fan-off (flame ended by the flow stop); SE = went out (or burned out) before
+end_detail,output,text,derived,9,"What ended the flame, coded from the table notes and paper text (mapping END_DETAIL in scripts/psi99/assemble99.py)"
+rad_peak_net_mW_cm2,output,mW/cm2,raw,9,Highest radiometer reading above its pre-burn level (1 s mean) after igniter on; can be igniter glow (samples 1-4)
+rad_peak_channel,output,,raw,9,"Radiometer giving that peak (R1/R3 see samples 5-9, R2/R4 samples 1-4, by the data)"
+rad_peak_t_s,output,s,raw,9,"Time of that peak, s from the start of the record (igniter on at 60 s)"
+rad_peak_after_igniter_mW_cm2,output,mW/cm2,raw,9,"Same, from igniter-off + 3 s to fan-off + 5 s: flame radiation without the igniter"
+rad_peak_after_igniter_channel,output,,raw,9,Radiometer giving that peak
+rad_peak_after_igniter_t_s,output,s,raw,9,"Time of that peak, s from record start"
+rad_integral_after_igniter_mJ_cm2,output,mJ/cm2,raw,9,Time integral of that radiometer (positive part) over the same window
+plume_T_peak_C,output,C,raw,9,"Highest plume TC (TC1-6, 0.3 s mean) after igniter on"
+plume_T_peak_channel,output,,raw,9,TC giving it
+plume_T_peak_t_s,output,s,raw,9,"Time of that peak, s from record start"
+sample_T_peak_C,output,C,raw,9,"Highest sample TC (TC7-12, 0.3 s mean) after igniter on. Only two of the six sit on any one burning sample; below about 25 C it is noise (+-5 C)"
+sample_T_peak_channel,output,,raw,9,TC giving it
+sample_T_peak_t_s,output,s,raw,9,"Time of that peak, s from record start"
+sample_TC_hot,output,list,raw,3,"Sample TCs that exceeded 100 C (= touched by the flame): TC7;TC8 on 2-5, TC11;TC12 on 2-6, TC9;TC10 on 2-7"
+sample_TC_hot_peak_C,output,C; list,raw,3,Their peaks
+sample_TC_hot_peak_t_s,output,s; list,raw,3,"Their peak times, s from record start"
+CO2_end_pct,output,% CO2,raw,9,"CO2, median of the last 10 s of the record"
+CO2_rise_pct,output,% CO2,raw,9,"CO2_end - CO2_pre: CO2 the burn added to the cabin (still rising at the end for 2-8, 2-9)"
+O2_end_pct,output,% O2,raw,9,"O2 sensor, last 10 s (too noisy to resolve the burn: use CO2_rise)"
+p_end_psia,output,psia,raw,9,"Ambient pressure, last 10 s"
+p_rise_psia,output,psi,raw,9,p_end - p_pre
+anemometer1_burn_cm_s,output,cm/s,raw,9,"Anemometer 1, median from igniter-off to fan-off"
+anemometer2_burn_cm_s,output,cm/s,raw,9,"Anemometer 2, same window"
+paper_burn_duration,output,as written,paper,9,"Burn Duration, paper Table I"
+paper_burn_length,output,as written,paper,9,"mu-g Burn Length, paper Table I"
+paper_spread_rate,output,as written,paper,9,"mu-g Spread Rate, paper Table I"
+paper_note,output,text,paper,9,"What the slides say about this sample, condensed"
+spread_rate_est_mm_s,output,mm/s,derived,2,"2-5, 2-6 only (complete burns): 290 mm / (flame end - igniter off), assuming the flame starts at the leading edge at igniter-off and ends at burn-out of the far end. Comparison for the table spread rate, not a flame-front measurement"
+sample_TC_peak_delay_s,output,s,raw,3,"Second minus first of those peak times. The TC positions along the sample are not in any PSI file, so no spread rate is computed from it (negative on 2-7: TC10 peaks before TC9)"
+paper_flame_power_W,output,W,paper,5,"Average flame power quoted in the slides (per material group, not per sample except 2-7)"
+paper_source,check,text,paper,9,Where the paper_* values come from
+table_note_1,check,text,table,9,"Table note 1, verbatim (applies to Percent O2 of every sample)"
+table_vs_raw,check,text,derived,5,Where the table disagrees with the paper or the sensor files
+raw_notes,check,text,raw,11,Sensor-file caveats
+paper_flame_power_basis,check,text,paper,5,Which slide and group the flame power belongs to
+table_note_2,check,text,table,1,"Table note 2, verbatim (2-7)"
+table_note_3,check,text,table,1,"Table note 3, verbatim (2-8; the paper applies it to 2-9 too)"
+table_note_4,check,text,table,2,"Table note 4, verbatim (2-8, 2-9)"
