@@ -1,0 +1,731 @@
+// Willowisp /graph: every test point of ACME CFI-G (PSI-159) in one linked view.
+//   stage      the tests projected from n dimensions onto the screen by a 3-row orthonormal frame F (x, y, depth).
+//              Named views are axis-aligned frames (real ticks and units); the tour and dragging rotate F smoothly,
+//              so every picture is an honest linear projection of the same normalized data.
+//   parallel   one vertical axis per dimension; brushing an axis filters the stage, the summary and the table.
+//   panel      what the current selection did, and the full record (with NASA camera frames) of one test.
+// Data: graph/data/psi-159.json, built by graph/build_data.py from data_preprocessed/psi-159_preprocess.csv.
+(async function () {
+  "use strict";
+  const $ = (s, root = document) => root.querySelector(s);
+  const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const data = await fetch(document.body.dataset.src).then((r) => r.json());
+  const TESTS = data.tests;
+  const COL = { ft: css("--ft"), se: css("--se"), none: css("--none"), cool: css("--cool"), bg: css("--bg"), ink: css("--ink"), ink2: css("--ink-2"), muted: css("--muted"), faint: css("--faint") };
+  const OUT = {
+    ft: { label: "Burned until the flow was cut", short: "Burned until flow cut" },
+    se: { label: "Went out by itself", short: "Went out by itself" },
+    none: { label: "No sustained flame", short: "No sustained flame" },
+  };
+  const ORDER = ["ft", "se", "none"];
+  const FUELS = ["ethane", "propane", "butane"];
+  const TYPES = { N: { label: "Normal flames", blurb: "fuel flows out of the burner into an oxygen atmosphere" },
+                  I: { label: "Inverse flames", blurb: "oxygen flows out of the burner into a fuel atmosphere" } };
+
+  // ---- dimensions ---------------------------------------------------------------------------------------------
+  // Each dimension maps a value to [-1, 1] over a fixed, rounded domain. Normal and inverse flames swap what the
+  // chamber and the burner hold, so those axes carry a different name and domain per flame type.
+  const DIMS = [
+    { key: "xa", role: "in", k: 100, unit: "%", dec: 1,
+      N: { label: "Chamber O₂", domain: [16, 42] }, I: { label: "Chamber fuel", domain: [0, 45] } },
+    { key: "p", role: "in", unit: "bar", dec: 2, scale: "log", label: "Pressure", domain: [0.4, 4.4], ticks: [0.5, 1, 2, 3], steps: true },
+    { key: "xb", role: "in", k: 100, unit: "%", dec: 0, steps: true,
+      N: { label: "Fuel in burner gas", domain: [0, 100] }, I: { label: "O₂ in burner gas", domain: [0, 90] } },
+    { key: "m", role: "in", unit: "mg/s", dec: 2, steps: true,
+      N: { label: "Fuel flow", domain: [0, 3.5] }, I: { label: "O₂ flow", domain: [0, 10] } },
+    { key: "tad", role: "in", unit: "K", dec: 0, label: "Flame temperature", note: "adiabatic, computed", domain: [1300, 3000] },
+    { key: "zst", role: "in", unit: "", dec: 2, label: "Mixture fraction Zst", note: "stoichiometric, computed", domain: [0, 0.8] },
+    { key: "dur", role: "out", unit: "s", dec: 0, scale: "sqrt", label: "Flame duration", domain: [0, 320], ticks: [0, 10, 50, 100, 200, 300] },
+    { key: "tPeak", role: "out", unit: "°C", dec: 0, label: "Peak burner temp.", domain: [0, 700] },
+  ];
+  const D = DIMS.length;
+  const IN = DIMS.map((d, j) => (d.role === "in" ? j : -1)).filter((j) => j >= 0);
+  const J = Object.fromEntries(DIMS.map((d, j) => [d.key, j]));
+  const spec = (j, type) => ({ ...DIMS[j], ...(DIMS[j][type] || {}) });
+  const SCALES = {};
+  for (const type of ["N", "I"]) SCALES[type] = DIMS.map((d, j) => {
+    const s = spec(j, type);
+    return (s.scale === "log" ? d3.scaleLog() : s.scale === "sqrt" ? d3.scaleSqrt() : d3.scaleLinear()).domain(s.domain).range([-1, 1]);
+  });
+  const raw = (t, j) => {
+    const d = DIMS[j];
+    if (d.key === "dur") return t.out === "none" ? (t.dur ?? 0) : (t.dur ?? t.burnTable ?? null);
+    const v = t[d.key];
+    return v == null ? null : v * (d.k || 1);
+  };
+  const fmt = (j, v) => (v == null ? "—" : v.toFixed(DIMS[j].dec));
+  const withUnit = (j, v) => (v == null ? "—" : fmt(j, v) + (DIMS[j].unit ? (DIMS[j].unit === "%" ? "%" : " " + DIMS[j].unit) : ""));
+
+  for (const t of TESTS) {
+    t.inSpace = t.xa != null;
+    t.val = DIMS.map((_, j) => raw(t, j));
+    t.nv = t.val.map((v, j) => (v == null ? 0 : SCALES[t.type][j](v)));
+    t.a = 0; t.sx = t.sy = t.sw = 0;
+    t.r = t.out === "none" ? 3.4 : 3 + 8 * Math.sqrt(Math.min(t.val[J.dur] ?? 0, 320) / 320);
+  }
+  const byId = new Map(TESTS.map((t) => [t.id, t]));
+
+  // ---- state --------------------------------------------------------------------------------------------------
+  const VIEWS = [
+    { id: "atmosphere", label: "Atmosphere", axes: ["xa", "p", "m"],
+      N: "The gas each flame burned in. The shaded corner is the atmosphere planned for a Moon base or rover.",
+      I: "Inverse flames: here the chamber holds the fuel, and oxygen is what flows out of the burner." },
+    { id: "flame", label: "Flame physics", axes: ["zst", "tad", "p"],
+      N: "Two computed numbers scientists use to compare flames: how hot it could get, and where it sits between fuel and oxygen.",
+      I: "Two computed numbers scientists use to compare flames: how hot it could get, and where it sits between fuel and oxygen." },
+    { id: "supply", label: "Burner supply", axes: ["m", "xb", "xa"],
+      N: "What the burner delivered: how much fuel per second, and how diluted with nitrogen.",
+      I: "What the burner delivered: how much oxygen per second, and how diluted with nitrogen." },
+    { id: "result", label: "What happened", axes: ["dur", "tPeak", "tad"],
+      N: "The two measured results: how long the flame lasted, and how hot it made the burner.",
+      I: "The two measured results: how long the flame lasted, and how hot it made the burner." },
+  ];
+  const TOUR_CAPTION = "A slow rotation through all six conditions at once. Each arrow shows which way one of them increases. Drag to steer.";
+  const FREE_CAPTION = "A free rotation. Each arrow shows which way one condition increases. Pick a view to snap back to labelled axes.";
+  const unit = (j) => { const v = new Float64Array(D); v[j] = 1; return v; };
+  const frameOf = (view) => view.axes.map((k) => unit(J[k]));
+
+  const S = { type: "N", view: "atmosphere", tour: false, hover: null, pin: null, fuels: new Set(FUELS), outs: new Set(ORDER), brushes: {},
+              F: frameOf(VIEWS[0]), V: [0, 1, 2].map(() => new Float64Array(D)), anim: null, dirty: true, drag: null, touched: false };
+
+  function orthonormalize(F) {
+    for (let r = 0; r < 3; r++) {
+      for (let s = 0; s < r; s++) { let d = 0; for (let j = 0; j < D; j++) d += F[r][j] * F[s][j]; for (let j = 0; j < D; j++) F[r][j] -= d * F[s][j]; }
+      let n = 0; for (let j = 0; j < D; j++) n += F[r][j] * F[r][j];
+      n = Math.sqrt(n);
+      if (n < 1e-9) { F[r][(r * 3 + 1) % D] = 1; n = 1; }
+      for (let j = 0; j < D; j++) F[r][j] /= n;
+    }
+    return F;
+  }
+  function rotateRows(F, a, b, ang) {   // rotate the frame inside its own 3D subspace (dragging)
+    const c = Math.cos(ang), s = Math.sin(ang);
+    for (let j = 0; j < D; j++) { const u = F[a][j], w = F[b][j]; F[a][j] = u * c + w * s; F[b][j] = -u * s + w * c; }
+  }
+  function animateTo(target, ms) {
+    S.anim = reduced ? null : { from: S.F.map((r) => Float64Array.from(r)), to: target, t0: performance.now(), ms };
+    if (reduced) S.F = target.map((r) => Float64Array.from(r));
+    S.dirty = true;
+  }
+  const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  function tourStep(dt) {   // a damped random walk of the frame through the six condition dimensions
+    const sigma = 0.2, damp = 0.5, decay = Math.exp(-damp * dt), fade = Math.exp(-2.2 * dt);
+    for (let r = 0; r < 3; r++) for (let j = 0; j < D; j++) {
+      if (DIMS[j].role !== "in") { S.F[r][j] *= fade; S.V[r][j] = 0; continue; }
+      S.V[r][j] = S.V[r][j] * decay + gauss() * sigma * Math.sqrt(dt);
+      S.F[r][j] += S.V[r][j] * dt;
+    }
+    orthonormalize(S.F);
+  }
+
+  // ---- filters ------------------------------------------------------------------------------------------------
+  const inType = (t) => t.type === S.type && t.inSpace;
+  function passes(t) {
+    if (!inType(t)) return false;
+    if (t.base && !S.fuels.has(t.base)) return false;
+    if (!S.outs.has(t.out)) return false;
+    for (const j in S.brushes) { const [lo, hi] = S.brushes[j]; if (t.val[j] == null || t.nv[j] < lo || t.nv[j] > hi) return false; }
+    return true;
+  }
+  let filterVer = 0;
+  const filtered = () => S.fuels.size < FUELS.length || S.outs.size < ORDER.length || Object.keys(S.brushes).length > 0;
+  function clearFilters() { S.fuels = new Set(FUELS); S.outs = new Set(ORDER); S.brushes = {}; buildPC(); syncControls(); refilter(); }
+  function refilter() {
+    for (const t of TESTS) t.on = passes(t);
+    filterVer++;
+    S.dirty = true; drawPC(); renderSel(); renderTable();
+  }
+
+  // ---- small icons shared by the legend, tooltip, panel and table ----------------------------------------------
+  function icon(kind) {
+    const c = COL[kind] || COL.none;
+    const body = kind === "none" ? `<circle cx="7" cy="7" r="4.2" fill="none" stroke="${c}" stroke-width="1.6"/>`
+      : kind === "cool" ? `<circle cx="7" cy="7" r="5.6" fill="none" stroke="${c}" stroke-width="1.6"/><circle cx="7" cy="7" r="2.4" fill="${COL.se}"/>`
+      : `<circle cx="7" cy="7" r="5" fill="${c}"/>`;
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 14 14"); s.setAttribute("aria-hidden", "true"); s.innerHTML = body;
+    return s;
+  }
+
+  // ---- controls -----------------------------------------------------------------------------------------------
+  function buildControls() {
+    const typeBox = $("#type"); typeBox.replaceChildren();
+    for (const [k, v] of Object.entries(TYPES)) {
+      const b = h("button", "", v.label); b.type = "button"; b.setAttribute("role", "radio"); b.dataset.k = k; b.title = v.blurb;
+      b.append(h("small", "", String(TESTS.filter((t) => t.type === k && t.inSpace).length)));
+      b.onclick = () => setType(k);
+      typeBox.append(b);
+    }
+    const views = $("#views"); views.replaceChildren();
+    for (const v of VIEWS) {
+      const b = h("button", "", v.label); b.type = "button"; b.setAttribute("role", "radio"); b.dataset.k = v.id;
+      b.onclick = () => setView(v.id);
+      views.append(b);
+    }
+    $("#tour").onclick = () => setTour(!S.tour);
+  }
+  function syncControls() {
+    for (const b of $("#type").children) b.setAttribute("aria-checked", String(b.dataset.k === S.type));
+    for (const b of $("#views").children) b.setAttribute("aria-checked", String(b.dataset.k === S.view && !S.tour));
+    $("#tour").setAttribute("aria-pressed", String(S.tour));
+    $("#tour .lbl").textContent = S.tour ? "Pause tour" : "Tour all six";
+    const view = VIEWS.find((v) => v.id === S.view);
+    $("#caption").textContent = S.tour ? TOUR_CAPTION : view ? view[S.type] : FREE_CAPTION;
+
+    const pool = TESTS.filter(inType);
+    const fuels = $("#fuels"); fuels.replaceChildren();
+    for (const f of FUELS) {
+      const b = h("button", "chip", f[0].toUpperCase() + f.slice(1)); b.type = "button"; b.setAttribute("aria-pressed", String(S.fuels.has(f)));
+      b.append(h("small", "", String(pool.filter((t) => t.base === f).length)));
+      b.onclick = () => { toggle(S.fuels, f, FUELS); syncControls(); refilter(); };
+      fuels.append(b);
+    }
+    const legend = $("#legend"); legend.replaceChildren();
+    for (const o of ORDER) {
+      const b = h("button", "chip"); b.type = "button"; b.setAttribute("aria-pressed", String(S.outs.has(o)));
+      b.append(icon(o), document.createTextNode(OUT[o].short), h("small", "", String(pool.filter((t) => t.out === o).length)));
+      b.onclick = () => { toggle(S.outs, o, ORDER); syncControls(); refilter(); };
+      legend.append(b);
+    }
+    const nCool = pool.filter((t) => t.cool).length;
+    if (nCool) { const c = h("span", "chip static"); c.append(icon("cool"), document.createTextNode("Cool flame seen"), h("small", "", String(nCool))); legend.append(c); }
+  }
+  function toggle(set, k, all) {   // click = show only this one; click it again = show all; other chips add or remove
+    if (set.size === all.length) { set.clear(); set.add(k); }
+    else if (set.has(k)) { set.delete(k); if (!set.size) all.forEach((x) => set.add(x)); }
+    else set.add(k);
+  }
+  function setType(k) {
+    if (k === S.type) return;
+    S.type = k; S.brushes = {}; S.hover = null;
+    if (S.pin && S.pin.type !== k) pin(null);
+    buildPC(); syncControls(); refilter(); renderDetail();
+  }
+  function setView(id) {
+    S.view = id; S.tour = false;
+    animateTo(frameOf(VIEWS.find((v) => v.id === id)), 1300);
+    syncControls();
+  }
+  function setTour(on) {
+    S.tour = on; S.anim = null;
+    if (on) { S.view = null; for (const v of S.V) v.fill(0); }
+    syncControls(); S.dirty = true;
+  }
+
+  // ---- stage --------------------------------------------------------------------------------------------------
+  const cv = $("#cv"), ctx = cv.getContext("2d");
+  const M = { l: 62, r: 28, t: 44, b: 48 };
+  let W = 0, H = 0, dpr = 1;
+  const SANS = (px, w = 450) => `${w} ${px}px Inter, system-ui, sans-serif`;
+  const MONO = (px) => `${px}px "JetBrains Mono", ui-monospace, monospace`;
+  const sprites = {};
+  for (const k of ["ft", "se"]) {
+    const c = document.createElement("canvas"); c.width = c.height = 96;
+    const g = c.getContext("2d"), grad = g.createRadialGradient(48, 48, 0, 48, 48, 48);
+    const rgb = d3.rgb(COL[k]);
+    grad.addColorStop(0, `rgba(${rgb.r},${rgb.g},${rgb.b},.5)`); grad.addColorStop(0.35, `rgba(${rgb.r},${rgb.g},${rgb.b},.16)`); grad.addColorStop(1, `rgba(${rgb.r},${rgb.g},${rgb.b},0)`);
+    g.fillStyle = grad; g.fillRect(0, 0, 96, 96);
+    sprites[k] = c;
+  }
+  function resize() {
+    const r = cv.getBoundingClientRect();
+    dpr = Math.min(2, window.devicePixelRatio || 1); W = r.width; H = r.height;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    S.dirty = true;
+  }
+  // Which dimension a frame row is aligned with, and how completely (1 = exactly that axis).
+  function aligned(row) { let j = 0; for (let k = 1; k < D; k++) if (Math.abs(row[k]) > Math.abs(row[j])) j = k; return { j, sign: Math.sign(row[j]) || 1, a: row[j] * row[j] }; }
+
+  // In a labelled view many tests share the same setting (pressure, flow and burner gas were set in steps) and would
+  // hide each other. Dots are nudged apart just enough to all be visible, mostly along the stepped axis; the exact
+  // values stay on hover and in the table. Rotated views use the plain projection.
+  let layoutKey = "";
+  const mean = { N: new Float64Array(D), I: new Float64Array(D) };
+  for (const type of ["N", "I"]) { const pool = TESTS.filter((t) => t.type === type && t.inSpace); for (let j = 0; j < D; j++) mean[type][j] = d3.mean(pool, (t) => t.nv[j]); }
+  function ensureLayout(ax, ay, cx, cy, kx1, ky1) {
+    const key = [S.type, ax.j, ax.sign, ay.j, ay.sign, Math.round(W), Math.round(H), filterVer].join("|");
+    if (key === layoutKey) return;
+    layoutKey = key;
+    for (const t of TESTS) t.ox = t.oy = 0;
+    const nodes = TESTS.filter((t) => inType(t) && t.on && t.val[ax.j] != null && t.val[ay.j] != null)
+      .map((t) => { const x0 = cx + ax.sign * t.nv[ax.j] * kx1, y0 = cy - ay.sign * t.nv[ay.j] * ky1; return { t, x0, y0, x: x0, y: y0, r: t.r + 1.4 }; });
+    const pull = (j) => (DIMS[j].steps ? 0.05 : 0.6);
+    const sim = d3.forceSimulation(nodes).randomSource(d3.randomLcg(7))
+      .force("x", d3.forceX((n) => n.x0).strength(pull(ax.j))).force("y", d3.forceY((n) => n.y0).strength(pull(ay.j)))
+      .force("c", d3.forceCollide((n) => n.r).iterations(4)).stop();
+    for (let i = 0; i < 260; i++) sim.tick();
+    for (const n of nodes) { n.t.ox = n.x - n.x0; n.t.oy = n.y - n.y0; }
+  }
+
+  function draw(now, dt) {
+    const F = S.F, ax = aligned(F[0]), ay = aligned(F[1]);
+    const ox = smooth(0.97, 0.9995, ax.a), oy = smooth(0.97, 0.9995, ay.a), A = ox * oy, cue = 1 - A;
+    const zoom = lerp(0.8, 1, A), mu = mean[S.type];
+    const pl = { l: M.l, r: W - M.r, t: M.t, b: H - M.b }, cx = (pl.l + pl.r) / 2, cy = (pl.t + pl.b) / 2;
+    const kx = (pl.r - pl.l) / 2 * 0.94 * zoom, ky = (pl.b - pl.t) / 2 * 0.92 * zoom;
+    const X = (n) => cx + n * kx, Y = (n) => cy - n * ky;
+    const sc = SCALES[S.type];
+    if (A > 0.01) ensureLayout(ax, ay, cx, cy, (pl.r - pl.l) / 2 * 0.94, (pl.b - pl.t) / 2 * 0.92);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+
+    // axes with real units, only while the frame is aligned with a dimension
+    const tickList = (j) => spec(j, S.type).ticks || sc[j].ticks(6);
+    ctx.lineWidth = 1; ctx.textBaseline = "middle";
+    if (ox > 0.01) {
+      const s = spec(ax.j, S.type);
+      ctx.globalAlpha = ox; ctx.font = MONO(11); ctx.textAlign = "center";
+      for (const v of tickList(ax.j)) {
+        const x = Math.round(X(ax.sign * sc[ax.j](v))) + 0.5;
+        if (x < pl.l - 1 || x > pl.r + 1) continue;
+        ctx.strokeStyle = "rgba(255,255,255,.055)"; ctx.beginPath(); ctx.moveTo(x, pl.t); ctx.lineTo(x, pl.b); ctx.stroke();
+        ctx.fillStyle = COL.muted; ctx.fillText(String(v), x, pl.b + 14);
+      }
+      ctx.font = SANS(12.5, 500); ctx.fillStyle = COL.ink2; ctx.textAlign = "right";
+      ctx.fillText(s.label + (s.unit ? `, ${s.unit}` : "") + (s.note ? `  (${s.note})` : "") + "  →", pl.r, pl.b + 34);
+    }
+    if (oy > 0.01) {
+      const s = spec(ay.j, S.type);
+      ctx.globalAlpha = oy; ctx.font = MONO(11); ctx.textAlign = "right";
+      for (const v of tickList(ay.j)) {
+        const y = Math.round(Y(ay.sign * sc[ay.j](v))) + 0.5;
+        if (y < pl.t - 1 || y > pl.b + 1) continue;
+        ctx.strokeStyle = "rgba(255,255,255,.055)"; ctx.beginPath(); ctx.moveTo(pl.l, y); ctx.lineTo(pl.r, y); ctx.stroke();
+        ctx.fillStyle = COL.muted; ctx.fillText(String(v), pl.l - 10, y);
+      }
+      ctx.font = SANS(12.5, 500); ctx.fillStyle = COL.ink2; ctx.textAlign = "left";
+      ctx.fillText("↑  " + s.label + (s.unit ? `, ${s.unit}` : "") + (s.note ? `  (${s.note})` : ""), pl.l - 44, pl.t - 22);
+    }
+
+    // reference lines and the exploration-atmosphere corner (normal flames, where the chamber gas is an atmosphere)
+    const guides = S.type === "N" ? { xa: [[20.9, "Earth air"], [30, "Moon base: 30% or more"]], p: [[1.013, "1 atm"], [0.703, "10.2 psi"]] } : { p: [[1.013, "1 atm"]] };
+    if (S.type === "N" && A > 0.01 && ax.j === J.xa && ay.j === J.p && ax.sign > 0 && ay.sign > 0) {
+      const x0 = X(sc[J.xa](30)), y0 = Y(sc[J.p](0.703));
+      ctx.globalAlpha = A; ctx.fillStyle = "rgba(255,255,255,.045)"; ctx.fillRect(x0, y0, pl.r - x0, pl.b - y0);
+      ctx.font = SANS(12, 500); ctx.fillStyle = COL.ink2; ctx.textAlign = "right"; ctx.fillText("Moon base and rover atmosphere", pl.r - 10, y0 + 15);
+      ctx.font = SANS(11.5); ctx.fillStyle = COL.muted; ctx.fillText("30% O₂ or more, at 10.2 psi or less", pl.r - 10, y0 + 31);
+    }
+    for (const [o, al, horiz] of [[ox, ax, false], [oy, ay, true]]) {
+      const g = guides[DIMS[al.j].key];
+      if (!g || o < 0.01 || al.sign < 0) continue;
+      ctx.globalAlpha = o; ctx.font = SANS(11); ctx.fillStyle = COL.muted; ctx.strokeStyle = "rgba(255,255,255,.2)";
+      for (const [v, label] of g) {
+        if (horiz) { const y = Math.round(Y(sc[al.j](v))) + 0.5; ctx.beginPath(); ctx.moveTo(pl.l, y); ctx.lineTo(pl.r, y); ctx.stroke(); ctx.textAlign = "left"; ctx.fillText(label, pl.l + 8, y - 9); }
+        else { const x = Math.round(X(sc[al.j](v))) + 0.5; ctx.beginPath(); ctx.moveTo(x, pl.t); ctx.lineTo(x, pl.b); ctx.stroke(); ctx.textAlign = "left"; ctx.fillText(label, x + 7, pl.t + 9); }
+      }
+    }
+
+    // points, far to near
+    const rate = dt ? 1 - Math.exp(-dt * 9) : 1;
+    const pts = [];
+    for (const t of TESTS) {
+      const blank = A > 0.5 && (t.val[ax.j] == null || t.val[ay.j] == null);
+      const target = !inType(t) || blank ? 0 : t.on ? 1 : 0.22;
+      t.a = Math.abs(target - t.a) < 0.004 ? target : lerp(t.a, target, rate);
+      if (t.a !== target) S.dirty = true;
+      if (t.a < 0.01) continue;
+      let x = 0, y = 0, w = 0;
+      for (let j = 0; j < D; j++) { const n = t.nv[j] - cue * mu[j]; x += F[0][j] * n; y += F[1][j] * n; w += F[2][j] * n; }
+      t.bx = X(x); t.by = Y(y); t.sx = t.bx + (t.ox || 0) * A; t.sy = t.by + (t.oy || 0) * A; t.sw = w; pts.push(t);
+    }
+    pts.sort((a, b) => a.sw - b.sw);
+    ctx.globalCompositeOperation = "lighter";
+    for (const t of pts) {
+      if (t.out === "none" || t.a < 0.5) continue;
+      const depth = 1 + 0.2 * clamp(t.sw, -1.4, 1.4) * cue, R = t.r * depth * 3.3;
+      ctx.globalAlpha = t.a * 0.55 * (0.8 + 0.2 * depth);
+      ctx.drawImage(sprites[t.out], t.sx - R, t.sy - R, R * 2, R * 2);
+    }
+    ctx.globalCompositeOperation = "source-over";
+    for (const t of pts) {
+      const depth = 1 + 0.2 * clamp(t.sw, -1.4, 1.4) * cue, r = t.r * depth, dim = t.a < 0.5;
+      ctx.globalAlpha = t.a * lerp(1, clamp(0.72 + 0.28 * (t.sw + 1) / 2, 0.55, 1), cue);
+      if (t.out === "none" || dim) {
+        ctx.beginPath(); ctx.arc(t.sx, t.sy, dim ? 2.6 : r, 0, 6.2832);
+        ctx.lineWidth = 1.5; ctx.strokeStyle = dim ? COL.faint : COL.none; ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(t.sx, t.sy, r + 1.2, 0, 6.2832); ctx.fillStyle = COL.bg; ctx.fill();   // surface ring
+        ctx.beginPath(); ctx.arc(t.sx, t.sy, r, 0, 6.2832); ctx.fillStyle = COL[t.out]; ctx.fill();
+      }
+      if (t.cool && !dim) { ctx.beginPath(); ctx.arc(t.sx, t.sy, r + 4.2, 0, 6.2832); ctx.lineWidth = 1.6; ctx.strokeStyle = COL.cool; ctx.stroke(); }
+    }
+
+    // arrows: which way each dimension increases, while the frame is not aligned. Labels sit on a ring outside the cloud.
+    if (cue > 0.02) {
+      const labels = [], Rx = (pl.r - pl.l) / 2 * 0.9, Ry = (pl.b - pl.t) / 2 * 0.93;
+      for (let j = 0; j < D; j++) {
+        const dx = F[0][j] * kx * 0.9, dy = -F[1][j] * ky * 0.9, len = Math.hypot(dx, dy);
+        if (len < 30) continue;
+        const o = cue * smooth(30, 90, len), ux = dx / len, uy = dy / len;
+        ctx.globalAlpha = o * 0.42; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + dx, cy + dy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx + dx, cy + dy); ctx.lineTo(cx + dx - ux * 8 - uy * 3.5, cy + dy - uy * 8 + ux * 3.5);
+        ctx.moveTo(cx + dx, cy + dy); ctx.lineTo(cx + dx - ux * 8 + uy * 3.5, cy + dy - uy * 8 - ux * 3.5); ctx.stroke();
+        const k = 1 / Math.hypot(ux / Rx, uy / Ry);   // where this direction meets the label ring
+        labels.push({ j, o, ux, tx: cx + dx, ty: cy + dy, x: cx + ux * k, y: cy + uy * k });
+      }
+      labels.sort((a, b) => a.y - b.y);
+      for (let i = 1; i < labels.length; i++) for (let q = 0; q < i; q++)
+        if (Math.abs(labels[i].y - labels[q].y) < 16 && Math.abs(labels[i].x - labels[q].x) < 150) labels[i].y = labels[q].y + 16;
+      ctx.font = SANS(11.5, 500);
+      for (const l of labels) {
+        ctx.globalAlpha = l.o * 0.28; ctx.beginPath(); ctx.moveTo(l.tx, l.ty); ctx.lineTo(l.x, l.y); ctx.stroke();
+        ctx.globalAlpha = l.o; ctx.textAlign = l.ux > 0.3 ? "left" : l.ux < -0.3 ? "right" : "center";
+        const tx = l.x + (l.ux > 0.3 ? 6 : l.ux < -0.3 ? -6 : 0);
+        ctx.lineWidth = 4; ctx.strokeStyle = COL.bg; ctx.lineJoin = "round"; ctx.strokeText(spec(l.j, S.type).label, tx, l.y);
+        ctx.fillStyle = COL.ink2; ctx.fillText(spec(l.j, S.type).label, tx, l.y);
+      }
+      ctx.lineWidth = 1;
+    }
+
+    // one direct label for the cool flames (they sit together), only in a labelled view
+    const cool = pts.filter((t) => t.cool && t.on);
+    if (cool.length > 1 && A > 0.5 && d3.max(cool, (t) => t.sx) - d3.min(cool, (t) => t.sx) < 150 && d3.max(cool, (t) => t.sy) - d3.min(cool, (t) => t.sy) < 110) {
+      const mx = d3.mean(cool, (t) => t.sx), top = d3.min(cool, (t) => t.sy - t.r), lx = clamp(mx - 78, pl.l + 80, pl.r - 90), ly = Math.max(pl.t + 14, top - 44);
+      ctx.globalAlpha = A; ctx.strokeStyle = COL.cool; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(mx - 4, top - 8); ctx.lineTo(lx + 8, ly + 10); ctx.stroke();
+      ctx.font = SANS(12, 500); ctx.fillStyle = COL.ink; ctx.textAlign = "center";
+      ctx.fillText(`${cool.length} tests with cool flames`, lx, ly);
+    }
+
+    if (A > 0.5 && pts.some((t) => Math.hypot(t.ox || 0, t.oy || 0) > 6)) {
+      ctx.globalAlpha = A; ctx.font = SANS(11.5); ctx.fillStyle = COL.faint; ctx.textAlign = "left";
+      ctx.fillText(pl.r - pl.l > 780 ? "Tests run at the same setting are spread apart so each one shows. Point at a dot for its exact values." : pl.r - pl.l > 420 ? "Same-setting tests are spread apart." : "", pl.l - 44, pl.b + 34);
+    }
+
+    // hovered and pinned tests
+    for (const [t, strong] of [[S.pin, true], [S.hover, false]]) {
+      if (!t || !inType(t) || (t === S.pin && !strong)) continue;
+      ctx.globalAlpha = 1;
+      if (A > 0.6) {   // drop lines to both axes with the exact values
+        ctx.strokeStyle = "rgba(255,255,255,.3)"; ctx.lineWidth = 1;
+        const gx = Math.round(t.bx) + 0.5, gy = Math.round(t.by) + 0.5;   // the exact position, which the nudged dot may sit beside
+        ctx.beginPath(); ctx.moveTo(gx, pl.b); ctx.lineTo(gx, gy); ctx.lineTo(pl.l, gy); ctx.stroke();
+        if (Math.hypot(t.sx - t.bx, t.sy - t.by) > t.r + 5) { ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(t.sx, t.sy); ctx.stroke(); }
+        ctx.font = MONO(11);
+        const bx = fmt(ax.j, t.val[ax.j]), by = fmt(ay.j, t.val[ay.j]), wx = ctx.measureText(bx).width + 10, wy = ctx.measureText(by).width + 10;
+        ctx.fillStyle = COL.bg; ctx.fillRect(t.bx - wx / 2 - 8, pl.b + 4, wx + 16, 20); ctx.fillRect(pl.l - 14 - wy, t.by - 16, wy + 9, 32);
+        ctx.fillStyle = COL.ink; ctx.fillRect(t.bx - wx / 2, pl.b + 5, wx, 18); ctx.fillRect(pl.l - 6 - wy, t.by - 9, wy, 18);
+        ctx.fillStyle = COL.bg; ctx.textAlign = "center"; ctx.fillText(bx, t.bx, pl.b + 14.5); ctx.textAlign = "right"; ctx.fillText(by, pl.l - 11, t.by + 0.5);
+      }
+      ctx.beginPath(); ctx.arc(t.sx, t.sy, t.r + (t.cool ? 7.5 : 4), 0, 6.2832); ctx.lineWidth = strong ? 2 : 1.5; ctx.strokeStyle = "#fff"; ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function nearest(mx, my) {
+    let best = null, bd = 1e9;
+    for (const t of TESTS) {
+      if (!inType(t) || !t.on) continue;
+      const d = Math.hypot(t.sx - mx, t.sy - my) - t.r;
+      if (d < bd) { bd = d; best = t; }
+    }
+    return bd < 14 ? best : null;
+  }
+  function showTip(t) {
+    const tip = $("#tip");
+    if (!t) { tip.hidden = true; return; }
+    tip.replaceChildren();
+    const head = h("div"); head.append(h("b", "", t.id), document.createTextNode("  " + (t.fuel || "")));
+    const o = h("div", "o"); o.append(icon(t.out), document.createTextNode(outcomeLine(t)));
+    tip.append(head, o);
+    if (t.cool) { const c = h("div", "o"); c.append(icon("cool"), document.createTextNode("Cool flame seen")); tip.append(c); }
+    tip.append(h("div", "m", `${withUnit(J.xa, t.val[J.xa])} ${spec(J.xa, t.type).label.toLowerCase()} · ${withUnit(J.p, t.val[J.p])}`));
+    tip.hidden = false;
+    const w = tip.offsetWidth, hh = tip.offsetHeight;
+    tip.style.left = clamp(t.sx + 16, 6, W - w - 6) + "px";
+    tip.style.top = clamp(t.sy - hh - 12 < 6 ? t.sy + 18 : t.sy - hh - 12, 6, H - hh - 6) + "px";
+  }
+  const secs = (v) => (v == null ? "" : v >= 10 ? `${Math.round(v)} s` : `${v.toFixed(1)} s`);
+  function outcomeLine(t) {
+    const d = t.val[J.dur];
+    if (t.out === "ft") return `Burned ${secs(d)}, until the flow was cut`;
+    if (t.out === "se") return `Went out by itself after ${secs(d)}`;
+    return t.dur ? `Only a brief flash (${secs(t.dur)})` : "No sustained flame";
+  }
+
+  cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); S.drag = { x: e.offsetX, y: e.offsetY, moved: false }; });
+  cv.addEventListener("pointermove", (e) => {
+    if (S.drag) {
+      const dx = e.offsetX - S.drag.x, dy = e.offsetY - S.drag.y;
+      if (!S.drag.moved && Math.hypot(dx, dy) < 4) return;
+      if (!S.drag.moved) { S.drag.moved = true; S.anim = null; S.view = null; cv.classList.add("dragging"); showTip(S.hover = null); syncControls(); touched(); }
+      rotateRows(S.F, 0, 2, dx * 0.006); rotateRows(S.F, 1, 2, -dy * 0.006); orthonormalize(S.F);
+      S.drag.x = e.offsetX; S.drag.y = e.offsetY; S.dirty = true;
+      return;
+    }
+    const t = nearest(e.offsetX, e.offsetY);
+    cv.classList.toggle("over", !!t);
+    if (t !== S.hover) { S.hover = t; S.dirty = true; showTip(t); drawPC(); if (!S.pin) renderDetail(); }
+  });
+  cv.addEventListener("pointerup", (e) => {
+    const d = S.drag; S.drag = null; cv.classList.remove("dragging");
+    if (d && !d.moved) { pin(nearest(e.offsetX, e.offsetY)); touched(); }
+  });
+  cv.addEventListener("pointerleave", () => { if (S.hover) { S.hover = null; S.dirty = true; showTip(null); drawPC(); if (!S.pin) renderDetail(); } });
+  cv.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") pin(null);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") { S.anim = null; S.view = null; rotateRows(S.F, 0, 2, e.key === "ArrowLeft" ? -0.12 : 0.12); S.dirty = true; syncControls(); e.preventDefault(); }
+    else if (e.key === "ArrowUp" || e.key === "ArrowDown") { S.anim = null; S.view = null; rotateRows(S.F, 1, 2, e.key === "ArrowUp" ? 0.12 : -0.12); S.dirty = true; syncControls(); e.preventDefault(); }
+    else if (e.key === " ") { setTour(!S.tour); e.preventDefault(); }
+  });
+  function touched() { if (!S.touched) { S.touched = true; $("#hint").style.opacity = 0; } }
+  function pin(t) {
+    S.pin = t || null; S.dirty = true;
+    history.replaceState(null, "", t ? "#" + t.id : location.pathname + location.search);
+    drawPC(); renderDetail(); markRow();
+  }
+
+  // ---- parallel axes ------------------------------------------------------------------------------------------
+  const pcCv = $("#pc-cv"), pcCtx = pcCv.getContext("2d"), pcSvg = d3.select("#pc-svg");
+  const PC = { top: 68, bottom: 26, x: [], w: 0, h: 0 };
+  const pcY = (n) => PC.top + (1 - (n + 1) / 2) * (PC.h - PC.top - PC.bottom);
+  function buildPC() {
+    const box = pcCv.getBoundingClientRect();
+    PC.w = box.width; PC.h = box.height;
+    pcCv.width = Math.round(PC.w * dpr); pcCv.height = Math.round(PC.h * dpr);
+    const left = 54, right = 58, gap = Math.min(46, PC.w * 0.04), step = (PC.w - left - right - gap) / (D - 1);
+    PC.x = DIMS.map((d, j) => left + j * step + (d.role === "out" ? gap : 0));
+    const narrow = step < 170;
+    pcSvg.selectAll("*").remove();
+    pcSvg.append("text").attr("class", "grp").attr("x", PC.x[0] - 8).attr("y", 14).text("Set before ignition");
+    pcSvg.append("text").attr("class", "grp").attr("x", PC.x[IN.length] - 8).attr("y", 14).text("Measured");
+    DIMS.forEach((d, j) => {
+      const s = spec(j, S.type), x = PC.x[j], g = pcSvg.append("g");
+      const words = s.label.split(" "), cut = narrow && words.length > 1 ? Math.ceil(words.length / 2) : words.length;
+      const lines = [words.slice(0, cut).join(" "), words.slice(cut).join(" ")].filter(Boolean);
+      lines.forEach((ln, i) => g.append("text").attr("class", "ax").attr("x", x).attr("y", 54 - (lines.length - 1 - i) * 14).attr("text-anchor", "middle").text(ln + (i === lines.length - 1 && s.unit ? `, ${s.unit}` : "")));
+      g.append("line").attr("class", "rule").attr("x1", x).attr("x2", x).attr("y1", PC.top).attr("y2", PC.h - PC.bottom);
+      const ticks = s.ticks || SCALES[S.type][j].ticks(4);
+      for (const v of ticks) {
+        const y = pcY(SCALES[S.type][j](v));
+        g.append("line").attr("class", "rule").attr("x1", x - 3).attr("x2", x).attr("y1", y).attr("y2", y);
+        g.append("text").attr("x", x - 7).attr("y", y + 3.5).attr("text-anchor", "end").text(v);
+      }
+      const brush = d3.brushY().extent([[x - 13, PC.top - 2], [x + 13, PC.h - PC.bottom + 2]]).on("brush end", (ev) => {
+        if (!ev.sourceEvent) return;
+        if (!ev.selection) delete S.brushes[j];
+        else { const n = (y) => 1 - 2 * (y - PC.top) / (PC.h - PC.top - PC.bottom); S.brushes[j] = [n(ev.selection[1]), n(ev.selection[0])]; }
+        touched(); refilter();
+      });
+      const bg = g.append("g").attr("class", "brush").call(brush);
+      if (S.brushes[j]) bg.call(brush.move, [pcY(S.brushes[j][1]), pcY(S.brushes[j][0])]);   // keep a brush across a resize
+    });
+    drawPC();
+  }
+  function drawPC() {
+    const c = pcCtx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, PC.w, PC.h);
+    const pool = TESTS.filter(inType), naY = PC.h - PC.bottom + 12;
+    const path = (t) => { c.beginPath(); t.val.forEach((v, j) => { const y = v == null ? naY : pcY(t.nv[j]); j ? c.lineTo(PC.x[j], y) : c.moveTo(PC.x[j], y); }); c.stroke(); };
+    c.lineWidth = 1; c.globalAlpha = 0.16; c.strokeStyle = COL.faint;
+    for (const t of pool) if (!t.on) path(t);
+    for (const o of ["none", "se", "ft"]) {
+      c.strokeStyle = COL[o]; c.globalAlpha = o === "none" ? 0.22 : 0.3;
+      for (const t of pool) if (t.on && t.out === o) path(t);
+    }
+    for (const t of [S.pin, S.hover]) if (t && inType(t)) {
+      c.globalAlpha = 1; c.lineWidth = 4; c.strokeStyle = COL.bg; path(t);
+      c.lineWidth = 2; c.strokeStyle = "#fff"; path(t);
+      c.font = MONO(10.5); c.textAlign = "left"; c.textBaseline = "middle";
+      t.val.forEach((v, j) => {
+        if (v == null) return;
+        const y = pcY(t.nv[j]), label = fmt(j, v), w = c.measureText(label).width + 8;
+        c.fillStyle = COL.ink; c.fillRect(PC.x[j] + 5, y - 8, w, 16); c.fillStyle = COL.bg; c.fillText(label, PC.x[j] + 9, y + 0.5);
+      });
+      break;
+    }
+    c.globalAlpha = 1;
+  }
+
+  // ---- panel: what the current selection did ------------------------------------------------------------------
+  function renderSel() {
+    const box = $("#sel"), pool = TESTS.filter(inType), on = pool.filter((t) => t.on);
+    box.replaceChildren();
+    const top = h("div", "sel-h"); top.append(h("div", "eyebrow", filtered() ? "Your selection" : "All " + TYPES[S.type].label.toLowerCase()));
+    if (filtered()) { const b = h("button", "", "Clear filters"); b.type = "button"; b.id = "reset"; b.onclick = clearFilters; top.append(b); }
+    box.append(top);
+    const n = h("div", "n", String(on.length)); n.append(h("small", "", filtered() ? `of ${pool.length} tests` : "tests"));
+    box.append(n);
+    const stack = h("div", "stack"), rows = h("div", "rows");
+    for (const o of ORDER) {
+      const c = on.filter((t) => t.out === o).length;
+      if (c) { const i = h("i"); i.style.flex = `${c} 0 0`; i.style.background = COL[o]; i.title = `${OUT[o].label}: ${c}`; stack.append(i); }
+      rows.append(icon(o), h("span", "", OUT[o].label), h("span", "v", String(c)), h("span", "p", on.length ? Math.round(100 * c / on.length) + "%" : ""));
+    }
+    box.append(stack, rows);
+    const flames = on.filter((t) => t.out !== "none" && t.val[J.dur] != null);
+    if (flames.length) {
+      const med = h("div", "med");
+      med.append(document.createTextNode("Median flame "), h("b", "", secs(d3.median(flames, (t) => t.val[J.dur]))),
+        document.createTextNode(" · longest "), h("b", "", secs(d3.max(flames, (t) => t.val[J.dur]))));
+      box.append(med);
+    }
+    const out = TESTS.filter((t) => t.type === S.type && !t.inSpace).length;
+    if (out) box.append(h("div", "med", `${out} more test${out > 1 ? "s have" : " has"} sensor data but no row in NASA's table, so no conditions to place ${out > 1 ? "them" : "it"} by.`));
+  }
+
+  // ---- panel: one test ----------------------------------------------------------------------------------------
+  let clipToken = 0, clipTimer = null, playTimer = null;
+  function renderDetail() {
+    const box = $("#detail"), t = S.pin || S.hover;
+    clearTimeout(clipTimer); clearInterval(playTimer); clipToken++;
+    box.replaceChildren();
+    if (!t) {
+      box.append(h("div", "eyebrow", "One test"));
+      const p = h("p", "empty"); p.style.marginTop = "10px";
+      p.append(document.createTextNode("Point at a dot to read its record. "), h("b", "", "Click it"), document.createTextNode(" to keep it here and load NASA's camera frames of that flame."));
+      box.append(p);
+      return;
+    }
+    const head = h("div", "d-h"), left = h("div");
+    left.append(h("h2", "", t.id), h("div", "when", `${new Date(t.date + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} · ${TYPES[t.type].label.slice(0, -1).toLowerCase()}`));
+    head.append(left);
+    if (S.pin === t) { const x = h("button", "", "Unpin"); x.type = "button"; x.onclick = () => pin(null); head.append(x); }
+    box.append(head);
+    const badge = h("div", "badge"); badge.append(icon(t.out), document.createTextNode(OUT[t.out].label)); box.append(badge);
+    box.append(h("div", "sub", outcomeLine(t) + (t.outFrom === "table" ? " (from NASA's table; no sensor file)" : "")));
+
+    // camera frames: only for a pinned test, because fetching them makes the server read NASA's archive
+    if (S.pin === t) {
+      const clip = h("div", "clip"); box.append(clip);
+      if (t.frames) loadClip(t, clip, clipToken);
+      else { clip.classList.add("none"); clip.append(h("div", "wait", t.out === "none" && !t.dur ? "No flame was recorded, so there is nothing to show." : "NASA's archive has no camera frames for this test.")); }
+    }
+
+    if (t.cool) {
+      const c = h("div", "coolbox"), b = h("b"); b.append(icon("cool"), document.createTextNode("Cool flame observed"));
+      const n = t.coolN || 1, dur = (t.coolDur || []).map((v) => v + " s").join(", "), rh = t.rHot || [], rc = t.rCool || [];
+      c.append(b, document.createTextNode(`After the hot flame went out, a faint flame near 500–1000 K kept burning ${n > 1 ? n + " times" : "once"}` + (dur ? ` (${dur})` : "") + "." +
+        (rh.length && rc.length ? ` Hot flame radius ${d3.mean(rh).toFixed(1)} mm, cool flame ${d3.mean(rc).toFixed(1)} mm (Kim et al. 2023).` : "")));
+      box.append(c);
+    }
+
+    // burner flow and flame on one time axis, aligned on the moment the flow was cut
+    if (t.flow != null) {
+      const span = t.span ?? t.dur, end = t.outVsFlow, has = span != null && end != null;
+      const t0 = Math.min(-t.flow, has ? end - span : 0), t1 = Math.max(0, has ? end : 0), pct = (v) => (100 * (v - t0) / (t1 - t0)).toFixed(2) + "%";
+      const tl = h("div", "tl");
+      const row = (name, a, b, color, value) => { const r = h("div", "tr"), track = h("div", "track"), bar = h("i"); bar.style.left = pct(a); bar.style.width = `calc(${pct(b)} - ${pct(a)})`; bar.style.background = color; track.append(bar); r.append(h("span", "", name), track, h("span", "v", value)); return r; };
+      tl.append(row("Burner flow", -t.flow, 0, COL.faint, secs(t.flow)));
+      if (has) tl.append(row("Flame", end - span, end, COL[t.out === "none" ? "none" : t.out], secs(span)));
+      box.append(h("h3", "k", "Timeline"), tl);
+      if (t.endDetail) box.append(h("div", "sub", t.endDetail[0].toUpperCase() + t.endDetail.slice(1) + "."));
+    }
+
+    const kv = (title, pairs) => {
+      const dl = h("dl", "kv");
+      for (const [k, v, note] of pairs) { if (v == null || v === "—") continue; const dd = h("dd", "", v); if (note) dd.append(h("small", "", " " + note)); dl.append(h("dt", "", k), dd); }
+      if (dl.childElementCount) box.append(h("h3", "k", title), dl);
+    };
+    const psi = t.p != null ? `${(t.p * 14.5038).toFixed(1)} psi` : null;
+    kv("Set before ignition", [
+      [t.type === "N" ? "Fuel from the burner" : "Fuel in the chamber", t.fuel],
+      ...["xa", "p", "xb", "m", "tad", "zst"].map((k) => [spec(J[k], t.type).label, withUnit(J[k], t.val[J[k]]), k === "p" ? psi : DIMS[J[k]].note ? "computed" : ""]),
+    ]);
+    kv("Measured", [
+      ["Flame duration", t.dur != null ? secs(t.dur) : null, "sensors"],
+      ["Burn time", t.burnTable != null ? secs(t.burnTable) : null, "NASA table"],
+      ["Peak burner temperature", t.tPeak != null ? `${Math.round(t.tPeak)} °C` : null],
+      ["Burner temperature at flame-out", t.tOut != null ? `${Math.round(t.tOut)} °C` : null],
+      [(t.type === "N" ? "Chamber O₂" : "Chamber fuel") + " after", t.xaAfter != null ? (t.xaAfter * 100).toFixed(1) + "%" : null],
+      ["Flame color", t.color && t.color !== "limit" ? t.color : null],
+    ]);
+    for (const [txt, who] of [[t.comment, "Operator comment, NASA table"], [t.note, "Table and sensors disagree"], [t.rawNote, "About the raw files"]])
+      if (txt) { const q = h("div", "quote", txt); q.append(h("span", "", who)); box.append(q); }
+  }
+
+  function loadClip(t, box, token) {
+    const wait = (title, text, spin) => { const w = h("div", "wait"), i = h("div"); if (spin) i.append(h("div", "spin")); i.append(h("b", "", title), document.createTextNode(text)); w.append(i); box.replaceChildren(w); };
+    wait("Loading camera frames", "", true);
+    let tries = 0;
+    const poll = async () => {
+      let d = null;
+      try { const r = await fetch(`/api/clips?investigation=PSI-159&tests=${encodeURIComponent(t.id)}`); d = r.ok ? await r.json() : null; } catch { d = null; }
+      if (token !== clipToken) return;
+      const c = d && d.clips && d.clips[0];
+      if (!c) { box.classList.add("none"); wait("No camera frames", " could be loaded for this test.", false); return; }
+      if (c.status === "ready") return play(c);
+      if (c.status === "failed") { box.classList.add("none"); wait("These frames could not be prepared", "", false); return; }
+      wait("Fetching 16 frames from NASA's archive", " About a minute the first time; instant afterwards.", true);
+      if (tries++ < 60) clipTimer = setTimeout(poll, 4000);
+    };
+    const play = (c) => {
+      const img = new Image(), label = h("span", "t"), cam = h("span", "cam", "NASA ACME data camera"), bar = h("input");
+      bar.type = "range"; bar.min = 0; bar.max = c.frames.length - 1; bar.value = 0; bar.setAttribute("aria-label", "Frame");
+      img.alt = `Flame in test ${t.id}`;
+      for (const f of c.frames) new Image().src = f.url;
+      let i = 0, playing = !reduced;
+      const show = (k) => { i = k; img.src = c.frames[k].url; label.textContent = `${Math.max(0, c.frames[k].t).toFixed(0)} s after ignition`; bar.value = k; };
+      playTimer = setInterval(() => { if (playing) show((i + 1) % c.frames.length); }, 420);
+      img.onclick = () => { playing = !playing; };
+      bar.oninput = () => { playing = false; show(+bar.value); };
+      show(0); box.replaceChildren(img, label, cam, bar);
+    };
+    poll();
+  }
+
+  // ---- table view (the same tests as text) ---------------------------------------------------------------------
+  const tableBox = $("#tablebox");
+  function renderTable() {
+    const pool = TESTS.filter((t) => t.type === S.type), on = pool.filter((t) => t.on || !t.inSpace);
+    $("#table-sum").textContent = `Table view · ${on.length} test${on.length === 1 ? "" : "s"}`;
+    if (!tableBox.open) return;
+    const table = $("#table"); table.replaceChildren();
+    const head = h("tr");
+    for (const [label, cls] of [["Test", ""], ["Fuel", "l"], ...DIMS.slice(0, 6).map((d, j) => [spec(j, S.type).label + (d.unit ? `, ${d.unit}` : ""), ""]), ["Outcome", "l"], ["Flame, s", ""], ["Peak burner, °C", ""]]) head.append(h("th", cls, label));
+    const thead = h("thead"); thead.append(head);
+    const body = h("tbody");
+    for (const t of on) {
+      const tr = h("tr"); tr.dataset.id = t.id;
+      tr.append(h("td", "", t.id), h("td", "l", t.fuel || "—"));
+      for (let j = 0; j < 6; j++) tr.append(h("td", "", fmt(j, t.val[j])));
+      tr.append(h("td", "l", OUT[t.out].short + (t.cool ? " · cool flame" : "")), h("td", "", t.val[J.dur] == null ? "—" : t.val[J.dur].toFixed(1)), h("td", "", t.tPeak == null ? "—" : String(Math.round(t.tPeak))));
+      tr.onclick = () => { pin(S.pin === t ? null : t); if (t.inSpace) cv.scrollIntoView({ behavior: "smooth", block: "center" }); };
+      body.append(tr);
+    }
+    table.append(thead, body); markRow();
+  }
+  function markRow() { for (const tr of document.querySelectorAll("#table tbody tr")) tr.classList.toggle("on", !!S.pin && tr.dataset.id === S.pin.id); }
+  tableBox.addEventListener("toggle", renderTable);
+
+  // ---- size key -----------------------------------------------------------------------------------------------
+  (function sizeKey() {
+    const box = $("#sizekey"); box.append(document.createTextNode("Dot size: flame lasted"));
+    for (const s of [5, 60, 300]) { const w = h("span"), i = h("i"), r = 3 + 8 * Math.sqrt(s / 320); i.style.width = i.style.height = r * 2 + "px"; w.append(i, document.createTextNode(`${s} s`)); box.append(w); }
+  })();
+
+  // ---- loop ---------------------------------------------------------------------------------------------------
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (S.anim) {
+      const k = clamp((now - S.anim.t0) / S.anim.ms, 0, 1), e = ease(k);
+      for (let r = 0; r < 3; r++) for (let j = 0; j < D; j++) S.F[r][j] = lerp(S.anim.from[r][j], S.anim.to[r][j], e) + (k < 1 ? 1e-7 * (r + j) : 0);
+      orthonormalize(S.F);
+      if (k >= 1) { S.F = S.anim.to.map((r) => Float64Array.from(r)); S.anim = null; }
+      S.dirty = true;
+    } else if (S.tour && !S.drag) { tourStep(dt); S.dirty = true; if (S.hover) showTip(S.hover); }
+    if (S.dirty) { S.dirty = false; draw(now, dt); }
+    requestAnimationFrame(frame);
+  }
+
+  // ---- start --------------------------------------------------------------------------------------------------
+  buildControls();
+  const start = byId.get(decodeURIComponent(location.hash.slice(1)));
+  if (start) { S.type = start.type; S.pin = start; }
+  resize(); buildPC(); syncControls(); refilter(); renderDetail();
+  new ResizeObserver(() => { resize(); buildPC(); }).observe($("#stage"));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { S.dirty = true; buildPC(); });
+  if (!reduced) {   // open by turning into the first view, so the reader sees that the picture is a projection
+    const F0 = frameOf(VIEWS[0]); rotateRows(F0, 0, 2, 0.95); rotateRows(F0, 1, 2, -0.5);
+    S.F = F0; animateTo(frameOf(VIEWS[0]), 1900);
+  }
+  window.WWGraph = { S, TESTS, setView, setTour, setType, pin, byId };
+  requestAnimationFrame(frame);
+})();

@@ -345,9 +345,17 @@ def gaps_page():
 GRAPH = config.ROOT / "graph"
 
 
+_GRAPH_ASSET = re.compile(r"/graph/([\w./-]+\.(?:js|css|json))(?=[\"'])")
+
+
 @app.get("/graph")
 def graph_page():
-    return FileResponse(GRAPH / "index.html", media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+    """The page, with each of its own asset URLs stamped with that file's modification time (see _page)."""
+    def stamp(m):
+        f = GRAPH / m.group(1)
+        return f"{m.group(0)}?v={int(f.stat().st_mtime)}" if f.is_file() else m.group(0)
+    html = (GRAPH / "index.html").read_text(encoding="utf-8")
+    return Response(_GRAPH_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/graph/{path:path}")

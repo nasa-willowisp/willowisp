@@ -3,8 +3,72 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Willowisp · Graph</title>
+<title>Willowisp · Graph · ACME CFI-G</title>
+<meta name="description" content="Every test point of NASA's ACME Cool Flames Investigation with Gases (PSI-159), in one interactive view.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%233987e5' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%233987e5' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%233987e5'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/graph/graph.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 </head>
-<body>
+<body data-src="/graph/data/psi-159.json">
+
+<header class="bar">
+  <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="#3987e5" opacity=".18"/><circle cx="16" cy="16" r="8.5" fill="#3987e5" opacity=".45"/><circle cx="16" cy="16" r="4.5" fill="#cfe1ff"/></svg>Willowisp</a>
+  <span class="crumb">Graph</span>
+  <span class="src">NASA PSI-159 · ACME CFI-G · International Space Station, 2021</span>
+</header>
+
+<main class="page">
+  <section class="head">
+    <div class="intro">
+      <h1>Cool Flames Investigation with Gases</h1>
+      <p id="lede">Each dot is one test: a flame lit on a small spherical burner inside a sealed chamber in orbit.
+        Where a dot sits shows the conditions chosen before ignition. Its color shows what the flame did.</p>
+    </div>
+    <div class="controls" role="group" aria-label="What to show">
+      <div class="ctl"><span class="ctl-l">Flame type</span><div class="seg" id="type" role="radiogroup" aria-label="Flame type"></div></div>
+      <div class="ctl"><span class="ctl-l">Fuel</span><div class="chips" id="fuels"></div></div>
+      <div class="ctl grow"><span class="ctl-l">Outcome</span><div class="chips" id="legend"></div></div>
+    </div>
+  </section>
+
+  <section class="stage-wrap">
+    <div class="views">
+      <div class="seg" id="views" role="radiogroup" aria-label="View"></div>
+      <button class="tour" id="tour" type="button" aria-pressed="false"><span class="ico"></span><span class="lbl">Tour all six</span></button>
+      <p class="caption" id="caption"></p>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="cv" tabindex="0" aria-label="Scatter of test points. Use the table below for the same data as text."></canvas>
+      <div class="tip" id="tip" hidden></div>
+      <div class="sizekey" id="sizekey"></div>
+      <div class="hint" id="hint">Drag to rotate · click a dot to pin it</div>
+    </div>
+    <div class="pc" id="pc">
+      <div class="pc-h"><span class="eyebrow">Every measured dimension</span><span class="pc-note" id="pc-note">Drag along any axis to keep only the tests in that range</span></div>
+      <div class="pc-b"><canvas id="pc-cv"></canvas><svg id="pc-svg"></svg></div>
+    </div>
+  </section>
+
+  <aside class="panel" id="panel">
+    <section class="sel" id="sel"></section>
+    <section class="detail" id="detail"></section>
+  </aside>
+
+  <section class="below">
+    <details id="tablebox">
+      <summary><span id="table-sum">Table view</span></summary>
+      <div class="tablewrap"><table id="table"></table></div>
+    </details>
+    <p class="foot">Conditions and scored outcomes: NASA's PSI-159 experimental tables. Flame duration, end type and burner temperatures:
+      derived by Team Willowisp from the 125 Hz raw sensor files and checked against NASA's table. Cool-flame radii: Kim et al.,
+      Proc. Combust. Inst. 39 (2023) 1647. Adiabatic flame temperature and stoichiometric mixture fraction are computed values, not measurements.
+      Camera frames: NASA ACME data camera, fetched from the PSI archive on request.</p>
+  </section>
+</main>
+
+<script src="/graph/graph.js"></script>
 </body>
 </html>
