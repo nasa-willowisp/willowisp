@@ -170,6 +170,7 @@
       views.append(b);
     }
     $("#tour").onclick = () => setTour(!S.tour);
+    $("#addpoint").onclick = () => setUser(!S.user);
   }
   function syncControls() {
     for (const b of $("#type").children) b.setAttribute("aria-checked", String(b.dataset.k === S.type));
@@ -204,7 +205,7 @@
   }
   function setType(k) {
     if (k === S.type) return;
-    S.type = k; S.brushes = {}; S.hover = null;
+    S.type = k; S.brushes = {}; S.hover = null; if (S.user) setUser(false);
     if (S.pin && S.pin.type !== k) pin(null);
     buildPC(); syncControls(); refilter(); renderDetail();
   }
@@ -246,7 +247,7 @@
   // In a labelled view many tests share the same setting (pressure, flow and burner gas were set in steps) and would
   // hide each other. Dots are nudged apart just enough to all be visible, mostly along the stepped axis; the exact
   // values stay on hover and in the table. Rotated views use the plain projection.
-  let layoutKey = "";
+  let layoutKey = "", G = null;
   const mean = { N: new Float64Array(D), I: new Float64Array(D) };
   for (const type of ["N", "I"]) { const pool = TESTS.filter((t) => t.type === type && t.inSpace); for (let j = 0; j < D; j++) mean[type][j] = d3.mean(pool, (t) => t.nv[j]); }
   function ensureLayout(ax, ay, cx, cy, kx1, ky1) {
@@ -399,8 +400,25 @@
       ctx.fillText(pl.r - pl.l > 780 ? "Tests run at the same setting are spread apart so each one shows. Point at a dot for its exact values." : pl.r - pl.l > 420 ? "Same-setting tests are spread apart." : "", pl.l - 44, pl.b + 34);
     }
 
-    // hovered and pinned tests
-    for (const [t, strong] of [[S.pin, true], [S.hover, false]]) {
+    G = { cx, cy, kx, ky, ax, ay, A, pl };
+    const U = S.user;
+    if (U) {   // the reader's own point: a diamond, tied to the real tests nearest to it
+      let x = 0, y = 0;
+      for (let j = 0; j < D; j++) { const n = U.nv[j] - cue * mu[j]; x += F[0][j] * n; y += F[1][j] * n; }
+      U.bx = U.sx = X(x); U.by = U.sy = Y(y);
+      ctx.lineWidth = 1;
+      for (const t of U.near) {
+        if (t.a < 0.01) continue;
+        ctx.globalAlpha = 0.3; ctx.strokeStyle = "#fff"; ctx.beginPath(); ctx.moveTo(U.sx, U.sy); ctx.lineTo(t.sx, t.sy); ctx.stroke();
+        ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(t.sx, t.sy, t.r + 3, 0, 6.2832); ctx.stroke();
+      }
+      ctx.globalAlpha = 1; ctx.save(); ctx.translate(U.sx, U.sy); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = COL.bg; ctx.fillRect(-8.5, -8.5, 17, 17); ctx.fillStyle = "#fff"; ctx.fillRect(-6.5, -6.5, 13, 13); ctx.restore();
+      if (A > 0.6 || cue > 0.6) { ctx.font = SANS(12, 600); ctx.textAlign = "left"; ctx.lineWidth = 4; ctx.strokeStyle = COL.bg; ctx.lineJoin = "round"; ctx.strokeText("Your point", U.sx + 14, U.sy - 12); ctx.fillStyle = COL.ink; ctx.fillText("Your point", U.sx + 14, U.sy - 12); }
+    }
+
+    // hovered and pinned tests (and the reader's point, when nothing else is picked)
+    for (const [t, strong] of [[S.pin, true], [S.hover, false], [!S.pin && !S.hover ? U : null, false]]) {
       if (!t || !inType(t) || (t === S.pin && !strong)) continue;
       ctx.globalAlpha = 1;
       if (A > 0.6) {   // drop lines to both axes with the exact values
@@ -409,12 +427,12 @@
         ctx.beginPath(); ctx.moveTo(gx, pl.b); ctx.lineTo(gx, gy); ctx.lineTo(pl.l, gy); ctx.stroke();
         if (Math.hypot(t.sx - t.bx, t.sy - t.by) > t.r + 5) { ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(t.sx, t.sy); ctx.stroke(); }
         ctx.font = MONO(11);
-        const bx = fmt(ax.j, t.val[ax.j]), by = fmt(ay.j, t.val[ay.j]), wx = ctx.measureText(bx).width + 10, wy = ctx.measureText(by).width + 10;
+        const est = (j) => (t.custom && j > 3 ? "~" : ""), bx = est(ax.j) + fmt(ax.j, t.val[ax.j]), by = est(ay.j) + fmt(ay.j, t.val[ay.j]), wx = ctx.measureText(bx).width + 10, wy = ctx.measureText(by).width + 10;
         ctx.fillStyle = COL.bg; ctx.fillRect(t.bx - wx / 2 - 8, pl.b + 4, wx + 16, 20); ctx.fillRect(pl.l - 14 - wy, t.by - 16, wy + 9, 32);
         ctx.fillStyle = COL.ink; ctx.fillRect(t.bx - wx / 2, pl.b + 5, wx, 18); ctx.fillRect(pl.l - 6 - wy, t.by - 9, wy, 18);
         ctx.fillStyle = COL.bg; ctx.textAlign = "center"; ctx.fillText(bx, t.bx, pl.b + 14.5); ctx.textAlign = "right"; ctx.fillText(by, pl.l - 11, t.by + 0.5);
       }
-      ctx.beginPath(); ctx.arc(t.sx, t.sy, t.r + (t.cool ? 7.5 : 4), 0, 6.2832); ctx.lineWidth = strong ? 2 : 1.5; ctx.strokeStyle = "#fff"; ctx.stroke();
+      if (!t.custom) { ctx.beginPath(); ctx.arc(t.sx, t.sy, t.r + (t.cool ? 7.5 : 4), 0, 6.2832); ctx.lineWidth = strong ? 2 : 1.5; ctx.strokeStyle = "#fff"; ctx.stroke(); }
     }
     ctx.globalAlpha = 1;
   }
@@ -450,23 +468,34 @@
     return t.dur ? `Only a brief flash (${secs(t.dur)})` : "No sustained flame";
   }
 
-  cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); S.drag = { x: e.offsetX, y: e.offsetY, moved: false }; });
+  cv.addEventListener("pointerdown", (e) => {
+    cv.setPointerCapture(e.pointerId);
+    const onUser = S.user && Math.hypot(S.user.sx - e.offsetX, S.user.sy - e.offsetY) < 16;
+    S.drag = { x: e.offsetX, y: e.offsetY, moved: false, user: onUser };
+  });
+  cv.addEventListener("dblclick", (e) => { if (!nearest(e.offsetX, e.offsetY)) { if (!S.user) setUser(true); moveUserTo(e.offsetX, e.offsetY); } });
   cv.addEventListener("pointermove", (e) => {
     if (S.drag) {
       const dx = e.offsetX - S.drag.x, dy = e.offsetY - S.drag.y;
       if (!S.drag.moved && Math.hypot(dx, dy) < 4) return;
+      if (S.drag.user) { S.drag.moved = true; moveUserTo(e.offsetX, e.offsetY); return; }   // dragging the reader's point moves it
       if (!S.drag.moved) { S.drag.moved = true; S.anim = null; S.view = null; cv.classList.add("dragging"); showTip(S.hover = null); syncControls(); touched(); }
       rotateRows(S.F, 0, 2, dx * 0.006); rotateRows(S.F, 1, 2, -dy * 0.006); orthonormalize(S.F);
       S.drag.x = e.offsetX; S.drag.y = e.offsetY; S.dirty = true;
       return;
     }
     const t = nearest(e.offsetX, e.offsetY);
-    cv.classList.toggle("over", !!t);
+    cv.classList.toggle("over", !!t || (!!S.user && Math.hypot(S.user.sx - e.offsetX, S.user.sy - e.offsetY) < 16));
     if (t !== S.hover) { S.hover = t; S.dirty = true; showTip(t); drawPC(); if (!S.pin) renderDetail(); }
   });
   cv.addEventListener("pointerup", (e) => {
     const d = S.drag; S.drag = null; cv.classList.remove("dragging");
-    if (d && !d.moved) { pin(nearest(e.offsetX, e.offsetY)); touched(); }
+    if (d && !d.moved) {
+      const t = nearest(e.offsetX, e.offsetY);
+      if (!t && S.user && !d.user && !S.pin) moveUserTo(e.offsetX, e.offsetY);   // with a point of your own on, a click on empty space puts it there
+      else pin(t);
+      touched();
+    }
   });
   cv.addEventListener("pointerleave", () => { if (S.hover) { S.hover = null; S.dirty = true; showTip(null); drawPC(); if (!S.pin) renderDetail(); } });
   cv.addEventListener("keydown", (e) => {
@@ -529,13 +558,13 @@
       c.strokeStyle = COL[o]; c.globalAlpha = o === "none" ? 0.22 : 0.3;
       for (const t of pool) if (t.on && t.out === o) path(t);
     }
-    for (const t of [S.pin, S.hover]) if (t && inType(t)) {
+    for (const t of [S.pin, S.hover, S.user]) if (t && inType(t)) {
       c.globalAlpha = 1; c.lineWidth = 4; c.strokeStyle = COL.bg; path(t);
       c.lineWidth = 2; c.strokeStyle = "#fff"; path(t);
       c.font = MONO(10.5); c.textAlign = "left"; c.textBaseline = "middle";
       t.val.forEach((v, j) => {
         if (v == null) return;
-        const y = pcY(t.nv[j]), label = fmt(j, v), w = c.measureText(label).width + 8;
+        const y = pcY(t.nv[j]), label = (t.custom && j > 3 ? "~" : "") + fmt(j, v), w = c.measureText(label).width + 8;
         c.fillStyle = COL.ink; c.fillRect(PC.x[j] + 5, y - 8, w, 16); c.fillStyle = COL.bg; c.fillText(label, PC.x[j] + 9, y + 0.5);
       });
       break;
@@ -577,6 +606,7 @@
   function renderDetail() {
     const box = $("#detail"), t = S.pin || S.hover;
     clearTimeout(clipTimer); clearInterval(playTimer); clipToken++;
+    if (!t && S.user) { const key = "user" + S.user.rev; if (key !== diagramOf) { diagramOf = key; if (window.WWDiagram) WWDiagram.show(S.user, false, false, false); } renderUser(box); return; }
     if (window.WWDiagram) { const shown = t || EXAMPLE[S.type]; const pinned = !!S.pin && shown === S.pin, play = pinned && S.clicked, key = shown.id + pinned + play; if (key !== diagramOf) { diagramOf = key; WWDiagram.show(shown, !t, play, pinned); } }
     box.replaceChildren();
     if (!t) {
@@ -673,6 +703,91 @@
     poll();
   }
 
+  // ---- a point of the reader's own ---------------------------------------------------------------------------
+  // The reader sets the four things the experimenters set (chamber gas, pressure, burner gas, flow) and the fuel.
+  // Nothing is predicted by a model: the page finds the real tests nearest to that setting (distance over the four
+  // settings, each scaled to its axis) and reports what those did. The other axes are distance-weighted averages of
+  // the same neighbours and are marked "~" wherever they are shown.
+  const SET = [0, 1, 2, 3], K = 8;
+  const START = { N: { xa: 34, p: 0.7, xb: 30, m: 1 }, I: { xa: 10, p: 1.1, xb: 85, m: 5.5 } };   // normal flames start at the Moon-base atmosphere
+  function setUser(on) {
+    if (on) { const s = START[S.type]; S.user = { custom: true, id: "Your point", type: S.type, inSpace: true, on: true, base: "propane", out: "none", r: 7, rev: 0,
+      val: [s.xa, s.p, s.xb, s.m, null, null, null, null], nv: new Array(D).fill(0), near: [] }; if (S.pin) pin(null); }
+    else S.user = null;
+    $("#addpoint").setAttribute("aria-pressed", String(!!S.user));
+    $("#addpoint .lbl").textContent = S.user ? "Remove your point" : "Try your own point";
+    buildUserBox(); if (S.user) updateUser(); else { S.dirty = true; drawPC(); renderDetail(); }
+  }
+  function updateUser() {
+    const U = S.user, sc = SCALES[U.type];
+    for (const j of SET) { const [lo, hi] = spec(j, U.type).domain; U.val[j] = clamp(U.val[j], lo, hi); U.nv[j] = sc[j](U.val[j]); }
+    U.xa = U.val[0] / 100; U.p = U.val[1]; U.xb = U.val[2] / 100; U.m = U.val[3];
+    const all = TESTS.filter((t) => t.type === U.type && t.inSpace), same = all.filter((t) => t.base === U.base);
+    U.sameFuel = same.length >= K;
+    const dist = (t) => Math.sqrt(d3.sum(SET, (j) => (t.nv[j] - U.nv[j]) ** 2));
+    U.near = (U.sameFuel ? same : all).map((t) => [dist(t), t]).sort((a, b) => a[0] - b[0]).slice(0, K).map(([d, t]) => { t.du = d; return t; });
+    for (let j = 4; j < D; j++) {   // the axes the reader does not set: weighted by closeness, from the same neighbours
+      const have = U.near.filter((t) => t.val[j] != null), w = (t) => 1 / (t.du * t.du + 0.002);
+      U.val[j] = have.length ? d3.sum(have, (t) => w(t) * t.val[j]) / d3.sum(have, w) : null;
+      U.nv[j] = U.val[j] == null ? 0 : sc[j](U.val[j]);
+    }
+    const tally = ORDER.map((o) => [o, U.near.filter((t) => t.out === o).length]).filter(([, c]) => c).sort((a, b) => b[1] - a[1]);
+    U.story = `Of the ${K} nearest tests: ` + tally.map(([o, c]) => `${c} ${OUT[o].label.toLowerCase()}`).join(", ") + ".";
+    U.rev++; S.dirty = true; drawPC(); syncUserBox(); renderDetail();
+  }
+  function moveUserTo(mx, my) {   // put the point where the pointer is; only works on axes the reader can set
+    const U = S.user; if (!U || !G || G.A < 0.9) return;
+    for (const [al, n] of [[G.ax, (mx - G.cx) / G.kx], [G.ay, (G.cy - my) / G.ky]])
+      if (SET.includes(al.j)) U.val[al.j] = SCALES[U.type][al.j].invert(clamp(n * al.sign, -1, 1));
+    updateUser();
+  }
+  function buildUserBox() {
+    const box = $("#userbox"); box.hidden = !S.user; box.replaceChildren();
+    if (!S.user) return;
+    const U = S.user, N = U.type === "N";
+    const fuel = h("label"), sel = h("select"); fuel.style.flex = "0 0 auto"; fuel.style.minWidth = "0";
+    for (const f of FUELS) { const o = h("option", "", f[0].toUpperCase() + f.slice(1)); o.value = f; sel.append(o); }
+    sel.value = U.base; sel.onchange = () => { U.base = sel.value; updateUser(); };
+    fuel.append(document.createTextNode(N ? "Fuel" : "Fuel in the chamber"), sel); box.append(fuel);
+    for (const j of SET) {
+      const s = spec(j, U.type), lab = h("label"), val = h("b"), r = h("input");
+      r.type = "range"; r.min = 0; r.max = 1000; r.dataset.j = j; val.dataset.j = j;
+      r.oninput = () => { U.val[j] = SCALES[U.type][j].invert(r.value / 500 - 1); updateUser(); };
+      lab.append(val, document.createTextNode(s.label), r); box.append(lab);
+    }
+    box.append(h("div", "why", "This is your own setting, not a test. Move the sliders, drag the white diamond, or click an empty spot on a labelled view. The page shows the real tests nearest to it and what they did."));
+  }
+  function syncUserBox() {
+    const U = S.user; if (!U) return;
+    for (const r of document.querySelectorAll("#userbox input")) { const j = +r.dataset.j; if (document.activeElement !== r) r.value = Math.round((U.nv[j] + 1) * 500); }
+    for (const b of document.querySelectorAll("#userbox b")) b.textContent = withUnit(+b.dataset.j, U.val[+b.dataset.j]);
+  }
+  function renderUser(box) {
+    const U = S.user, near = U.near, far = near[0].du;
+    box.replaceChildren();
+    const head = h("div", "d-h"), left = h("div"); left.append(h("h2", "", "Your point"), h("div", "when", "your own setting · not a test"));
+    const x = h("button", "", "Remove"); x.type = "button"; x.onclick = () => setUser(false); head.append(left, x); box.append(head);
+    const counts = ORDER.map((o) => [o, near.filter((t) => t.out === o).length]).filter(([, c]) => c).sort((a, b) => b[1] - a[1]);
+    const badge = h("div", "badge"); badge.append(icon(counts[0][0]), document.createTextNode(`${counts[0][1]} of the ${K} nearest tests: ${OUT[counts[0][0]].label.toLowerCase()}`)); box.append(badge);
+    box.append(h("div", "sub", counts.slice(1).map(([o, c]) => `${c} ${OUT[o].label.toLowerCase()}`).join(" · ") || "All of them did the same."));
+    if (far > 0.3) box.append(h("div", "warn", `No test was run close to this setting. The nearest one differs by about ${Math.round(far * 50)}% of an axis, so read this as a rough guide only.`));
+    if (!U.sameFuel) box.append(h("div", "warn", `Too few ${U.base} tests of this flame type; the nearest tests of any fuel are used.`));
+    box.append(h("h3", "k", `The ${K} nearest tests` + (U.sameFuel ? ` with ${U.base}` : "")));
+    const list = h("div", "near");
+    for (const t of near) {
+      const b = h("button", "", t.id); b.type = "button"; b.onclick = () => pin(t);
+      list.append(icon(t.out), b, h("span", "m", `${withUnit(0, t.val[0])} · ${withUnit(1, t.val[1])} · ${withUnit(3, t.val[3])}`), h("span", "d", outcomeShort(t)));
+    }
+    box.append(list);
+    const dl = h("dl", "kv");
+    for (const j of SET) dl.append(h("dt", "", spec(j, U.type).label), h("dd", "", withUnit(j, U.val[j])));
+    box.append(h("h3", "k", "Your setting"), dl);
+    const dl2 = h("dl", "kv");
+    for (let j = 4; j < D; j++) if (U.val[j] != null) dl2.append(h("dt", "", spec(j, U.type).label), h("dd", "", "~" + withUnit(j, U.val[j])));
+    box.append(h("h3", "k", "Averaged from those tests, not measured"), dl2);
+  }
+  const outcomeShort = (t) => (t.out === "none" ? "no flame" : secs(t.val[J.dur]));
+
   // ---- table view (the same tests as text) ---------------------------------------------------------------------
   const tableBox = $("#tablebox");
   function renderTable() {
@@ -725,6 +840,6 @@
   resize(); buildPC(); syncControls(); refilter(); renderDetail();
   new ResizeObserver(() => { resize(); buildPC(); }).observe($("#stage"));
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { S.dirty = true; buildPC(); });
-  window.WWGraph = { S, TESTS, setView, setTour, setType, pin, byId };
+  window.WWGraph = { S, TESTS, setView, setTour, setType, pin, byId, setUser };
   requestAnimationFrame(frame);
 })();

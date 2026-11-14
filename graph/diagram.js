@@ -56,7 +56,7 @@ window.WWDiagram = (function () {
   const secs = (v) => (v >= 10 ? Math.round(v) : v.toFixed(1)) + " s";
   function caption() {
     const t = T.t, N = T.type === "N";
-    $(".dg-id").textContent = T.example ? `Example: test ${t.id}` : `Test ${t.id}`;
+    $(".dg-id").textContent = t.custom ? "Your point (not a test)" : T.example ? `Example: test ${t.id}` : `Test ${t.id}`;
     $(".dg-chamber b").textContent = t.xa == null ? "not recorded" : `${pct(t.xa)} ${N ? "oxygen" : T.fuel}, rest nitrogen`;
     $(".dg-chamber span").textContent = t.p == null ? "" : `${t.p.toFixed(2)} bar (${(t.p * 14.5038).toFixed(1)} psi)`;
     $(".dg-burner b").textContent = t.xb == null ? "not recorded" : `${pct(t.xb)} ${N ? T.fuel : "oxygen"}` + (t.xb < 0.995 ? ", rest nitrogen" : "");
@@ -65,7 +65,11 @@ window.WWDiagram = (function () {
       : T.out === "se" ? `The flame burned for ${secs(T.dark - T.lit)}, then went out by itself while gas was still flowing.`
       : t.dur ? `Only a brief flash (${secs(t.dur)}): the flame did not hold.` : "The igniter fired, but no flame held.";
     const story = N ? `${T.fuel[0].toUpperCase() + T.fuel.slice(1)} flows out of the burner into an oxygen atmosphere. ` : `Inside-out: oxygen flows out of the burner into ${/^[aeiou]/.test(T.fuel) ? "an" : "a"} ${T.fuel} atmosphere. `;
+    if (t.custom) { $(".dg-story").textContent = story + "This is your own setting; no test was run exactly here. " + (t.story || ""); keyRow(); return; }
     $(".dg-story").textContent = story + what + (t.cool ? " A cool flame, too faint to see by eye, then kept burning." : "");
+    keyRow();
+  }
+  function keyRow() {
     const key = $(".dg-key"); key.replaceChildren();
     for (const [c, name] of [[C.fuel, T.fuel], [C.o2, "oxygen"], [C.n2, "nitrogen"]]) { const s = document.createElement("span"), i = document.createElement("i"); i.style.background = c; s.append(i, name); key.append(s); }
   }
@@ -160,14 +164,15 @@ window.WWDiagram = (function () {
     ctx.fillStyle = C.bg; for (let k = 0; k < 7; k++) { const a = k * 0.9; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * 4.6 * (k ? 1 : 0), cy + Math.sin(a) * 4.6 * (k ? 1 : 0), 1, 0, 6.2832); ctx.fill(); }
 
     // what is happening now, and the replay's clock
-    const state = paused ? "Paused. Click to resume" : still ? (T.example ? "The setup. Click a dot to replay its test" : T.pinned ? "This test's setup. Click here to replay it" : "This test's setup. Click the dot to replay it") : rest ? "Replaying…" : hot ? "Flame burning" : cool ? "Cool flame (too faint to see by eye)" : flashing ? "Ignition attempt" : !flowing ? "Gas flow cut"
+    const state = paused ? "Paused. Click to resume" : still ? (T.t.custom ? "Your setting, not a test" : T.example ? "The setup. Click a dot to replay its test" : T.pinned ? "This test's setup. Click here to replay it" : "This test's setup. Click the dot to replay it") : rest ? "Replaying…" : hot ? "Flame burning" : cool ? "Cool flame (too faint to see by eye)" : flashing ? "Ignition attempt" : !flowing ? "Gas flow cut"
       : T.lit != null && time < T.lit ? "Gas flowing, igniter about to fire" : T.lit != null ? "Flame went out; gas still flowing" : "Gas flowing; no flame";
     ctx.font = '500 12.5px Inter, system-ui, sans-serif'; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillStyle = C.ink;
     ctx.fillText(state, box.l + 4, H - 14);
     ctx.font = '11.5px "JetBrains Mono", ui-monospace, monospace'; ctx.textAlign = "right"; ctx.fillStyle = C.muted;
-    ctx.fillText(still ? `${Math.round(T.total)} s test` : `${Math.round(Math.min(time, T.total))} s of ${Math.round(T.total)} s`, box.r - 4, H - 14);
+    ctx.fillText(T.t.custom ? "" : still ? `${Math.round(T.total)} s test` : `${Math.round(Math.min(time, T.total))} s of ${Math.round(T.total)} s`, box.r - 4, H - 14);
     // timeline: flow (grey) and flame (white) on the test's own time axis, with the replay position
     const x0 = box.l + 4, x1 = box.r - 4, y = H - 28, X = (s) => lerp(x0, x1, clamp(s / T.total, 0, 1));
+    if (T.t.custom) return;
     ctx.lineCap = "round"; ctx.lineWidth = 3; ctx.strokeStyle = C.line; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
     ctx.strokeStyle = C.faint; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(X(T.flow), y); ctx.stroke();
     if (T.lit != null) { ctx.strokeStyle = "#dfe6f5"; ctx.beginPath(); ctx.moveTo(X(T.lit), y); ctx.lineTo(X(T.dark), y); ctx.stroke(); }
