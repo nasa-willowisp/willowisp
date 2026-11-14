@@ -60,7 +60,7 @@ PATH_TOOL = {
                    "Links between the investigations (data reuse, series, same phenomenon) are added by the server.",
     "input_schema": {"type": "object", "additionalProperties": False, "required": ["bottom_line", "studies"], "properties": {
         "bottom_line": {"type": "string", "description": "The answer in one sentence, at most 28 words"},
-        "asked": {"type": "object", "additionalProperties": False, "description": "The condition asked about, if the question gives one; marked on the graph beside the diagram",
+        "asked": {"type": "object", "additionalProperties": False, "description": "The condition asked about, in whatever the question fixes (O2 vol %, pressure in kPa); it is marked with a red X on the graph. Leave out what the question does not give: missing values default to the lunar-base atmosphere (34% O2, 70.3 kPa)",
                   "properties": {"o2_pct": {"type": ["number", "null"]}, "pressure_kpa": {"type": ["number", "null"]}, "label": {"type": "string"}}},
         "studies": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": False,
             "required": ["investigation", "role", "takeaway"], "properties": {
@@ -419,10 +419,18 @@ def run_tool(con, name: str, args: dict, question: str = ""):
         result, spec = tower.path_spec(args, question, tally)
         # One graph for the whole answer: every test (with a recorded O2) of every study used, on the oxygen-pressure
         # axes they share; the tests the answer relied on are flagged so the page can ring them.
-        _, ev = evidence_map(con, {"title": "", "asked": args.get("asked"), "selectors": [{"investigation": u["id"]} for u in spec["studies"]]}, cap=400)
+        # The query is always marked on the graph. Whatever the question does not fix falls back to the lunar-base
+        # atmosphere (34% O2 at 10.2 psi = 70.3 kPa), and the label says so.
+        asked = dict(args.get("asked")) if isinstance(args.get("asked"), dict) else {}
+        o2, pk = (asked.get(k) if isinstance(asked.get(k), (int, float)) else None for k in ("o2_pct", "pressure_kpa"))
+        if o2 is None or pk is None:
+            what = "Lunar base (default)" if o2 is None and pk is None else str(asked.get("label") or "Your question")[:50] + (", lunar-base pressure" if pk is None else ", lunar-base O₂")
+            asked = {"o2_pct": 34.0 if o2 is None else o2, "pressure_kpa": 70.3 if pk is None else pk, "label": what, "defaulted": True}
+        _, ev = evidence_map(con, {"title": "", "asked": asked, "selectors": [{"investigation": u["id"]} for u in spec["studies"]]}, cap=400)
         used = {(u["id"], re.sub(r"\W", "", t).upper()) for u in spec["studies"] for t in u.get("test_ids") or []}
         for p in ev["points"]:
             p["used"] = (p["inv"], re.sub(r"\W", "", str(p["test"])).upper()) in used
+        ev["asked"]["defaulted"] = bool(asked.get("defaulted"))
         spec["evidence"] = ev if ev["points"] else None
         result["graph_beside_it"] = (f"{len(ev['points'])} tests from {len(ev['groups'])} of these studies on one oxygen-pressure graph"
                                      if ev["points"] else "none of these studies records oxygen per test, so no shared graph")

@@ -491,9 +491,11 @@
     if (ringed.length) traces.push({ type: "scatter", mode: "markers", name: `Used in the answer (${ringed.length})`, hoverinfo: "skip",
       x: ringed.map((t) => t.o2 + ((hash(t.test + t.inv) % 9) - 4) * 0.035), y: ringed.map((t) => (t.p > 0 ? t.p * (1 + ((hash(t.inv + t.test) % 9) - 4) * 0.006) : rail)),
       marker: { size: 17, symbol: "circle-open", color: css("--ink"), line: { color: css("--ink"), width: 1.8 } } });
-    if (asked.o2 != null && asked.p > 0) traces.push({ type: "scatter", mode: "markers+text", name: asked.label || "Your question", x: [asked.o2], y: [asked.p],
-      text: [asked.label || "Your question"], textposition: "top center", textfont: { color: css("--ink"), size: 12 }, hoverinfo: "skip",
-      marker: { symbol: "star", size: 18, color: warn, line: { color: css("--panel"), width: 1.5 } } });
+    const RED = "#ff3b3b";   // the query: always a red X
+    if (asked.o2 != null && asked.p > 0) traces.push({ type: "scatter", mode: "markers+text", name: (asked.label || "Your question") + (asked.defaulted ? "" : ""), x: [asked.o2], y: [asked.p],
+      text: [asked.label || "Your question"], textposition: "top center", textfont: { color: css("--ink"), size: 12 },
+      hovertemplate: `<b>${safe(asked.label || "Your question")}</b><br>${sig(asked.o2)}% O₂ · ${sig(asked.p)} kPa (${sig(asked.p / 6.895)} psi)<extra></extra>`,
+      marker: { symbol: "x", size: 17, color: RED, line: { color: RED, width: 3.5 } } });
     const layout = baseLayout(opts.height || 430);
     layout.xaxis.title = { text: "Oxygen around the flame, vol %" };
     layout.yaxis.type = "log"; layout.yaxis.title = { text: "Pressure, kPa" };
@@ -502,7 +504,7 @@
     layout.yaxis.range = [Math.log10((missing ? rail : pmin) / 1.25), Math.log10(pmax * 1.25)];
     layout.shapes = []; layout.annotations = [];
     if (missing) layout.shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, y0: pmin / 1.35, y1: pmin / 1.35, line: { color: css("--grid"), width: 1 } });
-    const line = { color: warn, width: 1.5, dash: "dot" };
+    const line = { color: "#ff3b3b", width: 1.2, dash: "dot" };
     if (asked.o2 != null) layout.shapes.push({ type: "line", yref: "paper", y0: 0, y1: 1, x0: asked.o2, x1: asked.o2, line });
     if (asked.p > 0) layout.shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, y0: asked.p, y1: asked.p, line });
     layout.legend.font.size = 11.5;
