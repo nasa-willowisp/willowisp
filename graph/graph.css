@@ -193,7 +193,7 @@ tbody tr:hover { background: var(--raise); }
 tbody tr.on { background: color-mix(in srgb, var(--se) 16%, var(--panel)); }
 .foot { margin-top: 14px; color: var(--faint); font-size: 12px; max-width: 110ch; }
 
-@media (max-width: 1180px) {
+@media (max-width: 900px) {
   .page { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "stage" "panel" "below"; padding: 16px 16px 32px; }
   .panel { position: static; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
   .stage { height: max(380px, 62vh); }
@@ -206,3 +206,9 @@ tbody tr.on { background: color-mix(in srgb, var(--se) 16%, var(--panel)); }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 
 .userbox[hidden] { display: none; }
+
+/* embedded in the Ask page: no site bar, no title block, tighter padding */
+body.embed .bar, body.embed .intro, body.embed .below { display: none; }
+body.embed .page { padding: 14px 16px 18px; }
+body.embed .stage { height: 520px; }
+html:has(body.embed) { overflow: hidden; }

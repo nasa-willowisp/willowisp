@@ -81,7 +81,8 @@ window.WWDiagram = (function () {
   }
   function frame(ms) {
     requestAnimationFrame(frame);
-    if (!T || !visible) { last = ms; return; }
+    if (!T) { last = ms; return; }
+    if (T.play && !visible) { last = ms; return; }   // a replay pauses off screen; a still picture is drawn once regardless
     if (T.play) { if (!paused) render(Math.min(0.05, (ms - last) / 1000 || 0)); last = ms; return; }
     last = ms;
     if (settle > 0) { while (settle-- > 0) render(0.05); }   // advance to a settled picture in one go, then hold it

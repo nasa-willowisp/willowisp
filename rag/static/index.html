@@ -60,6 +60,17 @@ body.side-folded .side { display: none; }
 
 .hero { padding: 12px 0 8px; }
 .hero .kpis { margin: 22px 0 26px; }
+.examples { display: grid; gap: 8px; margin: 0 0 6px; }
+.examples button { text-align: left; border: 1px solid var(--line-2); background: var(--panel); border-radius: 10px; padding: 10px 14px; cursor: pointer; font-size: 14.5px; }
+.examples button:hover { border-color: var(--accent-line); background: var(--accent-soft); }
+.turn.has-graph { max-width: none !important; }
+.turn.has-graph .turn-h, .turn.has-graph .answer, .turn.has-graph .sources-wrap { max-width: 920px; margin-left: auto; margin-right: auto; }
+.turn.has-graph .answer .panel-b { font-size: 16px; }
+.graphcard { margin: 14px 0; overflow: hidden; background: #0b0c10; border-color: #20232c; }
+.graphcard .panel-h { background: #0b0c10; border-bottom: 1px solid #20232c; }
+.graphcard .panel-h h3 { color: #eceef2; }
+.graphcard .panel-h a { font-size: 12.5px; color: #7ea4ff; }
+.graphcard iframe { display: block; width: 100%; height: 1000px; border: 0; background: #0b0c10; }
 .note { margin-top: 18px; font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; align-items: flex-start; }
 
 .turn { margin: 8px 0 40px; }
@@ -188,6 +199,12 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
           <div class="kpi"><div class="k">Documents</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
           <div class="kpi"><div class="k">Indexed pages</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
           <div class="kpi"><div class="k">Test records</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
+        </div>
+        <div class="examples" id="examples">
+          <div class="eyebrow">Try one · answered with a live picture of the ISS tests</div>
+          <button type="button">Would a propane leak keep burning in a lunar habitat at 34% oxygen and 10.2 psi?</button>
+          <button type="button">What does a butane flame do at 40% oxygen and 2 bar in microgravity?</button>
+          <button type="button">Can an ethane flame hold in ordinary air, 21% oxygen at 1 atm, without gravity?</button>
         </div>
         <div class="note"><span class="tag accent">tip</span><span>Pick an investigation on the left to search only its documents.
           Click any <span class="tag accent" style="padding:0 4px">n</span> citation to see the source page.</span></div>
@@ -453,8 +470,8 @@ async function ask() {
     }
     if (text) paint();
     const cited = new Set([...text.matchAll(/\[(\d+)/g)].map(m => m[1])).size;
-    metaEl.textContent = (cached !== null ? "saved answer · " : `${((performance.now() - t0) / 1000).toFixed(1)} s · `) + `${cited}/${sources.length} sources cited` +
-      (nCharts ? ` · ${nCharts} chart${nCharts > 1 ? "s" : ""}` : "") + (testRefs.size ? ` · ${testRefs.size} tests` : "");
+    metaEl.textContent = (cached !== null ? "saved answer · " : `${((performance.now() - t0) / 1000).toFixed(1)} s · `) + (turn.classList.contains("has-graph") ? "from the ISS test data below" : `${cited}/${sources.length} sources cited`) +
+      (nCharts && !turn.classList.contains("has-graph") ? ` · ${nCharts} chart${nCharts > 1 ? "s" : ""}` : "") + (testRefs.size ? ` · ${testRefs.size} tests` : "");
   } catch (e) {
     ansEl.insertAdjacentHTML("beforeend", `<div class="error">Request failed: ${esc(e.message)}</div>`);
     ansEl.querySelector(".status")?.remove(); ansEl.querySelector(".lines")?.remove();
@@ -466,6 +483,25 @@ async function ask() {
 
 function addChart(turn, spec, testRefs) {
   const box = $(".charts", turn);
+  if (spec.type === "cfig_explorer") {   // the interactive CFI-G page, opened on the asked-about condition: it does the showing
+    if (!/^\/graph\?[\w=&.%-]*$/.test(spec.url || "")) return;
+    turn.classList.add("has-graph");
+    const card = document.createElement("div"); card.className = "panel graphcard";
+    card.innerHTML = `<div class="panel-h"><h3></h3><a target="_blank" rel="noopener">Open full page ↗</a></div><iframe loading="lazy" title="Interactive ACME CFI-G explorer"></iframe>`;
+    $("h3", card).textContent = spec.title || "ACME CFI-G explorer";
+    const frame = $("iframe", card);
+    $("a", card).href = spec.url.replace("embed=1&", ""); frame.src = spec.url;
+    // same site, so the frame can be sized to its content: the picture reads as part of the answer, with no inner scrollbar
+    frame.addEventListener("load", () => {
+      const doc = frame.contentDocument; if (!doc) return;
+      const fit = () => { const page = doc.querySelector(".page"); if (page) frame.style.height = Math.ceil(page.getBoundingClientRect().height) + "px"; };
+      new frame.contentWindow.ResizeObserver(fit).observe(doc.body); fit();
+    });
+    $(".answer", turn).after(card);   // short answer, then the picture
+    setSide(true);                    // the picture needs the width; the scope panel folds away (its arrow brings it back)
+    $(".sources-wrap", turn).hidden = true;   // this answer rests on the test data shown, not on the retrieved documents
+    return;
+  }
   turn.classList.add("has-charts");  // wide screens: answer left, chart right
   const card = document.createElement("div");
   card.className = "panel chartcard";
@@ -576,6 +612,7 @@ function autosize() { ta.style.height = "auto"; ta.style.height = Math.min(ta.sc
 ta.addEventListener("input", autosize);
 ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } });
 $("#form").onsubmit = e => { e.preventDefault(); ask(); };
+for (const b of document.querySelectorAll("#examples button")) b.onclick = () => { $("#q").value = b.textContent; ask(); };
 init();
 </script>
 </body>
