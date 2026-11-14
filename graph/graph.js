@@ -308,8 +308,8 @@
     if (S.type === "N" && A > 0.01 && ax.j === J.xa && ay.j === J.p && ax.sign > 0 && ay.sign > 0) {
       const x0 = X(sc[J.xa](30)), y0 = Y(sc[J.p](0.703));
       ctx.globalAlpha = A; ctx.fillStyle = "rgba(255,255,255,.045)"; ctx.fillRect(x0, y0, pl.r - x0, pl.b - y0);
-      ctx.font = SANS(12, 500); ctx.fillStyle = COL.ink2; ctx.textAlign = "right"; ctx.fillText("Moon base and rover atmosphere", pl.r - 10, y0 + 15);
-      ctx.font = SANS(11.5); ctx.fillStyle = COL.muted; ctx.fillText("30% O₂ or more, at 10.2 psi or less", pl.r - 10, y0 + 31);
+      ctx.font = SANS(12, 500); ctx.fillStyle = COL.ink2; ctx.textAlign = "left"; ctx.fillText("Moon base and rover atmosphere", x0 + 9, pl.b - 28);
+      ctx.font = SANS(11.5); ctx.fillStyle = COL.muted; ctx.fillText("30% O₂ or more, at 10.2 psi or less", x0 + 9, pl.b - 12);
     }
     for (const [o, al, horiz] of [[ox, ax, false], [oy, ay, true]]) {
       const g = guides[DIMS[al.j].key];
@@ -571,15 +571,18 @@
   }
 
   // ---- panel: one test ----------------------------------------------------------------------------------------
-  let clipToken = 0, clipTimer = null, playTimer = null;
+  let clipToken = 0, clipTimer = null, playTimer = null, diagramOf = null;
+  // what the diagram plays while no test is picked: an ordinary flame of each type that lit and went out by itself
+  const EXAMPLE = { N: byId.get("21137A5"), I: TESTS.find((t) => t.type === "I" && t.out === "se" && t.dur > 25 && t.flow) };
   function renderDetail() {
     const box = $("#detail"), t = S.pin || S.hover;
     clearTimeout(clipTimer); clearInterval(playTimer); clipToken++;
+    if (window.WWDiagram) { const shown = t || EXAMPLE[S.type]; if (shown !== diagramOf) { diagramOf = shown; WWDiagram.show(shown, !t); } }
     box.replaceChildren();
     if (!t) {
       box.append(h("div", "eyebrow", "One test"));
       const p = h("p", "empty"); p.style.marginTop = "10px";
-      p.append(document.createTextNode("Point at a dot to read its record. "), h("b", "", "Click it"), document.createTextNode(" to keep it here and load NASA's camera frames of that flame."));
+      p.append(document.createTextNode("Point at a dot: the diagram above replays that test and its record appears here. "), h("b", "", "Click it"), document.createTextNode(" to keep it and load NASA's camera frames of that flame."));
       box.append(p);
       return;
     }

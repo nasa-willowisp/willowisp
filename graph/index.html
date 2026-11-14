@@ -53,8 +53,18 @@
   </section>
 
   <aside class="panel" id="panel">
-    <section class="sel" id="sel"></section>
+    <section class="diagram" id="diagram">
+      <div class="dg-h"><span class="eyebrow">The experiment</span><span class="dg-id"></span></div>
+      <div class="dg-stage">
+        <canvas aria-label="Animated schematic of the selected test: gas flowing out of a spherical burner into the chamber gas, and the flame between them."></canvas>
+        <div class="dg-lab dg-chamber"><i>In the chamber</i><b></b><span></span></div>
+        <div class="dg-lab dg-burner"><i>Out of the burner</i><b></b><span></span></div>
+      </div>
+      <p class="dg-story"></p>
+      <div class="dg-foot"><div class="dg-key"></div><span>Flame size and color are illustrative</span></div>
+    </section>
     <section class="detail" id="detail"></section>
+    <section class="sel" id="sel"></section>
   </aside>
 
   <section class="below">
@@ -69,6 +79,7 @@
   </section>
 </main>
 
+<script src="/graph/diagram.js"></script>
 <script src="/graph/graph.js"></script>
 </body>
 </html>
