@@ -66,10 +66,16 @@ body.side-folded .side { display: none; }
 .examples button:hover { border-color: var(--accent-line); background: var(--accent-soft); }
 .turn.has-graph { max-width: none !important; }
 .turn.has-graph .turn-h, .turn.has-graph .answer, .turn.has-graph .sources-wrap { max-width: 920px; margin-left: auto; margin-right: auto; }
-.turn.has-graph .answer .panel-b { font-size: 16px; }
-.graphcard { margin: 14px 0; overflow: hidden; background: var(--bg); }
-.graphcard .panel-h a { font-size: 12.5px; }
-.graphcard iframe { display: block; width: 100%; height: 1000px; border: 0; background: var(--bg); }
+/* A graph answer is one screen: the question, three sentences, and the picture filling the rest of the window. */
+.turn.has-graph { scroll-margin-top: 60px; min-height: calc(100vh - 190px); margin-bottom: 0; }
+.turn.has-graph .q { font-size: 19px; margin: 4px 0 10px; }
+.turn.has-graph .answer .panel-h { display: none; }
+.turn.has-graph .answer .panel-b { font-size: 15.5px; line-height: 1.55; padding: 4px 18px; }
+.turn.has-graph .answer .panel-b p { margin: 8px 0; }
+.graphcard { margin: 10px 0 0; overflow: hidden; background: var(--bg); position: relative; }
+.turn.has-graph .turn-h .eyebrow a { margin-left: auto; text-transform: none; letter-spacing: 0; font-family: var(--sans); font-size: 12.5px; }
+.graphcard iframe { display: block; width: 100%; height: 560px; border: 0; background: var(--bg); }
+body:has(.turn.has-graph:last-child) .thread { padding-top: 12px; padding-bottom: 0; }
 .note { margin-top: 18px; font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; align-items: flex-start; }
 
 .turn { margin: 8px 0 40px; }
@@ -466,6 +472,7 @@ async function ask() {
       }
     }
     if (text) paint();
+    if (turn._fit) turn._fit();   // a graph answer: size the picture to the window and bring the turn to the top
     const cited = new Set([...text.matchAll(/\[(\d+)/g)].map(m => m[1])).size;
     metaEl.textContent = (cached !== null ? "saved answer · " : `${((performance.now() - t0) / 1000).toFixed(1)} s · `) + (turn.classList.contains("has-graph") ? "from the ISS test data below" : `${cited}/${sources.length} sources cited`) +
       (nCharts && !turn.classList.contains("has-graph") ? ` · ${nCharts} chart${nCharts > 1 ? "s" : ""}` : "") + (testRefs.size ? ` · ${testRefs.size} tests` : "");
@@ -484,16 +491,19 @@ function addChart(turn, spec, testRefs) {
     if (!/^\/graph\?[\w=&.%-]*$/.test(spec.url || "")) return;
     turn.classList.add("has-graph");
     const card = document.createElement("div"); card.className = "panel graphcard";
-    card.innerHTML = `<div class="panel-h"><h3></h3><a target="_blank" rel="noopener">Open full page ↗</a></div><iframe loading="lazy" title="Interactive ACME CFI-G explorer"></iframe>`;
-    $("h3", card).textContent = spec.title || "ACME CFI-G explorer";
-    const frame = $("iframe", card);
-    $("a", card).href = spec.url.replace("embed=1&", ""); frame.src = spec.url;
-    // same site, so the frame can be sized to its content: the picture reads as part of the answer, with no inner scrollbar
-    frame.addEventListener("load", () => {
-      const doc = frame.contentDocument; if (!doc) return;
-      const fit = () => { const page = doc.querySelector(".page"); if (page) frame.style.height = Math.ceil(page.getBoundingClientRect().height) + "px"; };
-      new frame.contentWindow.ResizeObserver(fit).observe(doc.body); fit();
-    });
+    card.innerHTML = `<iframe title="Interactive ACME CFI-G explorer"></iframe>`;
+    const frame = $("iframe", card), open = document.createElement("a");
+    open.target = "_blank"; open.rel = "noopener"; open.textContent = "Open the full interactive page ↗"; open.href = spec.url.replace("embed=1&", "");
+    $(".turn-h .eyebrow", turn).append(open); frame.src = spec.url; frame.title = spec.title || frame.title;
+    // The picture takes whatever height is left in the window under the answer and above the question box,
+    // so the whole answer is one screen with nothing to scroll.
+    const fit = () => {
+      if (!turn.isConnected) return;
+      const used = frame.getBoundingClientRect().top - turn.getBoundingClientRect().top, composer = $(".composer").getBoundingClientRect().height;
+      frame.style.height = Math.max(430, Math.floor(innerHeight - 60 - used - composer - 6)) + "px";
+    };
+    new ResizeObserver(fit).observe($(".answer", turn)); addEventListener("resize", fit);
+    turn._fit = () => { fit(); turn.scrollIntoView({ behavior: "smooth", block: "start" }); };
     $(".answer", turn).after(card);   // short answer, then the picture
     setSide(true);                    // the picture needs the width; the scope panel folds away (its arrow brings it back)
     $(".sources-wrap", turn).hidden = true;   // this answer rests on the test data shown, not on the retrieved documents

@@ -69,7 +69,7 @@
     t.val = DIMS.map((_, j) => raw(t, j));
     t.nv = t.val.map((v, j) => (v == null ? 0 : SCALES[t.type][j](v)));
     t.a = 0; t.sx = t.sy = t.sw = 0;
-    t.r = t.out === "none" ? 3.4 : 3 + 8 * Math.sqrt(Math.min(t.val[J.dur] ?? 0, 320) / 320);
+    t.r0 = t.r = t.out === "none" ? 3.4 : 3 + 8 * Math.sqrt(Math.min(t.val[J.dur] ?? 0, 320) / 320);
   }
   const byId = new Map(TESTS.map((t) => [t.id, t]));
 
@@ -288,6 +288,8 @@
     const r = cv.getBoundingClientRect();
     dpr = Math.min(2, window.devicePixelRatio || 1); W = r.width; H = r.height;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const k = clamp(Math.min((W - 90) / 800, (H - 92) / 460), 0.55, 1);   // a small chart gets proportionally smaller dots
+    for (const t of TESTS) t.r = t.r0 * k;
     S.dirty = true;
   }
   // Which dimension a frame row is aligned with, and how completely (1 = exactly that axis).
@@ -333,7 +335,8 @@
       ctx.drawImage(f.canvas, pl.l, pl.t, pl.r - pl.l, pl.b - pl.t);
       const held = [0, 1, 2, 3].filter((j) => j !== ax.j && j !== ay.j).map((j) => `${spec(j, S.type).label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} ${withUnit(j, f.sl.val[j])}`).join(", ");
       ctx.font = SANS(11.5); ctx.fillStyle = COL.muted; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      ctx.fillText(`Shading: the model's predicted outcome for ${f.sl.base}, ${held}` + (f.sl.from ? ` (from ${f.sl.from})` : "") + ". Stronger color = more sure.", pl.l, pl.t - 5);
+      ctx.fillText(pl.r - pl.l > 860 ? `Shading: the model's predicted outcome for ${f.sl.base}, ${held}` + (f.sl.from ? ` (from ${f.sl.from})` : "") + ". Stronger color = more sure."
+        : `Shading: the model's predicted outcome for ${f.sl.base}` + (f.sl.from ? ` at ${f.sl.from}'s burner settings` : ""), pl.l, pl.t - 5);
       S.fieldOn = true;
     }
 
