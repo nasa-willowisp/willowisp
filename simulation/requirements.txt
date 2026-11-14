@@ -1,0 +1,4 @@
+# Run, analyse and view the simulations (no CAD kernel needed)
+numpy>=1.26
+scikit-image>=0.22
+pytest>=8

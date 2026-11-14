@@ -1,0 +1,237 @@
+{
+ "format": "mir_geometry.conditions/1",
+ "title": "Kvant-1 TGK fire, baseline simulation conditions",
+ "units": "SI (m, s, kg, kW, degC)",
+ "note": "Every value is tagged. Nothing here is fire-day telemetry: the only Mir cabin reading found is from 10 Apr 1997 (fire_scene.md). The HRR is a calibration knob: the reproduction target is a ~1 m flame lasting minutes, not a prediction.",
+ "initial_conditions": {
+  "pressure_pa": {
+   "value": 101325,
+   "tag": "ESTIMATED",
+   "source": "Mir nominal; 748-755 mmHg on 10 Apr 1997 (fire_scene.md)"
+  },
+  "temperature_c": {
+   "value": 25,
+   "tag": "ESTIMATED",
+   "source": "range 22-28 C (fire_scene.md)"
+  },
+  "o2_volume_fraction": {
+   "value": 0.21,
+   "tag": "ESTIMATED",
+   "source": "ppO2 156-159 mmHg / ~752 mmHg on 10 Apr 1997 = 0.21 (fire_scene.md)"
+  },
+  "velocity_m_s": {
+   "value": 0.0,
+   "tag": "ESTIMATED",
+   "source": "start quiescent; the fan then sets up the background flow during a pre-fire spin-up"
+  },
+  "gravity_m_s2": {
+   "value": [
+    0,
+    0,
+    0
+   ],
+   "tag": "CONFIRMED",
+   "source": "orbit (microgravity)"
+  }
+ },
+ "boundaries": {
+  "walls": {
+   "type": "adiabatic inert wall (FDS INERT)",
+   "tag": "ESTIMATED",
+   "source": "panel thermal properties unknown; charring not modelled"
+  },
+  "core_open": {
+   "type": "OPEN (pressure outlet / inlet)",
+   "where": "forward end of a 1 m stub of the core working compartment RO, x = -4.2 m",
+   "tag": "ESTIMATED",
+   "source": "the rest of the 90 m3 core module is treated as an open boundary"
+  },
+  "soyuz": {
+   "type": "connected volume, descent-module hatch closed",
+   "tag": "ESTIMATED",
+   "source": "Kvant-Soyuz TM-24 hatch open (fire_scene.md); descent module not modelled"
+  },
+  "cabin_fan": {
+   "type": "supply vent (intermodule ventilation duct)",
+   "where": "Kvant-1 neck bulkhead above the core hatch, x = 0, z = 0.5-0.7 m, blowing +x",
+   "volume_flow_m3_s": 0.1,
+   "tag": "ESTIMATED",
+   "source": "ISS Russian segment proxy: 480 m3/h per fan, 0.1-0.4 m/s cabin air; Mir values unpublished (v2_ventilation_layout.md)"
+  }
+ },
+ "fire_source": {
+  "where": "one cell on the room-facing end of the TGK unit (x = 2.8 m, z = -0.9 m, 0.4 m out from the left panel), releasing fuel surrogate and O2, jet toward -y",
+  "o2_jet": {
+   "o2_total_kg": {
+    "value": 0.857,
+    "tag": "CONFIRMED",
+    "source": "600 L O2 per cartridge (Wikipedia Vika) x 1.429 g/L at STP"
+   },
+   "temperature_c": {
+    "value": 480,
+    "tag": "SECONDARY",
+    "source": "cartridge runs at 450-500 C (Wikipedia Vika)"
+   },
+   "patch_m": {
+    "value": "one grid cell",
+    "tag": "ESTIMATED",
+    "source": "40 mm breach inflated to one cell, same mass flow"
+   }
+  },
+  "flame": {
+   "hrr_kw": {
+    "value": 20,
+    "tag": "ESTIMATED",
+    "source": "calibration knob; tune until the visible flame is ~1 m (NASA 25 Years Ago: about 3 ft)"
+   },
+   "fuel_surrogate": {
+    "value": "ETHYLENE",
+    "tag": "ESTIMATED",
+    "source": "stand-in for latex / canister contents; real fuel unknown"
+   },
+   "soot_yield": {
+    "value": 0.1,
+    "tag": "ESTIMATED",
+    "source": "rubber-like sooty fuel; dense smoke reported"
+   },
+   "co_yield": {
+    "value": 0.05,
+    "tag": "ESTIMATED",
+    "source": "rubber-like fuel"
+   },
+   "heat_of_combustion_kj_kg": {
+    "value": 43400,
+    "tag": "ESTIMATED",
+    "source": "effective value FDS reported for the ethylene surrogate in the smoke test (20 kW / 4.61e-4 kg/s)"
+   }
+  },
+  "timing": {
+   "fan_spinup_s": {
+    "value": 30,
+    "tag": "ESTIMATED",
+    "source": "let the fan flow develop before ignition"
+   },
+   "ramp_s": {
+    "value": 5,
+    "tag": "ESTIMATED",
+    "source": "burn-through is abrupt"
+   },
+   "burn_s": {
+    "value": 300,
+    "tag": "SECONDARY",
+    "source": "'several minutes' (NASA); reported 90 s to 14 min"
+   },
+   "t_end_s": {
+    "value": 600,
+    "tag": "ESTIMATED",
+    "source": "5 min of fire + 4.5 min of smoke spread; cut from 900 s to fit the hackathon"
+   }
+  }
+ },
+ "outputs": {
+  "devices": [
+   {
+    "id": "core_hatch",
+    "xyz": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "core_ro",
+    "xyz": [
+     -3.8,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "soyuz_hatch",
+    "xyz": [
+     5.8,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "soyuz_om",
+    "xyz": [
+     7.86,
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "id": "opposite_wall",
+    "xyz": [
+     2.8,
+     -1.45,
+     -0.9
+    ]
+   },
+   {
+    "id": "module_center",
+    "xyz": [
+     3.0,
+     0.0,
+     0.0
+    ]
+   }
+  ],
+  "quantities": [
+   "TEMPERATURE",
+   "VISIBILITY",
+   "VOLUME FRACTION:OXYGEN",
+   "VOLUME FRACTION:O2_JET",
+   "VOLUME FRACTION:CARBON MONOXIDE"
+  ],
+  "slices": [
+   {
+    "axis": "z",
+    "at": -0.9
+   },
+   {
+    "axis": "x",
+    "at": 2.8
+   },
+   {
+    "axis": "y",
+    "at": 0.0
+   }
+  ]
+ },
+ "scenarios": {
+  "baseline": {
+   "changes": {}
+  },
+  "fan_off": {
+   "changes": {
+    "boundaries.cabin_fan.volume_flow_m3_s": 0.0
+   }
+  },
+  "short_90s": {
+   "changes": {
+    "fire_source.timing.burn_s": 90
+   }
+  },
+  "long_14min": {
+   "changes": {
+    "fire_source.timing.burn_s": 840
+   }
+  },
+  "hrr_40kw": {
+   "changes": {
+    "fire_source.flame.hrr_kw": 40
+   }
+  }
+ },
+ "mesh": {
+  "dx_m": 0.2,
+  "n_mpi": 2,
+  "nframes": 300,
+  "tag": "ESTIMATED",
+  "source": "coarse screening grid: ~32k cells, 2 MPI ranks per scenario so all 5 run at once on 10 cores. dx = 0.1 m (~260k cells) takes ~6 s wall per simulated second; keep it for a confirmation run",
+  "dt_plot3d_s": 20
+ }
+}

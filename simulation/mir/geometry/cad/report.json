@@ -1,0 +1,152 @@
+{
+ "parts": {
+  "KV_HULL": {
+   "volume_m3": 2.1928,
+   "bbox_mm": [
+    -3.0,
+    -1950.6,
+    -1950.6,
+    5801.6,
+    1950.6,
+    1950.6
+   ],
+   "role": "shell"
+  },
+  "CORE_PRK_HULL": {
+   "volume_m3": 1.4772,
+   "bbox_mm": [
+    -4285.9,
+    -2118.8,
+    -2123.8,
+    1.6,
+    2118.8,
+    2123.8
+   ],
+   "role": "shell"
+  },
+  "SOYUZ_OM_HULL": {
+   "volume_m3": 0.5701,
+   "bbox_mm": [
+    5798.4,
+    -1134.3,
+    -1134.3,
+    9089.4,
+    1134.3,
+    1134.3
+   ],
+   "role": "shell"
+  },
+  "EQ_FLOOR": {
+   "volume_m3": 1.9508,
+   "bbox_mm": [
+    1705.3,
+    -1232.5,
+    -1904.7,
+    4294.7,
+    1232.5,
+    -1445.3
+   ],
+   "role": "solid"
+  },
+  "EQ_CEIL": {
+   "volume_m3": 4.6678,
+   "bbox_mm": [
+    1705.3,
+    -1504.7,
+    1075.0,
+    4294.7,
+    1504.7,
+    1900.0
+   ],
+   "role": "solid"
+  },
+  "EQ_LEFT": {
+   "volume_m3": 1.6418,
+   "bbox_mm": [
+    1705.9,
+    1495.9,
+    -1170.3,
+    4294.1,
+    1904.1,
+    1170.3
+   ],
+   "role": "solid"
+  },
+  "EQ_RIGHT": {
+   "volume_m3": 1.6418,
+   "bbox_mm": [
+    1705.9,
+    -1904.1,
+    -1170.3,
+    4294.1,
+    -1495.9,
+    1170.3
+   ],
+   "role": "solid"
+  },
+  "PK_AIRLOCK": {
+   "volume_m3": 0.1863,
+   "bbox_mm": [
+    4413.5,
+    -386.5,
+    -1051.5,
+    5186.5,
+    386.5,
+    -648.5
+   ],
+   "role": "solid"
+  },
+  "TGK_HOUSING": {
+   "volume_m3": 0.0155,
+   "bbox_mm": [
+    2705.0,
+    1100.0,
+    -995.0,
+    2895.0,
+    1530.0,
+    -805.0
+   ],
+   "role": "solid"
+  },
+  "TGK_CARTRIDGE": {
+   "volume_m3": 0.0048,
+   "bbox_mm": [
+    2719.7,
+    1099.7,
+    -980.3,
+    2880.3,
+    1340.3,
+    -819.7
+   ],
+   "role": "display"
+  }
+ },
+ "checks": {
+  "kvant1_sealed_volume_m3": {
+   "model": 40.06,
+   "published": 40.0,
+   "source": "NASA RP-1357 p.162"
+  },
+  "kvant1_free_fraction": {
+   "model": 0.753,
+   "reference": "Mir core free/sealed 76/90 = 0.84 (TsPK)"
+  },
+  "core_section_volume_m3": {
+   "model": 25.69,
+   "published": "PrK 7.0 (TsPK) + 1 m of RO + cone, not comparable"
+  },
+  "soyuz_om_volume_m3": {
+   "model": 7.33,
+   "published": "5-6.5 habitable"
+  },
+  "gas_domain_volume_m3": 62.9,
+  "kvant1_length_mm": {
+   "model": 5800,
+   "published": 5800
+  },
+  "kvant1_max_outer_dia_mm": {
+   "model": 3860,
+   "published_envelope": 4150
+  }
+ }
+}
