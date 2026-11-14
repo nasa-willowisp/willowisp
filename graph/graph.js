@@ -213,6 +213,7 @@
     for (const b of $("#views").children) b.setAttribute("aria-checked", String(b.dataset.k === S.view && !S.tour));
     $("#tour").setAttribute("aria-pressed", String(S.tour));
     $("#tour .lbl").textContent = S.tour ? "Pause tour" : `Tour all ${IN.length}`;
+    $("#predict").hidden = !(MODEL && MODEL.types[S.type]);   // a model may cover only some of a dataset's types
     const view = VIEWS.find((v) => v.id === S.view);
     $("#caption").textContent = S.tour ? TOUR_CAPTION : view ? view[S.type] || view.all : FREE_CAPTION;
 

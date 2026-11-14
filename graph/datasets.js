@@ -165,7 +165,7 @@ window.WW_DATASETS = {
       lead: "Fuel gas seeps up through a flat porous disc, like vapor off a burning surface.", story: "Fuel gas seeps up through a flat porous disc, like vapor off a burning surface. " + (t.out === "ft" ? "The flame burned until the gas was cut." : t.out === "se" ? "The flame went out by itself while gas was still flowing." : "No flame held."),
       key: [["fuel", "fuel"], ...air], wide: t.type === "L" ? 0.95 : 0.55, dome: true, vf: (t.flux ?? 3) / 12, vc: 0, o2: t.o2, len: t.hgt != null ? t.hgt / 80 : 0.35, end: jetEnd(t) } }),
     detail: (t) => ({ set: [["Heat of combustion of the mix", f(t.dhc, 1, " kJ/g")]], out: [...acmeOut(t), ["Chamber O₂ after", pct(t.o2After, 1)], ["Flame radius", f(t.rad2, 1, " mm"), "published"], ["Oscillation began", f(t.osc, 1, " s"), "published"], ["End condition in the paper", t.paperEnd]] }),
-    foot: "Conditions: commanded flows from the test parameter files and the operators' chamber calculator in NASA's PSI-20 raw data. Ignition, duration, end type, heat flux and temperatures: derived by Team Willowisp from the 125 Hz sensor files; heat flux uses the sensor maker's conversion, which reads 0.6–0.8 of the published values. Flame height: the investigators' published tables. For tests with no sensor file the outcome is the operators' log and the published end condition.",
+    foot: "Conditions: commanded flows from the test parameter files and the operators' chamber calculator in NASA's PSI-20 raw data. Ignition, duration, end type, heat flux and temperatures: derived by Team Willowisp from the 125 Hz sensor files; heat flux uses the sensor maker's conversion, which reads 0.6–0.8 of the published values. Flame height: the investigators' published tables. For tests with no sensor file the outcome is the operators' log and the published end condition. A prediction is shown for the 25 mm burner only; the 50 mm burner has too few tests.",
   };
 
   D["psi-21"] = {
@@ -224,7 +224,7 @@ window.WW_DATASETS = {
       lead: "A small flame burns under a charged metal mesh.", story: "A small flame burns under a charged metal mesh. " + (t.out === "ft" ? "It burned until the gas was cut." : t.out === "se" ? `It went out by itself${t.fieldAtOut === "yes" ? ", with the field on" : ""}.` : "No flame held.") + (t.ion != null ? ` Largest ion current: ${t.ion.toFixed(2)} µA.` : ""),
       key: [["fuel", "fuel"], ...air], wide: t.type === "C" ? 0.14 : 0.06, vf: (t.vf ?? 20) / 43, vc: (t.vc ?? 0) / 31, len: 0.2 + 0.5 * (t.vf ?? 20) / 43, mesh: t.kv != null ? `${t.kv > 0 ? "+" : ""}${t.kv.toFixed(1)} kV` : "mesh", end: jetEnd(t) } }),
     detail: (t) => ({ set: [["Polarity", t.pol], ["Voltage pattern", t.wave], ["Coflow gas", t.coflowGas]], out: [...acmeOut(t), ["Mesh voltage at largest current", f(t.vAtMax, 2, " kV")], ["Field on when the flame went out", t.fieldAtOut], ["Peak burner temp.", t.tPeak != null ? Math.round(t.tPeak) + " °C" : null]] }),
-    foot: "Conditions: the test parameter files and operations logs in NASA's PSI-22 raw data (the experimental table has one row per day). The voltage shown is the largest of the test's polarity; most tests stepped or ramped through a range. Ignition, duration, end type and ion current: derived by Team Willowisp from the 125 Hz sensor files. No outcome prediction is shown: a model fitted to these tests did no better than always guessing the commonest outcome.",
+    foot: "Conditions: the test parameter files and operations logs in NASA's PSI-22 raw data (the experimental table has one row per day). The voltage shown is the largest of the test's polarity; most tests stepped or ramped through a range. Ignition, duration, end type and ion current: derived by Team Willowisp from the 125 Hz sensor files. No outcome prediction is shown: a model fitted to these tests did not clearly beat always guessing the commonest outcome.",
   };
 
   D["psi-26"] = {
@@ -289,7 +289,7 @@ window.WW_DATASETS = {
       lead: "A fuel droplet is lit in still gas.", story: "A fuel droplet is lit in still gas. " + (t.out === "none" ? "No hot flame took hold." : t.out === "se" ? "The hot flame went out and a cool flame carried on." : "A hot flame burned, then went out."),
       key: dropletKey({ dil }), o2: t.o2, p: t.p, dil, d0: t.d0, fiber: t.base === "on a fiber", hot: t.out !== "none", cool: t.out === "se", end: t.out === "none" ? "none" : "ext", keep: t.d0 ? ((t.out === "se" && t.dExtCool != null ? t.dExtCool : t.dExt) ?? t.d0 * 0.6) / t.d0 : 0.6 } }; },
     detail: (t) => ({ out: [["Hot-flame burning rate", f(t.kHot, 3, " mm²/s")], ["Diameter when the cool flame went out", f(t.dExtCool, 2, " mm")], ["Peak hot-flame radiation", f(t.rad, 1, " W")]], quotes: [[t.comment, "Research team's note on this test"]] }),
-    foot: "Conditions and results: the research team's summary spreadsheet in NASA's PSI-39 data, joined to the facility logs. Whether a hot flame ignited: from the sheet's burn time or extinction diameter, or the radiometer. A cool flame is counted only where the sheet gives cool-flame values; a blank does not mean there was none. No outcome prediction is shown: nearly every placed droplet shows the same pattern.",
+    foot: "Conditions and results: the research team's summary spreadsheet in NASA's PSI-39 data, joined to the facility logs. Whether a hot flame ignited: from the sheet's burn time or extinction diameter, or the radiometer. A cool flame is counted only where the sheet gives cool-flame values; a blank does not mean there was none. No outcome prediction is shown: the two lit outcomes differ by what the sheet reports, which is not something to predict from the conditions.",
   };
 
   D["psi-68"] = {
@@ -328,7 +328,7 @@ window.WW_DATASETS = {
   };
 
   D["psi-69"] = {
-    pick: "droplets, extinction", id: "PSI-69", name: "FLEX", title: "Flame Extinguishment Experiment", src: "/graph/data/psi-69.json", model: null,
+    pick: "droplets, extinction", id: "PSI-69", name: "FLEX", title: "Flame Extinguishment Experiment", src: "/graph/data/psi-69.json", model: "/graph/data/psi-69-model.json",
     where: "NASA PSI-69 · FLEX · International Space Station, 2009–2014", noun: "droplet",
     lede: "Each dot is one droplet of methanol or heptane, lit in still gas in a sealed chamber in orbit. With no buoyancy the flame is a sphere around the droplet, and it can go out before the fuel is gone. Where a dot sits shows the gas and the droplet size; its color shows how the test ended.",
     typeLabel: "Fuel", types: { M: { label: "Methanol", blurb: "methanol droplets" }, H: { label: "Heptane", blurb: "heptane droplets, some of which showed cool flames" } }, typeSuffix: " droplets",
@@ -359,7 +359,7 @@ window.WW_DATASETS = {
       lead: "A fuel droplet is lit in still gas; the flame is a sphere around it.", story: "A fuel droplet is lit in still gas; the flame is a sphere around it. " + (t.out === "ft" ? "It burned until the fuel was gone." : t.out === "se" ? "The flame went out with fuel left." + (t.cool ? " A cool flame was noted." : "") : "The droplet broke up before the burn finished."),
       key: dropletKey({ dil }), o2: t.o2, p: t.p, dil, d0: t.d0, fiber: !!t.fiber, hot: true, cool: !!t.cool, end: t.out === "ft" ? "burnout" : t.out === "se" ? "ext" : "burst", keep: t.d0 && t.dExt != null ? t.dExt / t.d0 : 0.5 } }; },
     detail: (t) => ({ set: [["On a fiber", t.fiber]], out: [["How it ended", t.endMode]], quotes: [[t.comment, "Research team's test sheet"]] }),
-    foot: "Conditions, burn time, burning rate, extinction diameter and test end: NASA's PSI-69 experimental table. Extinction mode and cool-flame notes: the research team's test sheets. The 130 tests that are in the facility logs but not in NASA's table are listed without an ending.",
+    foot: "Conditions, burn time, burning rate, extinction diameter and test end: NASA's PSI-69 experimental table. Extinction mode and cool-flame notes: the research team's test sheets. The 130 tests that are in the facility logs but not in NASA's table are listed without an ending. A prediction is shown for heptane only: for methanol a model did not clearly beat always guessing the commonest ending.",
   };
 
   D["psi-117"] = {
