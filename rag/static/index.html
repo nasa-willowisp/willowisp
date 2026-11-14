@@ -773,6 +773,12 @@ function addNext(turn, sources, text) {
   const sets = window.WW_DATASETS || {}, name = (a) => invNames[a] || a;
   const labs = accs.map((a) => [a, Object.keys(sets).find((k) => sets[k].id === a)]).filter((x) => x[1]).slice(0, 3);
   const papers = accs.slice(0, 3);
+  // the side rail's Lab card follows the latest answer: straight to the experiment it cited most
+  const railLab = document.querySelector('.ww-rail a.rw[href^="/lab"]');
+  if (railLab && labs.length) {
+    railLab.href = `/lab?d=${labs[0][1]}`;
+    const sub = railLab.querySelector(".rt span"); if (sub) sub.textContent = `Replay the ${name(labs[0][0])} tests behind this answer`;
+  }
   const card = (kind, href, title, sub, chips) => `<div class="next-card ${kind}"><a class="next-main" href="${href}"><span class="tile-i ${kind}">${NEXT_ICON[kind]}</span>
       <span class="next-t"><b>${title}</b><span>${sub}</span></span><span class="next-go" aria-hidden="true">→</span></a>
       ${chips.length > 1 ? `<div class="next-chips">${chips.map(([h, l]) => `<a href="${h}">${esc(l)}</a>`).join("")}</div>` : ""}</div>`;
