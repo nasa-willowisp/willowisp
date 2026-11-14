@@ -1,0 +1,5 @@
+# third-party inputs (licence: see README) and all generated output
+sources/
+out/
+node_modules/
+package-lock.json

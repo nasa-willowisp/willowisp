@@ -1,0 +1,6 @@
+{
+  "name": "willowisp-mir-video",
+  "private": true,
+  "description": "Headless frame capture for the Mir fly-in render (see README.md)",
+  "dependencies": { "puppeteer-core": "22.15.0" }
+}

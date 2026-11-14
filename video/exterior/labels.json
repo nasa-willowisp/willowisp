@@ -1,0 +1,7 @@
+[
+  {"text": "Core module", "pos": [-7.5, 3.4, 0], "ext": true, "out": 7.5},
+  {"text": "Kvant-1", "sub": "fire module", "pos": [4.6, 2.9, 0], "ext": true, "out": 10},
+  {"text": "Soyuz TM-24", "sub": "Kvant-1 aft port", "pos": [9.6, 1.9, 0], "ext": true, "out": 10},
+  {"text": "Soyuz TM-25", "sub": "core front port", "pos": [-19.0, 1.9, 0], "ext": true, "out": 7.5},
+  {"text": "Oxygen candle (TGK)", "pos": [2.8, -0.2, -0.9], "fire": true}
+]
