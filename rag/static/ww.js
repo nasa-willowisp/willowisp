@@ -2,7 +2,7 @@
 // Usage: <header class="top" data-page="ask"></header> then <script src="/static/ww.js"></script>
 (function () {
   const PAGES = [["ask", "/", "Ask"], ["investigations", "/investigations", "Investigations"],
-                 ["gaps", "/gaps", "Knowledge gaps"], ["explore", "/explore", "Flight data"]];
+                 ["gaps", "/gaps", "Knowledge gaps"], ["explore", "/explore", "Flight data"], ["graph", "/graph", "Graph"]];
   const LOGO = `<svg viewBox="0 0 32 32" aria-hidden="true"><defs><radialGradient id="wisp" cx="50%" cy="55%" r="50%">
     <stop offset="0" stop-color="#9fc0ff"/><stop offset=".45" stop-color="#2457d6"/><stop offset="1" stop-color="#2457d6" stop-opacity="0"/></radialGradient></defs>
     <circle cx="16" cy="16" r="15" fill="url(#wisp)" opacity=".35"/><circle cx="16" cy="16" r="9" fill="url(#wisp)"/><circle cx="16" cy="16.6" r="3.2" fill="#eaf1ff"/></svg>`;

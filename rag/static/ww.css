@@ -1,30 +1,16 @@
 /* Willowisp shared design system: quiet, dense, instrument-panel style.
    One accent (the blue of a microgravity flame), neutral surfaces, mono for data. */
+/* One dark palette for every page, shared with /graph (graph/graph.css): the subject is flames photographed in the dark. */
 :root {
-  --bg: #f5f5f2; --panel: #ffffff; --sunk: #f0f0ec; --ink: #15171c; --ink-2: #3a3d44;
-  --muted: #666a72; --faint: #9a9da4; --line: #e3e2dd; --line-2: #d2d1cb;
-  --accent: #2457d6; --accent-soft: #eaf0fd; --accent-line: #b9cbf5; --warn: #b4321f; --ok: #13795b;
-  --grid: #e8e7e2; --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --neutral: #8a8984;
-  --shadow: 0 1px 0 rgba(20, 20, 30, .03), 0 1px 3px rgba(20, 20, 30, .04);
+  color-scheme: dark;
+  --bg: #0b0c10; --panel: #111319; --sunk: #171a22; --ink: #eceef2; --ink-2: #b9bcc6;
+  --muted: #868a96; --faint: #5d616d; --line: #20232c; --line-2: #2c303b;
+  --accent: #7ea4ff; --accent-soft: #17203a; --accent-line: #2d3d66; --warn: #ff8a75; --ok: #4cc79a;
+  --grid: #262932; --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --neutral: #8f8e88;
+  --shadow: none;
   --radius: 10px;
   --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0e0f12; --panel: #15161a; --sunk: #1b1c21; --ink: #ececef; --ink-2: #c9cad0;
-    --muted: #9a9ca5; --faint: #6d7079; --line: #25262c; --line-2: #32333a;
-    --accent: #7ea4ff; --accent-soft: #19223a; --accent-line: #2d3d66; --warn: #ff8a75; --ok: #4cc79a;
-    --grid: #2a2b30; --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --neutral: #8f8e88;
-    --shadow: none;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0e0f12; --panel: #15161a; --sunk: #1b1c21; --ink: #ececef; --ink-2: #c9cad0;
-  --muted: #9a9ca5; --faint: #6d7079; --line: #25262c; --line-2: #32333a;
-  --accent: #7ea4ff; --accent-soft: #19223a; --accent-line: #2d3d66; --warn: #ff8a75; --ok: #4cc79a;
-  --grid: #2a2b30; --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --neutral: #8f8e88;
-  --shadow: none;
 }
 
 * { box-sizing: border-box; }
@@ -88,7 +74,7 @@ select:focus, input:focus, textarea:focus, button:focus-visible { outline: 2px s
 .seg { display: inline-flex; background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; padding: 2px; gap: 2px; flex-wrap: wrap; }
 .seg button { border: 0; background: none; padding: 4px 10px; border-radius: 6px; cursor: pointer; color: var(--muted); font-weight: 500; font-size: 13px; white-space: nowrap; }
 .seg button:hover { color: var(--ink); }
-.seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.seg button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
 .switch { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: var(--ink-2); user-select: none; }
 .switch input { appearance: none; width: 28px; height: 16px; border-radius: 99px; background: var(--line-2); position: relative; cursor: pointer; margin: 0; transition: background .15s; flex: none; }
 .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .15s; }
@@ -170,7 +156,7 @@ html, body { overflow-x: clip; }
 
 /* ---------- presentation mode (P): everything ~22% larger for projectors ---------- */
 .present-btn { padding: 3px 9px; font-size: 12px; }
-.present-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.present-btn.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 :root[data-present] body { zoom: 1.22; }
 @media (max-width: 900px) { .present-btn { display: none; } }
 
@@ -202,3 +188,6 @@ html, body { overflow-x: clip; }
 .clip-wait { display: grid; place-items: center; text-align: center; color: #b9bcc6; font-size: 12px; line-height: 1.4; padding: 10px; border-radius: 6px; cursor: default; }
 .flame-clips figcaption { display: grid; gap: 1px; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
 .flame-clips figcaption b { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+
+/* five tabs: drop the tagline before the bar runs out of room */
+@media (max-width: 1720px) { .brand small { display: none; } }

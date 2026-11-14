@@ -66,11 +66,9 @@ body.side-folded .side { display: none; }
 .turn.has-graph { max-width: none !important; }
 .turn.has-graph .turn-h, .turn.has-graph .answer, .turn.has-graph .sources-wrap { max-width: 920px; margin-left: auto; margin-right: auto; }
 .turn.has-graph .answer .panel-b { font-size: 16px; }
-.graphcard { margin: 14px 0; overflow: hidden; background: #0b0c10; border-color: #20232c; }
-.graphcard .panel-h { background: #0b0c10; border-bottom: 1px solid #20232c; }
-.graphcard .panel-h h3 { color: #eceef2; }
-.graphcard .panel-h a { font-size: 12.5px; color: #7ea4ff; }
-.graphcard iframe { display: block; width: 100%; height: 1000px; border: 0; background: #0b0c10; }
+.graphcard { margin: 14px 0; overflow: hidden; background: var(--bg); }
+.graphcard .panel-h a { font-size: 12.5px; }
+.graphcard iframe { display: block; width: 100%; height: 1000px; border: 0; background: var(--bg); }
 .note { margin-top: 18px; font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; align-items: flex-start; }
 
 .turn { margin: 8px 0 40px; }
@@ -114,7 +112,7 @@ body.side-folded .side { display: none; }
 .error { color: var(--warn); padding: 12px 0; font-size: 13px; }
 button.cite { border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 0 4px;
   font: 600 10.5px/16px var(--mono); cursor: pointer; vertical-align: 2px; margin: 0 1px; }
-button.cite:hover { background: var(--accent); color: #fff; }
+button.cite:hover { background: var(--accent); color: var(--bg); }
 button.tref { border: 0; background: none; color: var(--accent); font: inherit; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 
 .sources { margin-top: 12px; }
