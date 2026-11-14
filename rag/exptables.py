@@ -232,6 +232,9 @@ def describe(con, investigation: str) -> dict:
             "rows": t["n_rows"], "columns": out}
 
 
+# Neighbourhood radius for show_conditions_3d, in units of each axis's tested span (0.3 = 30% of it).
+NEAR_RADIUS = 0.3
+
 OPS = {"=": "=", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">=", "contains": "LIKE", "is_null": "IS NULL",
        "not_null": "IS NOT NULL"}
 
@@ -292,14 +295,36 @@ def points_3d(con, investigation, x, y, z, color_by=None, filters=None, query_po
     if test_col:
         names = {r[0]: r[1] for r in con.execute(f"SELECT row_n, {test_col} FROM {t['table_name']}")}
     qp = query_point or {}
-    nearest = []
+    label = lambda c: meta[c]["original"]  # noqa: E731
+    nearest, neighborhood = [], {}
     if rows and any(isinstance(qp.get(a), (int, float)) for a in "xyz"):
         span = {a: (max(r[c] for r in rows) - min(r[c] for r in rows)) or 1.0 for a, c in zip("xyz", (x, y, z))}
         for r in rows:
             d2 = sum(((r[c] - qp[a]) / span[a]) ** 2 for a, c in zip("xyz", (x, y, z)) if isinstance(qp.get(a), (int, float)))
             r["_dist"] = math.sqrt(d2)
-        nearest = sorted(rows, key=lambda r: r["_dist"])[:6]
-    label = lambda c: meta[c]["original"]  # noqa: E731
+        ranked = sorted(rows, key=lambda r: r["_dist"])
+        # The neighbourhood: every test within NEAR_RADIUS of the point (in units of each axis's tested span),
+        # at least 6 and at most 15 tests. These are ringed on the chart and summarised for the model.
+        nearest = [r for r in ranked if r["_dist"] <= NEAR_RADIUS][:15] or ranked[:6]
+        if len(nearest) < 6:
+            nearest = ranked[:6]
+        counts = {}
+        for r in nearest:
+            k = str(r[color_by]) if color_by and r.get(color_by) not in (None, "") else "not recorded"
+            counts[k] = counts.get(k, 0) + 1
+        # Where the point sits on each axis it fixes: between tested values (interpolation) or outside them.
+        bracket = {}
+        for a, c in zip("xyz", (x, y, z)):
+            v = qp.get(a)
+            if not isinstance(v, (int, float)):
+                continue
+            below = [r[c] for r in rows if r[c] <= v]
+            above = [r[c] for r in rows if r[c] >= v]
+            bracket[label(c)] = {"asked": v, "nearest_tested_below": max(below) if below else None,
+                                 "nearest_tested_above": min(above) if above else None,
+                                 "position": "inside the tested range" if below and above else "outside the tested range"}
+        neighborhood = {"n_tests": len(nearest), "max_distance": round(nearest[-1]["_dist"], 3),
+                        "outcomes" + (f" ({label(color_by)})" if color_by else ""): counts, "per_axis": bracket}
     pts = [{"x": r[x], "y": r[y], "z": r[z], "c": None if not color_by else r[color_by],
             "id": names.get(r["row_n"]) or r["all_tests_id"] or f"row {r['row_n']}"} for r in rows]
     spec = {"type": "conditions_3d", "investigation": t["investigation"], "acronym": t["acronym"], "source": t["source"],
@@ -308,11 +333,15 @@ def points_3d(con, investigation, x, y, z, color_by=None, filters=None, query_po
             "query": {a: qp.get(a) if isinstance(qp.get(a), (int, float)) else None for a in "xyz"} | {"label": query_label or "Your question"},
             "nearest": [names.get(r["row_n"]) or r["all_tests_id"] or f"row {r['row_n']}" for r in nearest]}
     near_rows = []
-    for r in nearest:
-        full = dict(con.execute(f"SELECT * FROM {t['table_name']} WHERE row_n = ?", (r["row_n"],)).fetchone())
-        near_rows.append({k: (v[:160] if isinstance(v, str) else v) for k, v in full.items() if v not in (None, "") and k != "row_n"}
-                         | {"test_point": names.get(r["row_n"]) or r["all_tests_id"], "distance_normalised": round(r["_dist"], 3)})
-    return spec, near_rows, len(rows)
+    for i, r in enumerate(nearest):
+        tag = {"test_point": names.get(r["row_n"]) or r["all_tests_id"], "distance_normalised": round(r["_dist"], 3)}
+        if i < 8:  # the closest ones with every column; the rest of the neighbourhood compactly
+            full = dict(con.execute(f"SELECT * FROM {t['table_name']} WHERE row_n = ?", (r["row_n"],)).fetchone())
+            near_rows.append({k: (v[:160] if isinstance(v, str) else v) for k, v in full.items()
+                              if v not in (None, "") and k != "row_n"} | tag)
+        else:
+            near_rows.append(tag | {label(c): r[c] for c in dict.fromkeys((x, y, z) + ((color_by,) if color_by else ()))})
+    return spec, near_rows, len(rows), neighborhood
 
 
 if __name__ == "__main__":
