@@ -2,6 +2,7 @@
 
     python -m rag.index                         # bge-base, rebuild from scratch
     python -m rag.index --model qwen3-0.6b --resume
+    python -m rag.index --model voyage-4 --resume  # hosted API, needs VOYAGE_API_KEY in .env
 
 --resume skips chunks already in the collection, so an interrupted overnight
 run continues where it stopped.
@@ -18,6 +19,9 @@ from . import config
 
 def get_embedder(model_key: str = config.EMBEDDER):
     spec = config.EMBEDDERS[model_key]
+    if spec.get("api") == "voyage":
+        from .voyage import VoyageEmbedder
+        return VoyageEmbedder(spec["hf"], spec.get("output_dimension"))
     model = SentenceTransformer(spec["hf"], device="cpu")
     model.max_seq_length = spec["max_seq"]
     return model
@@ -51,7 +55,8 @@ def main():
         print(f"resume: {len(have)} already indexed")
     # Embedding similar-length texts together minimises padding (big CPU win).
     chunks.sort(key=lambda c: len(c["text"]))
-    print(f"embedding {len(chunks)} chunks with {config.EMBEDDERS[args.model]['hf']} (CPU)", flush=True)
+    where = "Voyage API" if config.EMBEDDERS[args.model].get("api") else "CPU"
+    print(f"embedding {len(chunks)} chunks with {config.EMBEDDERS[args.model]['hf']} ({where})", flush=True)
     if not chunks:
         print(f"done: {col.count()} vectors")
         return

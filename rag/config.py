@@ -40,8 +40,14 @@ EMBEDDERS = {
         "query_prompt": ("Instruct: Given a question about NASA microgravity combustion and spacecraft "
                          "fire safety research, retrieve passages that answer the question\nQuery: "),
     },
+    # Hosted API (rag/voyage.py), needs VOYAGE_API_KEY in .env. "hf" holds the Voyage model name.
+    # No query_prompt: Voyage adds its own query/document instructions via input_type.
+    "voyage-4": {
+        "api": "voyage", "hf": "voyage-4", "collection": "psi_combustion_voyage4",
+        "query_prompt": "", "output_dimension": 1024,
+    },
 }
-EMBEDDER = "arctic-l-v2"  # active model for rag.retrieve / rag.answer (best MRR in data/eval/report.md)
+EMBEDDER = "voyage-4"  # active model for rag.retrieve / rag.answer: right page reaches Claude 33/38 vs 29/38 for arctic-l-v2 (data/eval/report.md)
 EMBED_BATCH = 8
 
 # Retrieval mode: "dense" (vectors only), "bm25" (keywords only) or "hybrid" (both, fused by RRF)

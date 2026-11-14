@@ -74,6 +74,8 @@ class Retriever:
         return out
 
     def embed_query(self, question: str):
+        if self.spec.get("api"):
+            return self.model.encode(question, input_type="query").tolist()
         return self.model.encode(self.spec["query_prompt"] + question, normalize_embeddings=True).tolist()
 
     # --- public API -----------------------------------------------------
