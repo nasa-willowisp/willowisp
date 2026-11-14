@@ -18,6 +18,7 @@
 
   const data = await fetch(document.body.dataset.src).then((r) => r.json());
   const TESTS = data.tests;
+  const MODEL = await fetch(document.body.dataset.model).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const COL = { ft: css("--ft"), se: css("--se"), none: css("--none"), cool: css("--cool"), bg: css("--bg"), ink: css("--ink"), ink2: css("--ink-2"), muted: css("--muted"), faint: css("--faint") };
   const OUT = {
     ft: { label: "Burned until the flow was cut", short: "Burned until flow cut" },
@@ -93,7 +94,7 @@
   const frameOf = (view) => view.axes.map((k) => unit(J[k]));
 
   const S = { type: "N", view: "atmosphere", tour: false, hover: null, pin: null, fuels: new Set(FUELS), outs: new Set(ORDER), brushes: {},
-              F: frameOf(VIEWS[0]), V: [0, 1, 2].map(() => new Float64Array(D)), anim: null, dirty: true, drag: null, touched: false };
+              predict: true, F: frameOf(VIEWS[0]), V: [0, 1, 2].map(() => new Float64Array(D)), anim: null, dirty: true, drag: null, touched: false };
 
   function orthonormalize(F) {
     for (let r = 0; r < 3; r++) {
@@ -123,6 +124,52 @@
       S.F[r][j] += S.V[r][j] * dt;
     }
     orthonormalize(S.F);
+  }
+
+  // ---- prediction ---------------------------------------------------------------------------------------------
+  // Two random forests per flame type (graph/build_model.py), evaluated here: did a flame hold, and if so did it go
+  // out by itself. Inputs are the conditions set before ignition and the fuel; values in the units of the data file.
+  function forest(trees, x) {
+    let s = 0;
+    for (const t of trees) { let n = 0; while (t.f[n] >= 0) n = x[t.f[n]] <= t.t[n] ? t.l[n] : t.r[n]; s += t.v[n]; }
+    return s / trees.length;
+  }
+  function predict(type, xaPct, p, xbPct, m, base) {
+    const M = MODEL && MODEL.types[type]; if (!M) return null;
+    const x = [xaPct / 100, Math.log(p), xbPct / 100, m, MODEL.carbon[base] || 3], hold = forest(M.hold, x), self = forest(M.self, x);
+    return { ft: hold * (1 - self), se: hold * self, none: 1 - hold };
+  }
+  const likeliest = (pr) => ORDER.reduce((a, o) => (pr[o] > pr[a] ? o : a), "ft");
+  // How often the model was right at this level of confidence, on tests it had not seen.
+  function trackRecord(type, conf) { const b = MODEL.types[type].accuracy.by_confidence.find((b) => conf >= b.from && conf < b.to + 1e-9); return b || null; }
+  // What the shading holds fixed: the two conditions not on the axes, and the fuel. Taken from the reader's point,
+  // else the pinned test, else a middle-of-the-road setting.
+  function slice() {
+    const src = S.user || (S.pin && S.pin.inSpace && S.pin.base ? S.pin : null), d = START[S.type];
+    return src ? { val: src.val.slice(0, 4), base: src.base, from: src.custom ? "your point" : "test " + src.id } : { val: [d.xa, d.p, d.xb, d.m], base: "propane", from: null };
+  }
+  let field = null, fieldKey = "";
+  function ensureField(ax, ay, pl, X, Y) {
+    const sl = slice(), key = [S.type, ax.j, ay.j, Math.round(W), Math.round(H), sl.base, sl.val.map((v, j) => (j === ax.j || j === ay.j ? "" : v.toFixed(3))).join(",")].join("|");
+    if (key === fieldKey) return field;
+    fieldKey = key;
+    const nx = 72, ny = 48, c = document.createElement("canvas"); c.width = nx; c.height = ny;
+    const g = c.getContext("2d"), img = g.createImageData(nx, ny), sc = SCALES[S.type];
+    const rgb = { ft: d3.rgb(COL.ft), se: d3.rgb(COL.se), none: d3.rgb(COL.none) };
+    const pool = TESTS.filter(inType), nvU = [0, 1, 2, 3].map((j) => sc[j](sl.val[j]));
+    for (let iy = 0; iy < ny; iy++) for (let ix = 0; ix < nx; ix++) {
+      const nxv = ((pl.l + (ix + 0.5) / nx * (pl.r - pl.l)) - X(0)) / (X(1) - X(0)), nyv = ((pl.t + (iy + 0.5) / ny * (pl.b - pl.t)) - Y(0)) / (Y(1) - Y(0));
+      const v = sl.val.slice(), i = (iy * nx + ix) * 4;
+      if (Math.abs(nxv) > 1 || Math.abs(nyv) > 1) { img.data[i + 3] = 0; continue; }
+      v[ax.j] = sc[ax.j].invert(nxv); v[ay.j] = sc[ay.j].invert(nyv);
+      const pr = predict(S.type, v[0], v[1], v[2], v[3], sl.base), o = likeliest(pr);
+      // fade the shading out where no test was run nearby on the two axes shown: the model has nothing to go on there
+      let near = 9; for (const t of pool) { const d = Math.hypot(t.nv[ax.j] - nxv, t.nv[ay.j] - nyv); if (d < near) near = d; }
+      const trust = 1 - smooth(0.18, 0.5, near);
+      img.data[i] = rgb[o].r; img.data[i + 1] = rgb[o].g; img.data[i + 2] = rgb[o].b; img.data[i + 3] = 255 * trust * lerp(0.05, 0.34, smooth(0.4, 0.95, pr[o]));
+    }
+    g.putImageData(img, 0, 0);
+    return (field = { canvas: c, sl });
   }
 
   // ---- filters ------------------------------------------------------------------------------------------------
@@ -171,6 +218,8 @@
     }
     $("#tour").onclick = () => setTour(!S.tour);
     $("#addpoint").onclick = () => setUser(!S.user);
+    $("#predict").hidden = !MODEL;
+    $("#predict").onclick = () => { S.predict = !S.predict; $("#predict").setAttribute("aria-pressed", String(S.predict)); S.dirty = true; };
   }
   function syncControls() {
     for (const b of $("#type").children) b.setAttribute("aria-checked", String(b.dataset.k === S.type));
@@ -275,6 +324,18 @@
     const sc = SCALES[S.type];
     if (A > 0.01) ensureLayout(ax, ay, cx, cy, (pl.r - pl.l) / 2 * 0.94, (pl.b - pl.t) / 2 * 0.92);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+
+    // predicted outcome behind the dots, when both axes are conditions the model takes
+    S.fieldOn = false;
+    if (MODEL && S.predict && A > 0.9 && ax.j < 4 && ay.j < 4 && ax.sign > 0 && ay.sign > 0) {
+      const f = ensureField(ax, ay, pl, X, Y);
+      ctx.globalAlpha = A; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(f.canvas, pl.l, pl.t, pl.r - pl.l, pl.b - pl.t);
+      const held = [0, 1, 2, 3].filter((j) => j !== ax.j && j !== ay.j).map((j) => `${spec(j, S.type).label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} ${withUnit(j, f.sl.val[j])}`).join(", ");
+      ctx.font = SANS(11.5); ctx.fillStyle = COL.muted; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(`Shading: the model's predicted outcome for ${f.sl.base}, ${held}` + (f.sl.from ? ` (from ${f.sl.from})` : "") + ". Stronger color = more sure.", pl.l, pl.t - 5);
+      S.fieldOn = true;
+    }
 
     // axes with real units, only while the frame is aligned with a dimension
     const tickList = (j) => spec(j, S.type).ticks || sc[j].ticks(6);
@@ -731,8 +792,9 @@
       U.val[j] = have.length ? d3.sum(have, (t) => w(t) * t.val[j]) / d3.sum(have, w) : null;
       U.nv[j] = U.val[j] == null ? 0 : sc[j](U.val[j]);
     }
+    U.pred = predict(U.type, U.val[0], U.val[1], U.val[2], U.val[3], U.base);
     const tally = ORDER.map((o) => [o, U.near.filter((t) => t.out === o).length]).filter(([, c]) => c).sort((a, b) => b[1] - a[1]);
-    U.story = `Of the ${K} nearest tests: ` + tally.map(([o, c]) => `${c} ${OUT[o].label.toLowerCase()}`).join(", ") + ".";
+    U.story = (U.pred ? `The model's call: ${OUT[likeliest(U.pred)].label.toLowerCase()} (${Math.round(100 * U.pred[likeliest(U.pred)])}%). ` : "") + `Of the ${K} nearest tests: ` + tally.map(([o, c]) => `${c} ${OUT[o].label.toLowerCase()}`).join(", ") + ".";
     U.rev++; S.dirty = true; drawPC(); syncUserBox(); renderDetail();
   }
   function moveUserTo(mx, my) {   // put the point where the pointer is; only works on axes the reader can set
@@ -768,9 +830,17 @@
     const head = h("div", "d-h"), left = h("div"); left.append(h("h2", "", "Your point"), h("div", "when", "your own setting · not a test"));
     const x = h("button", "", "Remove"); x.type = "button"; x.onclick = () => setUser(false); head.append(left, x); box.append(head);
     const counts = ORDER.map((o) => [o, near.filter((t) => t.out === o).length]).filter(([, c]) => c).sort((a, b) => b[1] - a[1]);
-    const badge = h("div", "badge"); badge.append(icon(counts[0][0]), document.createTextNode(`${counts[0][1]} of the ${K} nearest tests: ${OUT[counts[0][0]].label.toLowerCase()}`)); box.append(badge);
-    box.append(h("div", "sub", counts.slice(1).map(([o, c]) => `${c} ${OUT[o].label.toLowerCase()}`).join(" · ") || "All of them did the same."));
-    if (far > 0.3) box.append(h("div", "warn", `No test was run close to this setting. The nearest one differs by about ${Math.round(far * 50)}% of an axis, so read this as a rough guide only.`));
+    if (U.pred) {
+      const top = likeliest(U.pred), rec = trackRecord(U.type, U.pred[top]);
+      const badge = h("div", "badge"); badge.append(icon(top), document.createTextNode(`Predicted: ${OUT[top].label.toLowerCase()}`)); box.append(badge);
+      const bars = h("div", "pbar");
+      for (const o of ORDER) { const tr = h("div", "tr"), i = h("i"); i.style.width = (100 * U.pred[o]).toFixed(0) + "%"; i.style.background = COL[o]; tr.append(i); bars.append(icon(o), h("span", "", OUT[o].short), tr, h("span", "v", Math.round(100 * U.pred[o]) + "%")); }
+      box.append(bars);
+      if (rec) box.append(h("div", "fine", `A model's estimate, not a measurement. When it was this sure (${Math.round(rec.from * 100)}–${Math.round(rec.to * 100)}%) about tests it had not seen, it was right ${Math.round(rec.right * 100)}% of the time (${rec.n} tests).`));
+    }
+    box.append(h("h3", "k", "What the nearest tests did"));
+    box.append(h("div", "sub", counts.map(([o, c]) => `${c} ${OUT[o].label.toLowerCase()}`).join(" · ")));
+    if (far > 0.3) box.append(h("div", "warn", `No test was run close to this setting (the nearest differs by about ${Math.round(far * 50)}% of an axis). The prediction is least reliable here.`));
     if (!U.sameFuel) box.append(h("div", "warn", `Too few ${U.base} tests of this flame type; the nearest tests of any fuel are used.`));
     box.append(h("h3", "k", `The ${K} nearest tests` + (U.sameFuel ? ` with ${U.base}` : "")));
     const list = h("div", "near");

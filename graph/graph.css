@@ -61,6 +61,15 @@ h1, h2, h3, p { margin: 0; }
 .tour[aria-pressed="true"] { color: var(--ink); border-color: var(--se); background: color-mix(in srgb, var(--se) 14%, var(--panel)); }
 .tour[aria-pressed="true"] .ico { width: 8px; height: 10px; border: 0; border-left: 3px solid currentColor; border-right: 3px solid currentColor; }
 
+.tour.pred .sw { width: 22px; height: 12px; border-radius: 6px; background: var(--line-2); position: relative; }
+.tour.pred .sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: left .15s; }
+.tour.pred[aria-pressed="true"] .sw::after { left: 12px; background: #fff; }
+.pbar { display: grid; grid-template-columns: 16px minmax(0, 1fr) 70px 40px; gap: 6px 8px; align-items: center; font-size: 13px; margin-top: 10px; }
+.pbar svg { width: 14px; height: 14px; }
+.pbar .tr { height: 8px; border-radius: 4px; background: var(--raise); overflow: hidden; }
+.pbar .tr i { display: block; height: 100%; border-radius: 4px; }
+.pbar .v { font: 500 12.5px var(--mono); text-align: right; }
+.fine { margin-top: 8px; font-size: 12px; color: var(--muted); }
 .tour.add .dia { width: 9px; height: 9px; background: currentColor; transform: rotate(45deg); margin: 0 2px; }
 .userbox { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: flex-end; margin-bottom: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); }
 .userbox label { display: grid; gap: 4px; flex: 1 1 150px; min-width: 130px; font-size: 12px; color: var(--ink-2); }
