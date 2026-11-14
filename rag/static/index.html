@@ -209,6 +209,23 @@ body:has(#empty) header.top { display: none; }
 .tile-i.gaps { background: linear-gradient(160deg, #33343b, #101013); }
 .tile:hover .tile-i { transform: translateY(-6px) scale(1.08); filter: brightness(1.12); } .tile:active .tile-i { transform: scale(.95); }
 .tile:hover { color: #fff; }
+/* ---------- "see this another way": Lab and Paper, under a finished answer ---------- */
+.next { padding: 16px 22px 20px; border-top: 1px solid var(--line); }
+.next-h { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 11px; }
+.next-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.next-card { border: 1px solid var(--line-2); border-radius: 16px; background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.01)); transition: border-color .16s, transform .16s, background .16s; }
+.next-card:hover { transform: translateY(-2px); background: rgba(255,255,255,.05); }
+.next-card.lab:hover { border-color: rgba(240,121,43,.6); } .next-card.paper:hover { border-color: rgba(255,255,255,.34); }
+.next-main { display: flex; align-items: center; gap: 14px; padding: 13px 16px; text-decoration: none; color: inherit; }
+.next .tile-i { width: 44px; height: 44px; flex: none; }
+.next-t { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.next-t b { font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.next-t span { font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }
+.next-go { color: var(--muted); font-size: 18px; transition: transform .16s, color .16s; }
+.next-card:hover .next-go { transform: translateX(4px); color: var(--ink); }
+.next-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 13px 74px; }
+.next-chips a { font: 11.5px var(--mono); color: var(--ink-2); text-decoration: none; border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 9px; }
+.next-chips a:hover { color: var(--ink); border-color: var(--accent-line); }
 </style>
 </head>
 <body>
@@ -312,10 +329,13 @@ let busy = false, model = "", models = [], nTurn = 0;
     { a: [[0.66, 0.02], [0.60, 0.30], [0.90, 0.20], [1.05, 0.02]], b: [[0.62, -0.05], [0.68, 0.24], [0.80, 0.30], [1.05, 0.16]], hue: 12, w: .6 },
     { a: [[0.24, 1.05], [0.40, 0.80], [0.70, 0.92], [1.04, 0.72]], b: [[0.40, 1.08], [0.50, 0.86], [0.78, 1.02], [1.04, 0.94]], hue: 14, w: .5 },
   ];
-  let W = 0, H = 0, raf = 0;
+  let W = 0, H = 0, raf = 0, last = -1e9;
   function size() { const d = Math.min(1.5, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0); }
   function draw(ms) {
     if (!cv.isConnected) { removeEventListener("resize", onResize); return; }
+    if (!still) raf = requestAnimationFrame(draw);
+    if (document.hidden || ms - last < 30) return;   // about 30 frames a second, nothing while the tab is in the background
+    last = ms;
     const t = ms / 1000;
     ctx.globalCompositeOperation = "source-over"; ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
     ctx.globalCompositeOperation = "lighter"; ctx.lineWidth = 1;
@@ -323,16 +343,17 @@ let busy = false, model = "", models = [], nTurn = 0;
       const N = 150;
       for (let i = 0; i <= N; i++) {
         const u = i / N, edge = Math.pow(Math.abs(u - .5) * 2, 2.2);          // brighter toward the two edges, like folded gauze
-        const pt = (j) => { const wob = still ? 0 : Math.sin(t * .22 + k * 1.7 + j * 1.3 + u * 1.6) * .018;
-          return [(r.a[j][0] + (r.b[j][0] - r.a[j][0]) * u + wob) * W, (r.a[j][1] + (r.b[j][1] - r.a[j][1]) * u + wob * .8) * H]; };
+        const pt = (j) => {   // every control point drifts on its own slow orbit, and the phase runs across the veil so it ripples
+          const f = j * 1.3 + k * 1.7, wx = still ? 0 : Math.sin(t * .19 + f + u * 1.8) * .034 + Math.sin(t * .37 + f * 2.1) * .012,
+                wy = still ? 0 : Math.cos(t * .23 + f * .8 + u * 2.4) * .040 + Math.sin(t * .11 + f * 1.6) * .020;
+          return [(r.a[j][0] + (r.b[j][0] - r.a[j][0]) * u + wx) * W, (r.a[j][1] + (r.b[j][1] - r.a[j][1]) * u + wy) * H]; };
         const p = [pt(0), pt(1), pt(2), pt(3)];
         ctx.strokeStyle = `hsla(${r.hue + u * 10}, 100%, ${46 + edge * 14}%, ${(0.034 + edge * 0.105) * r.w})`;
         ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]); ctx.bezierCurveTo(p[1][0], p[1][1], p[2][0], p[2][1], p[3][0], p[3][1]); ctx.stroke();
       }
     });
-    if (!still) raf = requestAnimationFrame(draw);
   }
-  function onResize() { size(); if (still) draw(0); }
+  function onResize() { size(); if (still) { last = -1e9; draw(0); } }
   addEventListener("resize", onResize); size(); raf = requestAnimationFrame(draw);
 })();
 
@@ -557,6 +578,7 @@ async function ask() {
     }
     if (text) paint();
     const cited = new Set([...text.matchAll(/\[(\d+)/g)].map(m => m[1])).size;
+    addNext(turn, sources, text);
     metaEl.textContent = (cached !== null ? "saved answer · " : `${((performance.now() - t0) / 1000).toFixed(1)} s · `) + `${cited}/${sources.length} sources cited` +
       (nCharts ? ` · ${nCharts} chart${nCharts > 1 ? "s" : ""}` : "") + (testRefs.size ? ` · ${testRefs.size} tests` : "");
   } catch (e) {
@@ -684,6 +706,27 @@ function linkTests(root, refs) {
     }
     frag.append(s.slice(last)); n.replaceWith(frag);
   }
+}
+
+// Under a finished answer: the same experiments in the Lab (their tests as dots) and in Paper (their documents).
+const NEXT_ICON = { lab: $(".tile-i.lab svg")?.outerHTML || "", paper: $(".tile-i.paper svg")?.outerHTML || "" };
+function addNext(turn, sources, text) {
+  const cited = new Set([...text.matchAll(/\[(\d+)/g)].map((m) => +m[1])), count = {};
+  for (const s of sources) if (cited.has(s.n)) for (const a of s.accessions || []) count[a] = (count[a] || 0) + 1;
+  const accs = Object.keys(count).sort((a, b) => count[b] - count[a]);
+  if (!accs.length) return;
+  const sets = window.WW_DATASETS || {}, name = (a) => invNames[a] || a;
+  const labs = accs.map((a) => [a, Object.keys(sets).find((k) => sets[k].id === a)]).filter((x) => x[1]).slice(0, 3);
+  const papers = accs.slice(0, 3);
+  const card = (kind, href, title, sub, chips) => `<div class="next-card ${kind}"><a class="next-main" href="${href}"><span class="tile-i ${kind}">${NEXT_ICON[kind]}</span>
+      <span class="next-t"><b>${title}</b><span>${sub}</span></span><span class="next-go" aria-hidden="true">→</span></a>
+      ${chips.length > 1 ? `<div class="next-chips">${chips.map(([h, l]) => `<a href="${h}">${esc(l)}</a>`).join("")}</div>` : ""}</div>`;
+  const box = document.createElement("div"); box.className = "next";
+  box.innerHTML = `<div class="next-h">Want to see this another way?</div><div class="next-row">` +
+    (labs.length ? card("lab", `/lab?d=${labs[0][1]}`, "Open it in the Lab", `Every ${esc(name(labs[0][0]))} test as a dot you can turn, filter and replay`, labs.map(([a, k]) => [`/lab?d=${k}`, name(a)]))
+                 : card("lab", "/lab", "Explore the Lab", "The flight tests behind these answers, as dots you can turn, filter and replay", [])) +
+    card("paper", `/investigations#${encodeURIComponent(papers[0])}`, "Read it in Paper", `The papers and reports of ${esc(name(papers[0]))}, page by page`, papers.map((a) => [`/investigations#${encodeURIComponent(a)}`, name(a)])) + "</div>";
+  $(".answer", turn).append(box);
 }
 
 // A dot on the answer's graph: replay that test's animation when the Lab page has one for it, else open its record.
