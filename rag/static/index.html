@@ -63,7 +63,7 @@ body.side-folded .side { display: none; }
 .turn.has-path .q { font-size: 18px; margin: 2px 0 8px; }
 body:has(.turn.has-path) .thread { padding-top: 10px; }
 /* first screen: one card as tall as the window; the written answer starts below it */
-.pathcard.one { height: calc(100vh - 110px); min-height: 500px; margin-bottom: 18px; display: flex; flex-direction: column; overflow: hidden; }
+.pathcard.one { height: calc(100vh - 72px); min-height: 500px; margin-bottom: 18px; display: flex; flex-direction: column; overflow: hidden; }
 .pathcard.one .panel-b { flex: 1; min-height: 0; padding: 14px 18px 16px; }
 .pathcard.one .panel-b > div { height: 100%; }
 
@@ -230,6 +230,7 @@ body:has(#empty) header.top { display: none; }
 header.top { display: none; }
 .thread { max-width: none; padding-left: 24px; padding-right: 24px; }
 body.side-folded .app, .app { max-width: none; }
+.col:not(:has(#empty)) .composer form { max-width: 640px; }
 .col:not(:has(#empty)) .composer { padding-left: 24px; padding-right: calc(clamp(260px, 21vw, 360px) + 46px); }
 .thread > .turn.has-path { scroll-margin-top: 12px; }
 .jump { display: grid; gap: 9px; margin-bottom: 16px; }
@@ -261,6 +262,18 @@ body.side-folded .app, .app { max-width: none; }
 .wordmark { position: fixed; left: 0; right: 0; top: calc(39vh - 74px); z-index: 2; text-align: center; pointer-events: none;
   font: 400 46px/1 "Great Vibes", cursive; letter-spacing: .01em; color: #fff;
   text-shadow: 0 0 18px rgba(255, 120, 40, .45), 0 0 2px rgba(255, 255, 255, .4); }
+/* "Click it!" on the answer's graph */
+.ans-hint { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.ans-dot { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; border: 2.5px solid #ffd27a;
+  box-shadow: 0 0 0 4px rgba(255, 210, 122, .22), 0 0 20px rgba(255, 180, 80, .7); animation: ans-dot 1.4s ease-in-out infinite; }
+@keyframes ans-dot { 50% { transform: scale(1.25); box-shadow: 0 0 0 9px rgba(255, 210, 122, 0), 0 0 28px rgba(255, 180, 80, .9); } }
+.ans-go { position: absolute; pointer-events: auto; display: grid; gap: 1px; text-align: left; padding: 7px 13px 8px 14px; border-radius: 14px 14px 14px 4px; cursor: pointer; border: 0;
+  background: linear-gradient(160deg, #ffb45e, #f0792b); color: #1a0d05; font: 500 12px var(--sans); box-shadow: 0 10px 26px rgba(0,0,0,.5), 0 0 22px rgba(255, 154, 77, .45);
+  animation: ans-bob 1.4s ease-in-out infinite; white-space: nowrap; }
+.ans-go.l { border-radius: 14px 14px 4px 14px; animation-name: ans-bob-l; }
+.ans-go b { font-size: 16px; font-weight: 700; }
+@keyframes ans-bob { 50% { transform: translateX(4px); } }
+@keyframes ans-bob-l { 50% { transform: translateX(-4px); } }
 </style>
 </head>
 <body>
@@ -637,7 +650,7 @@ function addChart(turn, spec, testRefs) {
     if (!window.WWPath) return;
     const ev = spec.evidence && spec.evidence.points.length && window.WW && window.Plotly ? spec.evidence : null;
     const card = document.createElement("div"); card.className = "panel pathcard" + (ev ? " one" : "");
-    card.innerHTML = `<div class="panel-h"><h3>How this answer was built</h3><span class="meta">click a study for its card · scroll down for the full answer and sources</span></div><div class="panel-b"><div></div></div>`;
+    card.innerHTML = `<div class="panel-b"><div></div></div>`;
     turn.classList.add("has-path");
     $(".turn-body", turn).before(card);
     const view = WWPath.answerPath($(".panel-b > div", card), spec, { graph: !!ev, onCite: (n) => { const s = (turn._sources || []).find((x) => x.n === n); if (s) openSource(s); } });
@@ -649,7 +662,8 @@ function addChart(turn, spec, testRefs) {
       const note = document.createElement("span"); note.className = "faint"; note.textContent = "color = what the flame did · ringed = used in the answer"; key.append(note);
       view.slot.append(head, plot, key);
       for (const t of ev.points) if (t.path) testRefs.set(t.test, { id: t.test, test: t.test, acronym: t.acronym, sample: t.fuel || "", path: t.path, page: t.page });
-      const fit = () => { if (!plot.isConnected) return; WW.evidenceMap(plot, ev, { height: Math.max(240, Math.floor(plot.getBoundingClientRect().height)), compact: true, onPick: (t) => pickTest(t, testRefs.get(t.test)) }); view.draw(); };
+      const fit = () => { if (!plot.isConnected) return; WW.evidenceMap(plot, ev, { height: Math.max(240, Math.floor(plot.getBoundingClientRect().height)), compact: true, onPick: (t) => { hint.done = true; hint.el?.remove(); pickTest(t, testRefs.get(t.test)); } }); view.draw(); clickHint(plot, view.slot, hint, testRefs); };
+      const hint = {};
       new ResizeObserver(fit).observe(plot);   // the graph always fills the height left for it, so the card fills the screen
     }
     turn.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -768,6 +782,29 @@ function addNext(turn, sources, text) {
                  : card("lab", "/lab", "Explore the Lab", "The flight tests behind these answers, as dots you can turn, filter and replay", [])) +
     card("paper", `/investigations#${encodeURIComponent(papers[0])}`, "Read it in Paper", `The papers and reports of ${esc(name(papers[0]))}, page by page`, papers.map((a) => [`/investigations#${encodeURIComponent(a)}`, name(a)])) + "</div>";
   $(".answer", turn).append(box);
+}
+
+// "Click it!" on the answer's graph: a pulsing ring on one dot the Lab can replay (a test the answer used, if any),
+// with a callout. It goes away for good once any dot is clicked.
+function clickHint(plot, slot, hint, testRefs) {
+  hint.el?.remove(); hint.el = null;
+  if (hint.done || !plot._fullLayout || !plot.data) return;
+  const sets = window.WW_DATASETS || {}, ids = new Set(Object.values(sets).filter((d) => d.diagram).map((d) => d.id));
+  const fl = plot._fullLayout, xa = fl.xaxis, ya = fl.yaxis, cands = [];
+  plot.data.forEach((d) => (d._points || []).forEach((t, i) => {
+    if (!ids.has(t.inv) || d.x[i] == null || d.y[i] == null) return;
+    const x = xa._offset + xa.l2p(xa.d2l(d.x[i])), y = ya._offset + ya.l2p(ya.d2l(d.y[i]));
+    if (x < xa._offset + 20 || x > xa._offset + xa._length - 20 || y < ya._offset + 30 || y > ya._offset + ya._length - 20) return;
+    cands.push({ t, x, y, score: (t.used ? 0 : 1e4) + Math.hypot(x - xa._offset - xa._length * .45, y - ya._offset - ya._length * .5) });
+  }));
+  const c = cands.sort((a, b) => a.score - b.score)[0];
+  if (!c) return;
+  const P = plot.getBoundingClientRect(), S = slot.getBoundingClientRect(), x = P.left - S.left + c.x, y = P.top - S.top + c.y;
+  const box = document.createElement("div"); box.className = "ans-hint";
+  const left = c.x > xa._offset + xa._length * .55;
+  box.innerHTML = `<i class="ans-dot" style="left:${x}px;top:${y}px"></i><button type="button" class="ans-go${left ? " l" : ""}" style="${left ? `right:${S.width - x + 22}px` : `left:${x + 22}px`};top:${y - 24}px"><b>Click it!</b><span>Watch this flame replay</span></button>`;
+  box.querySelector("button").onclick = () => { hint.done = true; box.remove(); pickTest(c.t, testRefs.get(c.t.test)); };
+  slot.style.position = "relative"; slot.append(box); hint.el = box;
 }
 
 // A dot on the answer's graph: replay that test's animation when the Lab page has one for it, else open its record.

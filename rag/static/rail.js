@@ -51,6 +51,7 @@ header.top, header.bar { display: none !important; }
 .ww-rail a.rw:hover .rg { transform: translateX(3px); color: #1a0d05; background: #ff9a4d; border-color: #ff9a4d; }
 .ww-rail a.rw.on .rg { display: none; }
 .ww-rail .rw-here { font: 500 10.5px "JetBrains Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: #ff9a4d; }
+.ww-rail .rw-lede { margin: -4px 4px 4px; font-size: 12.5px; color: #a9adb8; }
 .ww-rail .rw-gap { flex: 1; min-height: 6px; }
 .ww-rail a.rw.back .rt span { -webkit-line-clamp: 2; color: #c9cdd6; }
 .ww-rail a.rw.new { border-style: dashed; border-color: rgba(255,154,77,.45); background: transparent; box-shadow: none; padding: 8px 12px 8px 10px; }
@@ -73,11 +74,11 @@ header.top, header.bar { display: none !important; }
   const rail = document.createElement("aside");
   rail.className = "ww-rail"; rail.setAttribute("aria-label", "Willowisp");
   rail.innerHTML = `<a class="rw-mark" href="/" title="Start screen">Willowisp</a>
-    <div class="rw-h"><i></i>${onAnswer ? "Try this" : "Go to"}</div>` +
-    card("/lab", "lab", "Lab", "Turn the flight tests around and watch any flame replay") +
-    card("/investigations", "paper", "Investigations", "The papers and reports, page by page") +
-    card("/gaps", "gaps", "Knowledge gaps", "What no test has covered yet") +
-    card("/explore", "flight", "Flight data", "Filter every test record yourself") +
+    <div class="rw-h"><i></i>${onAnswer ? "Keep going from here" : "Go to"}</div>${onAnswer ? '<p class="rw-lede">The data behind this answer, up close</p>' : ""}` +
+    card("/lab", "lab", "Lab", onAnswer ? "Replay the tests behind this answer" : "Turn the flight tests around and watch any flame replay") +
+    card("/investigations", "paper", "Investigations", onAnswer ? "Read the papers it cites, page by page" : "The papers and reports, page by page") +
+    card("/gaps", "gaps", "Knowledge gaps", onAnswer ? "What this answer could not cover" : "What no test has covered yet") +
+    card("/explore", "flight", "Flight data", onAnswer ? "Check every test record yourself" : "Filter every test record yourself") +
     `<div class="rw-gap"></div>` +
     (!onAnswer && last && last.q ? card("/?ask=" + encodeURIComponent(last.q) + (last.inv ? "&inv=" + encodeURIComponent(last.inv) : ""), "back", "Back to your question", last.q, "back") : "") +
     card("/", "plus", "New question", "Start a fresh search", "new");
