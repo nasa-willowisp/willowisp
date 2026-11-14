@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willowisp · Ask</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%232457d6' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%232457d6' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%232457d6'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/ww.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.34.0/plotly-basic.min.js"></script>
+<script src="/static/charts.js"></script>
+<style>
+.app { max-width: 1360px; margin: 0 auto; display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: calc(100vh - 52px); }
+.side { position: sticky; top: 52px; height: calc(100vh - 52px); overflow-y: auto; border-right: 1px solid var(--line); }
+.side .sect { padding: 16px 20px; }
+.side .field + .field, .side .field + .switch { margin-top: 12px; }
+.side select { width: 100%; }
+.seg.full { display: flex; } .seg.full button { flex: 1; }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.steps li { display: grid; grid-template-columns: 26px 1fr; gap: 2px 8px; font-size: 13px; }
+.steps .i { font-family: var(--mono); font-size: 11px; color: var(--accent); border: 1px solid var(--accent-line); background: var(--accent-soft);
+  border-radius: 5px; height: 20px; display: grid; place-items: center; grid-row: span 2; }
+.steps b { font-weight: 600; }
+.steps .d { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.steps .d code { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+
+.qgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.qgrid div { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: var(--panel); }
+.qgrid b { display: block; font-family: var(--mono); font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+.qgrid span { font-size: 11.5px; color: var(--muted); line-height: 1.35; display: block; }
+.corpus { display: grid; }
+.inv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; text-align: left; border: 0; background: none;
+  padding: 6px 8px; margin: 0 -8px; border-radius: 6px; cursor: pointer; }
+.inv:hover { background: var(--sunk); }
+.inv.on { background: var(--accent-soft); }
+.inv.on .a { color: var(--accent); }
+.inv .a { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inv .s { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; grid-column: 1; }
+.inv .p { font-family: var(--mono); font-size: 11px; color: var(--muted); text-align: right; grid-row: span 2; align-self: center; }
+.inv .p i { display: block; height: 3px; border-radius: 2px; background: var(--accent); opacity: .55; margin: 3px 0 0 auto; }
+.inv.empty { opacity: .5; }
+
+.col { min-width: 0; display: flex; flex-direction: column; }
+.thread { flex: 1; width: 100%; max-width: 920px; margin: 0 auto; padding: 28px 28px 24px; }
+
+.hero { padding: 12px 0 8px; }
+.hero .kpis { margin: 22px 0 26px; }
+.groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.group .panel-h { padding: 10px 14px; }
+.group .panel-h .eyebrow { color: var(--ink-2); }
+.ex { display: grid; grid-template-columns: 1fr auto; gap: 8px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line);
+  background: none; padding: 10px 14px; cursor: pointer; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.ex:last-child { border-bottom: 0; }
+.ex:hover { background: var(--accent-soft); color: var(--ink); }
+.ex span:last-child { color: var(--faint); font-family: var(--mono); }
+.ex:hover span:last-child { color: var(--accent); }
+.note { margin-top: 18px; font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; align-items: flex-start; }
+
+.turn { margin: 8px 0 40px; }
+.turn + .turn { border-top: 1px solid var(--line); padding-top: 32px; }
+.turn-h .eyebrow { display: flex; gap: 10px; flex-wrap: wrap; }
+.q { font-size: 21px; line-height: 1.3; font-weight: 600; letter-spacing: -.02em; margin: 6px 0 16px; }
+.charts { display: grid; gap: 12px; margin-bottom: 12px; }
+.chartcard .panel-b { padding: 6px 10px 2px; }
+.answer .panel-b { padding: 4px 22px 8px; font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
+.answer .panel-b h1, .answer .panel-b h2, .answer .panel-b h3 { font-size: 15px; letter-spacing: -.01em; margin: 18px 0 6px; }
+.answer .panel-b strong { font-weight: 600; }
+.answer .panel-b ul, .answer .panel-b ol { padding-left: 20px; }
+.answer .panel-b li { margin: 3px 0; }
+.answer .panel-b table { border-collapse: collapse; display: block; overflow-x: auto; font-size: 13px; margin: 10px 0; }
+.answer .panel-b th, .answer .panel-b td { border: 1px solid var(--line); padding: 5px 9px; vertical-align: top; text-align: left; }
+.answer .panel-b th { background: var(--sunk); font-weight: 600; }
+.answer .panel-b code { font-family: var(--mono); font-size: 12.5px; background: var(--sunk); padding: 1px 5px; border-radius: 4px; }
+.status { color: var(--muted); font-size: 13px; padding: 14px 0; display: flex; align-items: center; gap: 10px; }
+.lines { display: grid; gap: 8px; padding: 6px 0 16px; }
+.lines div { height: 10px; }
+.error { color: var(--warn); padding: 12px 0; font-size: 13px; }
+button.cite { border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 0 4px;
+  font: 600 10.5px/16px var(--mono); cursor: pointer; vertical-align: 2px; margin: 0 1px; }
+button.cite:hover { background: var(--accent); color: #fff; }
+button.tref { border: 0; background: none; color: var(--accent); font: inherit; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+
+.sources { margin-top: 12px; }
+.srow { display: grid; grid-template-columns: 30px minmax(0, 1fr) 92px; gap: 12px; align-items: center; width: 100%; text-align: left;
+  border: 0; border-bottom: 1px solid var(--line); background: none; padding: 9px 16px; cursor: pointer; }
+.srow:hover, .srow.flash { background: var(--accent-soft); }
+.srow .n { font-family: var(--mono); font-size: 11.5px; color: var(--accent); font-weight: 600; }
+.srow .t { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow .m { display: flex; gap: 6px; align-items: center; margin-top: 3px; font-size: 11.5px; color: var(--muted); min-width: 0; overflow: hidden; white-space: nowrap; }
+.srow .sim { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.srow .sim i { display: block; height: 4px; background: var(--sunk); border-radius: 2px; margin-top: 4px; overflow: hidden; }
+.srow .sim i b { display: block; height: 100%; background: var(--accent); opacity: .7; }
+.list.collapsed .srow:nth-child(n+7) { display: none; }
+.list .srow:last-child { border-bottom: 0; }
+
+.composer { position: sticky; bottom: 0; padding: 0 28px 18px; background: linear-gradient(transparent, var(--bg) 30%); }
+.composer form { max-width: 864px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0,0,0,.07); }
+.composer form:focus-within { border-color: var(--accent-line); }
+.composer textarea { display: block; width: 100%; border: 0; background: transparent; resize: none; outline: none; padding: 14px 16px 6px;
+  max-height: 180px; min-height: 48px; font-size: 14.5px; }
+.composer .row { display: flex; align-items: center; gap: 10px; padding: 6px 8px 8px 16px; }
+.composer .scope { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--muted); background: var(--sunk); }
+.composer .btn.primary { padding: 6px 14px; display: flex; gap: 8px; align-items: center; }
+.composer .btn.primary kbd { background: transparent; border-color: color-mix(in srgb, var(--bg) 40%, transparent); color: var(--bg); }
+
+@media (max-width: 1100px) { .groups { grid-template-columns: 1fr; } }
+@media (max-width: 980px) {
+  .app { grid-template-columns: 1fr; }
+  .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side .corpus-sect, .side .sect.pipe { display: none; }
+  .thread { padding: 20px 16px; }
+  .composer { padding: 0 12px 12px; }
+  .srow { grid-template-columns: 26px minmax(0, 1fr) 60px; padding: 9px 12px; }
+  .answer .panel-b { padding: 2px 14px 6px; }
+}
+</style>
+</head>
+<body>
+<header class="top" data-page="ask"></header>
+<script src="/static/ww.js"></script>
+
+<div class="app">
+  <aside class="side">
+    <div class="sect">
+      <div class="eyebrow">Scope</div>
+      <label class="field"><span>Investigation</span>
+        <select id="inv" aria-label="Investigation filter"><option value="">All 24 investigations</option></select></label>
+      <div class="field"><span>Model</span><div class="seg full" id="model" role="radiogroup" aria-label="Model"></div></div>
+      <label class="switch" style="margin-top:14px"><input type="checkbox" id="tests" checked> Include per-test data sheets</label>
+    </div>
+    <div class="sect pipe">
+      <div class="eyebrow">Pipeline</div>
+      <ol class="steps" id="steps">
+        <li><span class="i">01</span><b>Retrieve</b><span class="d" id="st-1">Hybrid search: dense embeddings + BM25 keywords, fused by rank</span></li>
+        <li><span class="i">02</span><b>Select</b><span class="d" id="st-2">Top document pages + matching test sheets, overlapping chunks merged</span></li>
+        <li><span class="i">03</span><b>Answer</b><span class="d" id="st-3">Claude reads only these excerpts and cites each claim as [n]</span></li>
+        <li><span class="i">04</span><b>Chart</b><span class="d" id="st-4">For test-condition questions, Claude queries the flight-test database and draws the result</span></li>
+      </ol>
+    </div>
+    <div class="sect pipe" id="quality" hidden>
+      <div class="eyebrow"><span>Measured quality</span><span id="q-date"></span></div>
+      <div class="qgrid" id="qgrid"></div>
+    </div>
+    <div class="sect corpus-sect">
+      <div class="eyebrow"><span>Corpus</span><span id="corpus-n"></span></div>
+      <div class="corpus" id="corpus"></div>
+    </div>
+  </aside>
+
+  <div class="col">
+    <main class="thread" id="thread">
+      <section class="hero" id="empty">
+        <div class="eyebrow">NASA Physical Science Informatics · Combustion Science</div>
+        <h1 class="title">Ask the microgravity fire record</h1>
+        <p class="lede">Questions are answered from the papers, final reports, data guides and per-test sheets of every
+          PSI combustion investigation. Every claim is cited to a page you can open, and test-condition questions are
+          answered with charts built from real flight data.</p>
+        <div class="kpis" id="kpis">
+          <div class="kpi"><div class="k">Investigations</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
+          <div class="kpi"><div class="k">Documents</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
+          <div class="kpi"><div class="k">Indexed pages</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
+          <div class="kpi"><div class="k">Test records</div><div class="v skeleton">&nbsp;</div><div class="s">&nbsp;</div></div>
+        </div>
+        <div class="groups" id="groups"></div>
+        <div class="note"><span class="tag accent">tip</span><span>Pick an investigation on the left to search only its documents.
+          Click any <span class="tag accent" style="padding:0 4px">n</span> citation to see the source page.</span></div>
+      </section>
+    </main>
+
+    <div class="composer">
+      <form id="form">
+        <textarea id="q" rows="1" placeholder="Ask about flammability limits, oxygen, flow, suppression, smoke detection…" autofocus></textarea>
+        <div class="row">
+          <div class="scope" id="scope"></div>
+          <button class="btn primary" id="send" type="submit">Ask <kbd>⏎</kbd></button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<dialog id="dlg">
+  <div class="dlg-h">
+    <div class="title"><span id="dlg-title"></span><div class="sub" id="dlg-sub"></div></div>
+    <a id="dlg-pdf" target="_blank" rel="noopener">Open PDF ↗</a>
+    <button class="btn" id="dlg-close" aria-label="Close">Close</button>
+  </div>
+  <div class="dlg-b" id="dlg-body"></div>
+</dialog>
+
+<script>
+const GROUPS = [
+  { title: "Flammability limits", tag: "draws charts", qs: [
+    "What happens to flames at 16% oxygen in microgravity?",
+    "Which samples could still burn below 17% O2, and at what air speeds?",
+    "Do flames survive at lower oxygen in opposed or concurrent flow?" ] },
+  { title: "Spacecraft fire safety", qs: [
+    "What did Saffire learn about large-scale fire growth in a spacecraft?",
+    "Which suppressants did FLEX test and how effective were they?",
+    "How did SAME-R smoke detectors respond to different materials?" ] },
+  { title: "Moon & Mars habitats", qs: [
+    "What data exists at elevated oxygen relevant to a 30% O2 lunar habitat?",
+    "How does oxygen concentration affect flame spread over PMMA in microgravity?",
+    "Where are the biggest gaps in microgravity fire data for exploration missions?" ] },
+];
+const TYPE_LABEL = { paper: "paper", guide: "data guide", test_sheet: "test sheet", requirements: "requirements",
+  presentation: "presentation", profile: "PSI record", other: "document" };
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => Number(n).toLocaleString("en-US");
+const invNames = {};
+let busy = false, model = "", models = [], nTurn = 0;
+
+async function init() {
+  const r = await window.WWCorpus;
+  const c = r.corpus;
+  const kpi = $("#kpis").children;
+  const setK = (i, v, s) => { kpi[i].querySelector(".v").outerHTML = `<div class="v">${v}</div>`; kpi[i].querySelector(".s").textContent = s; };
+  const withDocs = r.investigations.filter(i => i.n_docs).length;
+  setK(0, c.investigations, `${withDocs} with downloadable documents`);
+  setK(1, fmt(c.documents), "papers, reports, guides, test sheets");
+  setK(2, fmt(c.pages), `${fmt(c.passages)} searchable passages`);
+  setK(3, fmt(c.all_tests || c.flight_tests || 0), c.all_tests ? `${c.all_tests_investigations} investigations · ${c.flight_tests} hand-verified` : "BASS-II, hand-verified records");
+  $("#st-1").innerHTML = `Hybrid search: <code>${esc(c.embedder)}</code> embeddings + BM25 keywords, fused by rank (RRF)`;
+  $("#st-2").innerHTML = `Top <code>${c.top_k_docs}</code> document pages + up to <code>${c.top_k_tests}</code> test sheets, overlapping chunks merged`;
+  $("#st-4").innerHTML = `For test-condition questions, Claude queries <code>${fmt(c.all_tests || c.flight_tests)}</code> per-test records and draws the result`;
+
+  const maxP = Math.max(...r.investigations.map(i => i.n_pages));
+  $("#corpus-n").textContent = `${r.investigations.length} · pages`;
+  for (const i of r.investigations) {
+    invNames[i.accession] = i.acronym || i.accession;
+    const o = document.createElement("option");
+    o.value = i.accession;
+    o.textContent = `${i.acronym || i.accession} · ${i.title}`.slice(0, 70);
+    $("#inv").append(o);
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "inv" + (i.n_docs ? "" : " empty"); b.dataset.acc = i.accession;
+    b.title = `${i.accession} · ${i.title}\n${i.platform}${i.years ? " · " + i.years : ""}\n${i.n_docs} documents · ${i.n_pages} pages`;
+    b.innerHTML = `<span class="a">${esc(i.acronym || i.accession)}</span>
+      <span class="p">${i.n_pages ? fmt(i.n_pages) : "—"}<i style="width:${Math.max(2, 44 * i.n_pages / maxP)}px"></i></span>
+      <span class="s">${esc(i.subarea || i.title)}${i.years ? " · " + esc(i.years) : ""}</span>`;
+    b.onclick = () => { $("#inv").value = $("#inv").value === i.accession ? "" : i.accession; syncScope(); };
+    $("#corpus").append(b);
+  }
+  const pre = new URLSearchParams(location.search).get("inv");
+  if (pre && invNames[pre]) $("#inv").value = pre;
+  models = r.models; model = r.default_model;
+  try {
+    const saved = JSON.parse(localStorage.getItem("ww-prefs") || "{}");
+    if (saved.model && models.some(m => m.id === saved.model)) model = saved.model;
+    if (typeof saved.tests === "boolean") $("#tests").checked = saved.tests;
+  } catch {}
+  for (const m of models) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = m.label; b.dataset.id = m.id; b.setAttribute("role", "radio");
+    b.onclick = () => { model = m.id; savePrefs(); syncScope(); };
+    $("#model").append(b);
+  }
+  syncScope();
+  fetch("/api/answer-eval").then(r => r.json()).then(q => {
+    const cells = [];
+    if (q.answers) cells.push([q.answers.supported_pct + "%", `claims fully supported by their cited source`],
+                              [q.answers.supported_or_partial_pct + "%", `supported or partly · ${q.answers.unsupported} unsupported of ${q.answers.claims}`]);
+    if (q.retrieval) cells.push([Math.round(q.retrieval["hit@prod11"] * 100) + "%", "right source page reaches Claude"],
+                                [q.retrieval["mrr@10"].toFixed(2), "MRR@10 retrieval ranking"]);
+    if (!cells.length) return;
+    $("#qgrid").innerHTML = cells.map(([v, s]) => `<div><b>${v}</b><span>${esc(s)}</span></div>`).join("");
+    if (q.answers) $("#q-date").textContent = q.answers.date.slice(0, 10);
+    $("#quality").hidden = false;
+  }).catch(() => {});
+}
+function modelLabel() { return (models.find(m => m.id === model) || {}).label || model; }
+function syncScope() {
+  for (const b of $("#model").children) { b.classList.toggle("on", b.dataset.id === model); b.setAttribute("aria-checked", b.dataset.id === model); }
+  const inv = $("#inv").value;
+  for (const b of $("#corpus").children) b.classList.toggle("on", b.dataset.acc === inv);
+  $("#scope").textContent = `scope: ${inv ? invNames[inv] + " (" + inv + ")" : "all investigations"} · ${modelLabel()} · test sheets ${$("#tests").checked ? "on" : "off"}`;
+}
+function savePrefs() {
+  try { localStorage.setItem("ww-prefs", JSON.stringify({ model, tests: $("#tests").checked })); } catch {}
+}
+$("#inv").onchange = syncScope;
+$("#tests").onchange = () => { savePrefs(); syncScope(); };
+
+for (const g of GROUPS) {
+  const p = document.createElement("div");
+  p.className = "panel group";
+  p.innerHTML = `<div class="panel-h"><span class="eyebrow">${esc(g.title)}</span>${g.tag ? `<span class="meta"><span class="tag accent">${esc(g.tag)}</span></span>` : ""}</div>`;
+  for (const q of g.qs) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ex";
+    b.innerHTML = `<span>${esc(q)}</span><span>→</span>`;
+    b.onclick = () => { $("#q").value = q; ask(); };
+    p.append(b);
+  }
+  $("#groups").append(p);
+}
+
+// Turn [3], [1, 4], [2-5], [1][2] into clickable citation chips.
+function linkCitations(html) {
+  return html.replace(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, (m, inner) => {
+    const nums = [];
+    for (const part of inner.split(/\s*,\s*/)) {
+      const r = part.split(/\s*[–-]\s*/).map(Number);
+      if (r.length === 2 && r[1] >= r[0] && r[1] - r[0] < 20) for (let k = r[0]; k <= r[1]; k++) nums.push(k);
+      else nums.push(...r);
+    }
+    return nums.map(n => `<button class="cite" data-n="${n}">${n}</button>`).join("");
+  });
+}
+function renderMarkdown(text) {
+  if (window.marked && window.DOMPurify) return linkCitations(DOMPurify.sanitize(marked.parse(text)));
+  return linkCitations(esc(text).replace(/\n/g, "<br>"));
+}
+
+function sourceRow(s) {
+  const b = document.createElement("button");
+  b.className = "srow"; b.type = "button"; b.dataset.n = s.n;
+  const where = s.doc_type === "profile" ? "" : `p.${s.page}`;
+  const sim = s.sim != null ? Math.max(0, Math.min(1, s.sim)) : null;
+  b.innerHTML = `<span class="n">[${s.n}]</span>
+    <span style="min-width:0"><div class="t">${esc(s.title)}</div>
+      <div class="m"><span class="tag">${esc(s.acronyms.join(", ") || s.accessions.join(", "))}</span><span>${esc(TYPE_LABEL[s.doc_type] || s.doc_type)}</span>${where ? `<span class="num">${where}</span>` : ""}
+      <span class="faint" style="overflow:hidden;text-overflow:ellipsis">${esc(s.snippet.slice(0, 140))}</span></div></span>
+    <span class="sim">${sim != null ? `sim ${sim.toFixed(2)}<i><b style="width:${(sim * 100).toFixed(0)}%"></b></i>` : ""}</span>`;
+  b.onclick = () => openSource(s);
+  return b;
+}
+
+function openSource(s) {
+  $("#dlg-title").textContent = `[${s.n}] ${s.title}`;
+  $("#dlg-sub").textContent = `${s.acronyms.join(", ")} · ${TYPE_LABEL[s.doc_type] || s.doc_type}` +
+    (s.path ? ` · page ${s.page} · ${s.path.split("/").pop()}` : "") + (s.sim != null ? ` · similarity ${s.sim.toFixed(2)}` : "");
+  const body = $("#dlg-body");
+  body.innerHTML = "";
+  if (s.path) {
+    const href = "/pdf/" + s.path.split("/").map(encodeURIComponent).join("/") + `#page=${s.page}`;
+    $("#dlg-pdf").href = href; $("#dlg-pdf").style.display = "";
+    const img = new Image();
+    img.alt = `Page ${s.page}`; img.loading = "lazy";
+    img.src = `/api/page.png?path=${encodeURIComponent(s.path)}&page=${s.page}`;
+    body.append(img);
+    const d = document.createElement("details");
+    d.innerHTML = `<summary>Extracted text sent to Claude</summary><pre>${esc(s.text)}</pre>`;
+    body.append(d);
+  } else {
+    $("#dlg-pdf").style.display = "none";
+    body.innerHTML = `<pre>${esc(s.text)}</pre>`;
+  }
+  $("#dlg").showModal();
+}
+$("#dlg-close").onclick = () => $("#dlg").close();
+$("#dlg").addEventListener("click", e => { if (e.target === $("#dlg")) $("#dlg").close(); });
+
+async function ask() {
+  const question = $("#q").value.trim();
+  if (!question || busy) return;
+  busy = true; $("#send").disabled = true; $("#q").value = ""; autosize();
+  $("#empty")?.remove();
+
+  const inv = $("#inv").value, tests = $("#tests").checked, t0 = performance.now();
+  const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const turn = document.createElement("section");
+  turn.className = "turn";
+  turn.innerHTML = `<div class="turn-h"><div class="eyebrow"><span>Q${++nTurn}</span><span>${time}</span>
+      <span>${esc(inv ? invNames[inv] : "All investigations")}</span><span>${esc(modelLabel())}</span>${tests ? "" : "<span>no test sheets</span>"}</div>
+    <h2 class="q"></h2></div>
+    <div class="charts"></div>
+    <div class="panel answer"><div class="panel-h"><h3>Answer</h3><span class="meta" data-meta>searching…</span></div>
+      <div class="panel-b"><div class="status"><span class="spin"></span>Searching ${inv ? esc(invNames[inv]) : "all investigations"}…</div></div></div>
+    <div class="sources-wrap"></div>`;
+  $(".q", turn).textContent = question;
+  $("#thread").append(turn);
+  turn.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  const ansEl = $(".answer .panel-b", turn), metaEl = $("[data-meta]", turn);
+  let sources = [], text = "", pending = false, nCharts = 0, cached = null;
+  const testRefs = new Map();
+  const paint = () => { pending = false; ansEl.innerHTML = renderMarkdown(text); linkTests(ansEl, testRefs); };
+  ansEl.addEventListener("click", e => {
+    const tr = e.target.closest("button.tref");
+    if (tr) { openTestRef(testRefs.get(tr.dataset.id)); return; }
+    const c = e.target.closest("button.cite");
+    if (!c) return;
+    const s = sources.find(s => s.n === +c.dataset.n);
+    if (s) openSource(s);
+  });
+
+  try {
+    const res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, inv: inv || null, include_tests: tests, model }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const raw = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = /^event: (.*)$/m.exec(raw)?.[1], data = JSON.parse(/^data: (.*)$/m.exec(raw)?.[1] ?? "null");
+        if (ev === "sources") {
+          sources = data;
+          showSources(turn, sources);
+          metaEl.textContent = `reading ${sources.length} excerpts · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+          ansEl.innerHTML = `<div class="status"><span class="spin"></span>${esc(modelLabel())} is reading ${sources.length} excerpts…</div>
+            <div class="lines"><div class="skeleton" style="width:92%"></div><div class="skeleton" style="width:78%"></div><div class="skeleton" style="width:85%"></div></div>`;
+        } else if (ev === "delta") {
+          text += data;
+          metaEl.textContent = "writing…";
+          if (!pending) { pending = true; requestAnimationFrame(paint); }
+        } else if (ev === "cached") {
+          cached = data.saved || "";
+        } else if (ev === "chart") {
+          nCharts++;
+          addChart(turn, data, testRefs);
+        } else if (ev === "tests") {
+          for (const t of data) testRefs.set(t.test, t);
+          metaEl.textContent = `queried ${data.length} flight tests…`;
+          if (text) paint();
+        } else if (ev === "error") {
+          paint();
+          ansEl.insertAdjacentHTML("beforeend", `<div class="error">${esc(data)}</div>`);
+        }
+      }
+    }
+    if (text) paint();
+    const cited = new Set([...text.matchAll(/\[(\d+)/g)].map(m => m[1])).size;
+    metaEl.textContent = (cached !== null ? "saved answer · " : `${((performance.now() - t0) / 1000).toFixed(1)} s · `) + `${cited}/${sources.length} sources cited` +
+      (nCharts ? ` · ${nCharts} chart${nCharts > 1 ? "s" : ""}` : "") + (testRefs.size ? ` · ${testRefs.size} tests` : "");
+  } catch (e) {
+    ansEl.insertAdjacentHTML("beforeend", `<div class="error">Request failed: ${esc(e.message)}</div>`);
+    ansEl.querySelector(".status")?.remove(); ansEl.querySelector(".lines")?.remove();
+    metaEl.textContent = "failed";
+  } finally {
+    busy = false; $("#send").disabled = false; $("#q").focus();
+  }
+}
+
+function addChart(turn, spec, testRefs) {
+  const box = $(".charts", turn);
+  const card = document.createElement("div");
+  card.className = "panel chartcard";
+  const fl = spec.filters || {}, f = [fl.sample_group, fl.investigation, fl.fuel_contains, fl.fuel_phase, fl.flow_direction && fl.flow_direction + " flow",
+    fl.o2_min != null || fl.o2_max != null ? `O₂ ${fl.o2_min ?? "…"}–${fl.o2_max ?? "…"}%` : ""].filter(Boolean).join(" · ");
+  const n = spec.type === "flammability_map" ? `${spec.points.length} points` : spec.type === "conditions_map" ? `${spec.tests.length} tests`
+    : `${(spec.rows || []).length} sample types`;
+  card.innerHTML = `<div class="panel-h"><h3></h3><span class="meta">BASS-II · ${n}</span></div><div class="panel-b"><div></div></div>
+    <div class="panel-f"></div>`;
+  $("h3", card).textContent = spec.title || "Chart";
+  if (spec.type === "conditions_map") $(".meta", card).textContent = `all investigations · ${n}`;
+  $(".panel-f", card).textContent = (spec.type === "conditions_map" ? "Per-test records from all investigations (Claude-extracted except BASS-II)"
+    : "Verified BASS-II flight-test records (ISS, 2014)") + (f ? " · " + f : "") +
+    (spec.type === "flammability_map" ? " · click a point to see its row in the source table" : "");
+  box.append(card);
+  const plot = $(".panel-b > div", card);
+  if (!window.WW || !window.Plotly) { $(".panel-f", card).textContent += " (chart library failed to load)"; return; }
+  if (spec.type === "flammability_map") {
+    for (const p of spec.points) testRefs.set(p.test, { id: p.id, test: p.test, acronym: p.acronym, sample: p.sample_label, path: p.doc_path, page: p.pdf_page });
+    WW.flammabilityMap(plot, spec.points, { height: 380, highlight_o2: spec.highlight_o2, onPick: (p) => openTestRef(testRefs.get(p.test)) });
+  } else if (spec.type === "conditions_map") {
+    for (const t of spec.tests) if (String(t.test_id).length >= 3 && t.source_path)
+      testRefs.set(t.test_id, { id: t.test_id, test: t.test_id, acronym: t.acronym, sample: t.fuel || "", path: t.source_path, page: t.source_page });
+    WW.conditionsMap(plot, spec.tests, { height: 400, onPick: (t) => openTestRef(testRefs.get(t.test_id)) });
+  } else if (spec.type === "o2_limits") {
+    WW.o2Limits(plot, spec.rows, { highlight_o2: spec.highlight_o2 });
+  }
+}
+
+// Make test IDs that Claude looked at (e.g. "P12", "BASS-II O13b") clickable, in text nodes only.
+function linkTests(root, refs) {
+  if (!refs.size) return;
+  const ids = [...refs.keys()].sort((a, b) => b.length - a.length).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const rx = new RegExp(`\\b(?:BASS-II\\s+)?(${ids.join("|")})\\b`, "g");
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest("button, code, pre, a")) nodes.push(walker.currentNode);
+  for (const n of nodes) {
+    const s = n.nodeValue; rx.lastIndex = 0;
+    if (!rx.test(s)) continue;
+    rx.lastIndex = 0;
+    const frag = document.createDocumentFragment(); let last = 0, m;
+    while ((m = rx.exec(s))) {
+      frag.append(s.slice(last, m.index));
+      const b = document.createElement("button"); b.className = "tref"; b.dataset.id = m[1]; b.textContent = m[0];
+      frag.append(b); last = m.index + m[0].length;
+    }
+    frag.append(s.slice(last)); n.replaceWith(frag);
+  }
+}
+
+function openTestRef(t) {
+  if (!t) return;
+  openSource({ n: t.test, title: `${t.acronym} ${t.test} · ${t.sample}`, acronyms: [t.acronym], doc_type: "paper",
+               path: t.path, page: t.page, text: t.acronym === "BASS-II" ? "Test matrix row in the BASS-II Summary Report, Appendix A."
+                 : "Per-test record extracted by Claude from this page (unverified)." });
+}
+
+function showSources(turn, sources) {
+  const wrap = $(".sources-wrap", turn);
+  if (!sources.length) return;
+  const nInv = new Set(sources.flatMap(s => s.accessions)).size;
+  wrap.innerHTML = `<div class="panel sources"><div class="panel-h"><h3>Sources</h3>
+    <span class="meta">${sources.length} excerpts · ${nInv} investigation${nInv > 1 ? "s" : ""} · cosine similarity</span></div>
+    <div class="list collapsed"></div>${sources.length > 6 ? '<div class="panel-f"><button type="button" class="linkbtn">Show all ' + sources.length + "</button></div>" : ""}</div>`;
+  const list = $(".list", wrap);
+  sources.forEach(s => list.append(sourceRow(s)));
+  list.classList.toggle("collapsed", sources.length > 6);
+  const t = $(".linkbtn", wrap);
+  if (t) t.onclick = () => { list.classList.toggle("collapsed"); t.textContent = list.classList.contains("collapsed") ? `Show all ${sources.length}` : "Show fewer"; };
+}
+
+const ta = $("#q");
+function autosize() { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; }
+ta.addEventListener("input", autosize);
+ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } });
+$("#form").onsubmit = e => { e.preventDefault(); ask(); };
+init();
+</script>
+</body>
+</html>

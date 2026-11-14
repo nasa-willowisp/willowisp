@@ -1,0 +1,12 @@
+# Install CPU-only torch first:
+#   uv pip install --extra-index-url https://download.pytorch.org/whl/cpu torch
+torch
+sentence-transformers
+chromadb
+pymupdf
+anthropic
+bm25s
+fastapi
+uvicorn
+# optional: screenshot checks of the web pages (python -m playwright install chromium)
+playwright

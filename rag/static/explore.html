@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willowisp · Explore</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%232457d6' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%232457d6' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%232457d6'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/ww.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.34.0/plotly-basic.min.js"></script>
+<script src="/static/charts.js"></script>
+<style>
+main { max-width: 1360px; margin: 0 auto; padding: 26px 28px 64px; }
+.head { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; margin-bottom: 20px; }
+.dataset .kv { margin: 0; border: 0; border-radius: 0; }
+.dataset .kv > div:nth-child(odd) { background: transparent; }
+
+.toolbar { position: sticky; top: 52px; z-index: 10; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px); margin: 0 -28px 16px; padding: 10px 28px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: flex-end; }
+.toolbar .count { margin-left: auto; font-family: var(--mono); font-size: 11.5px; color: var(--muted); align-self: center; }
+.toolbar .count b { color: var(--ink); }
+.toolbar select { min-width: 220px; }
+
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; margin: 16px 0; align-items: start; }
+.chart { width: 100%; min-height: 240px; }
+.mappanel .panel-b { padding: 8px 12px 4px; }
+.legend { display: grid; gap: 2px; }
+.legend .li { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: start; padding: 5px 0; font-size: 12.5px; }
+.legend .li svg { width: 14px; height: 14px; margin-top: 2px; }
+.legend .li b { font-weight: 600; display: block; color: var(--ink); }
+.legend .li span { color: var(--muted); line-height: 1.4; }
+.legend .li .num { color: var(--ink-2); font-size: 12px; }
+ul.method { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; display: grid; gap: 6px; }
+.about { display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; }
+#tbl td.wrap { min-width: 220px; max-width: 300px; }
+#tbl td.smp { white-space: normal; min-width: 150px; }
+.tests-h { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tests-h h2 { font-size: 14px; margin: 0; font-weight: 600; }
+.tests-h input { margin-left: auto; width: 260px; }
+.tablewrap.tall { max-height: 620px; }
+.flag { color: var(--warn); font-size: 12.5px; margin: 0 0 8px; }
+.rowwrap { overflow-x: auto; margin: 6px 0 16px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.dlg-b .rowwrap img.rowimg { width: auto; max-width: none; border: 0; border-radius: 0; }
+.cap { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 4px 0; }
+.pct { display: flex; align-items: center; gap: 8px; }
+.pct i { display: block; width: 36px; height: 5px; background: var(--sunk); border-radius: 3px; overflow: hidden; }
+.pct i b { display: block; height: 100%; background: var(--ok); }
+
+.viewbar { display: flex; gap: 14px; align-items: center; margin: -6px 0 18px; flex-wrap: wrap; }
+.viewbar .seg button { font-size: 13.5px; padding: 5px 12px; }
+.invbars { display: grid; gap: 2px; }
+.invbars button { display: grid; grid-template-columns: minmax(0, 1fr) 90px 44px; gap: 8px; align-items: center; border: 0; background: none;
+  padding: 5px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer; text-align: left; font-size: 12.5px; color: var(--ink-2); }
+.invbars button:hover { background: var(--sunk); }
+.invbars button.on { background: var(--accent-soft); color: var(--accent); }
+.invbars .t { height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+.invbars .t i { display: block; height: 100%; background: var(--accent); opacity: .8; }
+.invbars .t i.v { background: var(--ok); }
+.invbars .n { font-family: var(--mono); font-size: 11.5px; color: var(--muted); text-align: right; }
+.invbars .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conf { font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); }
+.conf.low { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.conf.ver { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+#all-tbl td.meas { white-space: normal; min-width: 180px; max-width: 260px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+#all-tbl td.fuel { white-space: normal; min-width: 140px; max-width: 220px; }
+#all-tbl td.out { white-space: normal; min-width: 120px; max-width: 220px; }
+#all-tbl td.src { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+@media (max-width: 1100px) {
+  .head, .grid, .about { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  main { padding: 18px 16px 48px; }
+  .toolbar { margin: 0 -16px 14px; padding: 10px 16px; position: static; }
+  .toolbar .count { margin-left: 0; }
+  .tests-h input { width: 100%; margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<header class="top" data-page="explore"></header>
+<script src="/static/ww.js"></script>
+
+<main>
+  <div class="viewbar">
+    <div class="seg" id="view"><button type="button" data-v="all">All investigations</button><button type="button" data-v="bass">BASS-II deep dive (verified)</button></div>
+    <span class="muted" style="font-size:12.5px" id="view-note"></span>
+  </div>
+
+  <div id="view-all">
+    <div class="head">
+      <div>
+        <div class="eyebrow">Per-test records · every PSI combustion investigation</div>
+        <h1 class="title">Every recorded test, across NASA's combustion experiments</h1>
+        <p class="lede">One row per flight or ground test, read by Claude from scanned ACME test sheets, FLEX and CFI droplet
+          summaries and the test tables in reports, plus the hand-verified BASS-II matrix. Each record links to the page it
+          came from. Automatically extracted rows are marked and carry a confidence level: check the source before relying on a value.</p>
+      </div>
+      <div class="panel dataset">
+        <div class="panel-h"><h3>Dataset</h3><span class="meta"><a class="linkbtn" href="/api/db/all-tests.csv" download>Download CSV ↓</a></span></div>
+        <div class="kv" id="all-kv"></div>
+      </div>
+    </div>
+    <div class="kpis" id="all-kpis"></div>
+    <div class="grid">
+      <section class="panel">
+        <div class="panel-h"><h2>Conditions tested · oxygen vs pressure</h2><span class="meta" id="cmap-meta"></span></div>
+        <div class="panel-b" style="padding:8px 12px 4px"><div id="cmap" class="chart"></div></div>
+        <div class="panel-f">Filled = hand-verified, hollow = Claude-extracted. ★ marks the ISS cabin and the ~34% O₂ / 56.5 kPa exploration
+          atmosphere planned for lunar and Mars habitats: the dotted box around it is where fire-safety data would be needed. Click a point for its source page.</div>
+      </section>
+      <aside class="panel">
+        <div class="sect"><div class="eyebrow"><span>Tests per investigation</span><span>click to filter</span></div><div class="invbars" id="invbars"></div></div>
+      </aside>
+    </div>
+    <section class="panel" style="margin-bottom:16px">
+      <div class="tests-h"><h2>Test records</h2><span class="muted mono" style="font-size:11.5px" id="all-count"></span>
+        <select id="all-inv" aria-label="Investigation"><option value="">All investigations</option></select>
+        <input type="search" id="all-q" placeholder="Search fuel, outcome, notes…" aria-label="Search tests" style="margin-left:0"></div>
+      <div class="tablewrap tall"><table class="data" id="all-tbl">
+        <thead><tr><th>Investigation</th><th>Test</th><th>Fuel</th><th class="n">O₂ %</th><th class="n">P, kPa</th><th class="n">Flow cm/s</th>
+          <th class="n">d₀ mm</th><th>Ignited</th><th>Outcome</th><th>Key measurements</th><th>Source</th></tr></thead>
+        <tbody id="all-rows"></tbody></table></div>
+      <div class="panel-f" id="all-more"></div>
+    </section>
+  </div>
+
+  <div id="view-bass" hidden>
+  <div class="head">
+    <div>
+      <div class="eyebrow">BASS-II · PSI-25 · ISS Microgravity Science Glovebox · 2014</div>
+      <h1 class="title">Where do flames survive in microgravity?</h1>
+      <p class="lede">Every BASS-II flight test, one point per air speed it ran at, placed by the oxygen level of the
+        test. Small solid samples (PMMA sheets, slabs, rods, fabrics) were ignited in a flow duct while the crew changed
+        the airflow, to find the lowest oxygen and the flow range at which a flame can live. Click any point or row to see
+        the line in the original NASA table.</p>
+    </div>
+    <div class="panel dataset">
+      <div class="panel-h"><h3>Dataset</h3><span class="meta"><span class="tag accent">verified</span></span></div>
+      <div class="kv">
+        <div>Source</div><div>BASS-II Summary Report<br><span class="muted mono" style="font-size:11.5px">NASA/TM-20210011385 · Oct 2021</span></div>
+        <div>Tables</div><div>Appendix A, A.1–A.6 <span class="muted">(report pp. 103–113)</span></div>
+        <div>Records</div><div id="ds-records">—</div>
+        <div>Method</div><div>Cells rebuilt from PDF text positions; outcomes labelled by hand from crew notes</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toolbar" role="group" aria-label="Filters">
+    <label class="field"><span>Sample type</span><select id="f-group"><option value="">All sample types</option></select></label>
+    <div class="field"><span>Air flow direction</span><div class="seg" id="f-flow"></div></div>
+    <div class="field"><span>O₂ at start</span><div class="seg" id="f-o2"></div></div>
+    <button class="btn" id="reset" type="button">Reset</button>
+    <div class="count" id="count"></div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid">
+    <section class="panel mappanel">
+      <div class="panel-h"><h2>Flammability map · oxygen vs air speed</h2><span class="meta" id="map-meta"></span></div>
+      <div class="panel-b"><div id="map" class="chart"></div></div>
+      <div class="panel-f">Air speed from the anemometer (±0.5 cm/s; 0 = below display resolution). Points are nudged sideways by
+        &lt;0.2 cm/s so repeats don't hide each other; hover shows the true value. Drag to zoom, double-click to reset.</div>
+    </section>
+    <aside class="panel">
+      <div class="sect"><div class="eyebrow">Reading the map</div><div class="legend" id="legend"></div></div>
+      <div class="sect"><div class="eyebrow"><span>Tests by sample type</span></div><div class="bars" id="by-group"></div></div>
+      <div class="sect"><div class="eyebrow"><span>Tests by flow direction</span></div><div class="bars" id="by-flow"></div></div>
+      <div class="sect"><div class="eyebrow">Not plotted</div><div class="muted" style="font-size:12.5px" id="unplaced"></div></div>
+    </aside>
+  </div>
+
+  <section class="panel" style="margin-bottom:16px">
+    <div class="panel-h"><h2>Oxygen limits by sample type</h2><span class="meta">lowest O₂ that burned · highest O₂ that didn't</span></div>
+    <div class="panel-b"><div id="limits" class="chart"></div></div>
+    <div class="panel-f">Filled = lowest O₂ at which that sample type sustained a flame. Hollow = highest O₂ at which it failed to.
+      Hollow to the right of filled: both outcomes occurred in that band, so flow and sample size decided. Hollow to the left:
+      the true limit lies in the untested gap between them.</div>
+  </section>
+
+  <section class="panel" style="margin-bottom:16px">
+    <div class="tests-h"><h2>Test records</h2><span class="muted mono" style="font-size:11.5px" id="tcount"></span>
+      <input type="search" id="q" placeholder="Search tests, samples, crew notes…" aria-label="Search tests"></div>
+    <div class="tablewrap tall"><table class="data" id="tbl">
+      <thead><tr>
+        <th class="sortable" data-k="test">Test</th><th class="sortable" data-k="pi">PI</th><th class="sortable" data-k="sample_label">Sample</th>
+        <th class="sortable" data-k="flow_direction">Flow</th><th class="sortable n" data-k="o2_initial_pct" data-dir="asc">O₂ %</th>
+        <th class="n">Air speeds, cm/s</th><th class="sortable" data-k="outcome">Outcome</th><th class="n">At</th><th>Crew notes</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </section>
+
+  <div class="about">
+    <section class="panel">
+      <div class="panel-h"><h2>How this data was built</h2></div>
+      <div class="panel-b"><ul class="method">
+        <li>Rows come from the six PI test matrices (Bhattacharjee, Ferkul, Fernandez-Pello, Miller, Olson, T'ien) in Appendix A.</li>
+        <li>The PDF's plain text layer scrambles decimals in these tables (<span class="mono">22.2 → "222 ."</span>), so cells were rebuilt from word positions inside the drawn table rules.</li>
+        <li>Each test becomes one point per air speed it was held at, at its calibrated starting O₂. Extinctions recorded only as a fan setting (pot ≤ 0.4, ≈ ≤ 1 cm/s) appear as ▼ at the lowest speed the flame survived.</li>
+        <li>Six physically impossible O₂ sensor readings in the source are excluded and flagged on their tests.</li>
+        <li>The ~120 <span class="mono">*_ProofSheet.pdf</span> files are photo contact sheets with no test conditions, so they are not used here.</li>
+      </ul></div>
+    </section>
+    <section class="panel">
+      <div class="panel-h"><h2>Automatic extraction check</h2><span class="meta">Claude API vs hand-checked records</span></div>
+      <div class="panel-b" style="padding-bottom:6px"><p class="muted" style="margin:0 0 10px;font-size:12.5px">The same 11 pages were read by Claude
+        from page images and scored field by field against these records, to test whether the method can extend to other investigations.</p></div>
+      <div class="tablewrap"><table class="data" style="cursor:default"><thead><tr><th>Model · input</th><th class="n">Tests</th><th>Printed values</th><th>Interpreted</th><th class="n">Bad O₂ flagged</th></tr></thead>
+        <tbody id="eval"><tr><td colspan="5" class="muted">No extraction runs yet.</td></tr></tbody></table></div>
+    </section>
+  </div>
+  </div>
+</main>
+
+<dialog id="dlg">
+  <div class="dlg-h">
+    <div class="title"><span id="dlg-title"></span><div class="sub" id="dlg-sub"></div></div>
+    <a id="dlg-pdf" target="_blank" rel="noopener">Open PDF ↗</a>
+    <button class="btn" id="dlg-close" aria-label="Close">Close</button>
+  </div>
+  <div class="dlg-b" id="dlg-body"></div>
+</dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
+const fmt = (n) => Number(n).toLocaleString("en-US");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const END = { extinguished: "went out", blowoff: "blown out", flow_off: "flow turned off", burned_out: "burned out",
+              no_extinction_reported: "burned, no extinction reported", no_flame: "no flame", unknown: "unknown" };
+const FLOWS = [["", "All"], ["opposed", "Opposed"], ["concurrent", "Concurrent"], ["stagnation", "Stagnation"]];
+const O2S = [["", "All"], ["-16", "< 16%"], ["16-18", "16–18%"], ["18-20", "18–20%"], ["20-", "≥ 20%"]];
+const STATE_DESC = {
+  burning: "The flame kept burning at this air speed.",
+  quenched_below: "Burned here, then went out when flow was lowered further.",
+  extinguished: "The flame went out at this air speed.",
+  blowoff: "Too much flow: the flame was blown off.",
+  no_sustained_flame: "Ignited only briefly or not at all.",
+};
+let TESTS = [], POINTS = [], LIMITS = [], flow = "", o2 = "", sortK = "o2_initial_pct", sortDir = 1;
+
+function seg(box, items, onPick) {
+  for (const [v, label] of items) {
+    const b = el("button", { type: "button", textContent: label });
+    b.dataset.v = v; b.onclick = () => { onPick(v); mark(box, v); load(); };
+    box.append(b);
+  }
+  mark(box, "");
+}
+function mark(box, v) { for (const b of box.children) b.classList.toggle("on", b.dataset.v === v); }
+
+function filters() {
+  const f = {}; const g = $("#f-group").value;
+  if (g) f.sample_group = g; if (flow) f.flow_direction = flow;
+  if (o2) { const [a, b] = o2.split("-"); if (a) f.o2_min = +a; if (b) f.o2_max = +b - 0.001; }
+  return new URLSearchParams(f).toString();
+}
+
+async function init() {
+  const fc = await fetch("/api/db/facets").then((r) => r.json());
+  for (const g of fc.sample_group) $("#f-group").append(el("option", { value: g, textContent: g }));
+  $("#f-group").onchange = load;
+  seg($("#f-flow"), FLOWS, (v) => (flow = v));
+  seg($("#f-o2"), O2S, (v) => (o2 = v));
+  $("#reset").onclick = () => { $("#f-group").value = ""; flow = o2 = ""; mark($("#f-flow"), ""); mark($("#f-o2"), ""); $("#q").value = ""; load(); };
+  $("#q").oninput = table;
+  for (const th of document.querySelectorAll("th.sortable")) th.onclick = () => {
+    const k = th.dataset.k; sortDir = sortK === k ? -sortDir : 1; sortK = k;
+    for (const o of document.querySelectorAll("th.sortable")) delete o.dataset.dir;
+    th.dataset.dir = sortDir > 0 ? "asc" : "desc"; table();
+  };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  load(); loadEval();
+}
+
+async function load() {
+  const q = filters();
+  const fq = q.replace(/(^|&)sample_group=[^&]*/, "");
+  const [obs, tests, lim] = await Promise.all([
+    fetch("/api/db/observations?" + q).then((r) => r.json()),
+    fetch("/api/db/tests?" + q).then((r) => r.json()),
+    fetch("/api/db/limits?" + fq).then((r) => r.json())]);
+  POINTS = obs.points; TESTS = tests.tests; LIMITS = lim.rows;
+  if (!$("#ds-records").dataset.set) {
+    $("#ds-records").dataset.set = 1;
+    $("#ds-records").innerHTML = `<b class="mono">${TESTS.length}</b> tests · <b class="mono">${POINTS.length}</b> flow points · 6 PI groups`;
+  }
+  draw();
+}
+
+function outcome(t) {
+  if (["brief", "none"].includes(t.ignition) || t.end_state === "no_flame") return "no_sustained_flame";
+  if (t.end_state === "blowoff") return "blowoff";
+  if (t.end_state === "extinguished") return t.ext_cm_s == null && t.ext_pot != null ? "quenched_below" : "extinguished";
+  if (t.ignition === "unknown" || t.end_state === "unknown") return "unknown";
+  return "burning";
+}
+function marker(state, size = 14) {
+  const st = WW.STATES[state];
+  if (!st) return `<svg viewBox="0 0 14 14" width="${size}" height="${size}"><circle cx="7" cy="7" r="3" fill="var(--faint)"/></svg>`;
+  const c = `var(${st.color})`;
+  const shapes = {
+    circle: `<circle cx="7" cy="7" r="5" fill="${c}"/>`,
+    "circle-open": `<circle cx="7" cy="7" r="4.5" fill="none" stroke="${c}" stroke-width="2"/>`,
+    "triangle-down": `<path d="M1.5 3h11L7 12.5z" fill="${c}"/>`,
+    "x-thin-open": `<path d="M2.5 2.5l9 9M11.5 2.5l-9 9" stroke="${c}" stroke-width="2"/>`,
+    diamond: `<path d="M7 1l6 6-6 6-6-6z" fill="${c}"/>`,
+  };
+  return `<svg viewBox="0 0 14 14" width="${size}" height="${size}" aria-hidden="true">${shapes[st.symbol]}</svg>`;
+}
+
+function draw() {
+  WW.flammabilityMap($("#map"), POINTS, { height: innerWidth > 1100 ? 640 : 440, legend: innerWidth <= 1100, onPick: (p) => openTest(TESTS.find((t) => t.id === p.id)) });
+  WW.o2Limits($("#limits"), LIMITS);
+  $("#count").innerHTML = `<b>${TESTS.length}</b> tests · <b>${POINTS.length}</b> points shown`;
+  $("#map-meta").textContent = `${POINTS.length} points · ${new Set(POINTS.map((p) => p.id)).size} tests`;
+  kpis(); legend(); breakdowns(); table();
+  const un = TESTS.filter((t) => !t.plotted);
+  $("#unplaced").textContent = un.length ? `${un.length} test${un.length > 1 ? "s" : ""} with no usable air speed or unknown outcome: ${un.map((t) => t.test).join(", ")}. They are still listed in the table.` : "Every test in this selection is plotted.";
+}
+
+function kpis() {
+  const sus = TESTS.filter((t) => t.ignition === "sustained" && t.o2_initial_pct != null).sort((a, b) => a.o2_initial_pct - b.o2_initial_pct)[0];
+  const fail = TESTS.filter((t) => ["brief", "none"].includes(t.ignition) && t.o2_initial_pct != null).sort((a, b) => b.o2_initial_pct - a.o2_initial_pct)[0];
+  const ext = POINTS.filter((p) => ["extinguished", "quenched_below", "blowoff"].includes(p.state)).length;
+  const o2s = TESTS.map((t) => t.o2_initial_pct).filter((v) => v != null);
+  const k = (key, v, unit, s) => `<div class="kpi"><div class="k">${key}</div><div class="v">${v}${unit ? `<small>${unit}</small>` : ""}</div><div class="s" title="${s}">${s}</div></div>`;
+  $("#kpis").innerHTML =
+    k("Tests shown", TESTS.length, "", `${POINTS.length} plotted flow points`) +
+    k("O₂ range tested", o2s.length ? `${Math.min(...o2s)}–${Math.max(...o2s)}` : "—", o2s.length ? "%" : "", "calibrated O₂ at start of test") +
+    k("Lowest O₂ that burned", sus ? sus.o2_initial_pct : "—", sus ? "%" : "", sus ? `${sus.test} · ${sus.sample_label}, ${sus.flow_direction}` : "none in this selection") +
+    k("Highest O₂ that didn't", fail ? fail.o2_initial_pct : "—", fail ? "%" : "", fail ? `${fail.test} · ${fail.sample_label}` : "every test here sustained a flame") +
+    k("Flame-out events", ext, "", "extinction, low-flow quench or blowoff");
+}
+
+function legend() {
+  const n = {}; for (const p of POINTS) n[p.state] = (n[p.state] || 0) + 1;
+  $("#legend").innerHTML = Object.entries(WW.STATES).map(([s, st]) =>
+    `<div class="li">${marker(s)}<div><b>${st.label}</b><span>${STATE_DESC[s]}</span></div><span class="num">${n[s] || 0}</span></div>`).join("");
+}
+
+function bars(box, counts) {
+  const max = Math.max(1, ...Object.values(counts));
+  box.innerHTML = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, v]) =>
+    `<span class="l" title="${k}">${k}</span><span class="t"><i style="width:${(100 * v / max).toFixed(1)}%"></i></span><span class="n">${v}</span>`).join("");
+}
+function breakdowns() {
+  const g = {}, f = {};
+  for (const t of TESTS) { g[t.sample_group || t.sample_label] = (g[t.sample_group || t.sample_label] || 0) + 1; f[t.flow_direction] = (f[t.flow_direction] || 0) + 1; }
+  bars($("#by-group"), g); bars($("#by-flow"), f);
+}
+
+function table() {
+  const q = $("#q").value.trim().toLowerCase();
+  let rows = TESTS.map((t) => ({ ...t, outcome: outcome(t) }));
+  if (q) rows = rows.filter((t) => [t.test, t.pi, t.sample_label, t.material_text, t.flow_direction, t.notes, END[t.end_state]].join(" ").toLowerCase().includes(q));
+  rows.sort((a, b) => {
+    const x = a[sortK], y = b[sortK];
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * sortDir;
+  });
+  $("#tcount").textContent = `${rows.length} of ${TESTS.length} · click a row for the source line`;
+  const tb = $("#rows"); tb.replaceChildren();
+  for (const t of rows) {
+    const at = t.ext_cm_s != null ? `${t.ext_cm_s} cm/s` : t.ext_pot != null ? `pot ${t.ext_pot}` : "";
+    const st = WW.STATES[t.outcome];
+    const badge = el("span", { className: "state" });
+    badge.innerHTML = `${marker(t.outcome, 12)}<span>${END[t.end_state] && t.outcome !== "no_sustained_flame" ? END[t.end_state] : st ? st.label.toLowerCase() : "unknown"}</span>`;
+    const tr = el("tr", {},
+      el("td", {}, el("b", { className: "mono", textContent: t.test })),
+      el("td", { className: "muted", textContent: t.pi }),
+      el("td", { className: "smp", textContent: t.sample_label }),
+      el("td", { textContent: t.flow_direction }),
+      el("td", { className: "n", textContent: t.o2_initial_pct ?? "—" }),
+      el("td", { className: "n", textContent: (t.air_speeds_cm_s || []).join(", ") || "—" }),
+      el("td", {}, badge),
+      el("td", { className: "n muted", textContent: at }),
+      el("td", { className: "wrap", textContent: (t.notes || "").slice(0, 150) + ((t.notes || "").length > 150 ? "…" : "") }));
+    tr.onclick = () => openTest(t);
+    tb.append(tr);
+  }
+}
+
+function openTest(t) {
+  if (!t) return;
+  $("#dlg-title").textContent = `${t.acronym} ${t.test} · ${t.sample_label}`;
+  $("#dlg-sub").textContent = `${t.pi} test matrix · ${t.date || ""} · Summary Report p. ${t.report_page} (PDF p. ${t.pdf_page}) · label confidence ${t.label_confidence}`;
+  $("#dlg-pdf").href = "/pdf/" + t.doc_path.split("/").map(encodeURIComponent).join("/") + `#page=${t.pdf_page}`;
+  const body = $("#dlg-body"); body.replaceChildren();
+  for (const f of t.flags || []) body.append(el("div", { className: "flag", textContent: "⚠ " + f }));
+  const kv = el("div", { className: "kv" });
+  const add = (k, v) => { if (v !== null && v !== undefined && v !== "") kv.append(el("div", { textContent: k }), el("div", { textContent: String(v) })); };
+  add("Material", t.material_text); add("Flow direction", t.flow_direction);
+  add("O₂ start → end", `${t.o2_initial_pct ?? "—"} → ${t.o2_final_pct ?? "—"} %`);
+  add("Air speeds", (t.air_speeds_cm_s || []).length ? t.air_speeds_cm_s.join(", ") + " cm/s" : "none usable");
+  add("Air display (as printed)", t.air_display); add("Fan display (as printed)", t.fan_display); add("Ignition", t.ignition);
+  add("Ended", (END[t.end_state] || t.end_state) + (t.ext_cm_s != null ? ` at ${t.ext_cm_s} cm/s` : t.ext_pot != null ? ` at pot ${t.ext_pot}` : ""));
+  add("CO₂ start → end", `${t.co2_initial_pct ?? "—"} → ${t.co2_final_pct ?? "—"} %`);
+  add("CO start → end", `${t.co_initial_ppm ?? "—"} → ${t.co_final_ppm ?? "—"} ppm`);
+  add("Crew notes", t.notes); if (t.label_note) add("Label note", t.label_note);
+  body.append(kv);
+  const src = `/api/page.png?path=${encodeURIComponent(t.doc_path)}&page=${t.pdf_page}`;
+  body.append(el("div", { className: "cap", textContent: "This row in the source table" }));
+  const rowImg = el("img", { className: "rowimg", alt: `Row ${t.test} of the test matrix`, src: src + `&row=${encodeURIComponent(t.test)}` });
+  rowImg.onerror = () => rowImg.parentElement.remove();
+  body.append(el("div", { className: "rowwrap" }, rowImg));
+  body.append(el("div", { className: "cap", textContent: "Full page" }));
+  body.append(el("img", { alt: `Test matrix page ${t.pdf_page}`, loading: "lazy", src }));
+  $("#dlg").showModal();
+}
+$("#dlg-close").onclick = () => $("#dlg").close();
+$("#dlg").addEventListener("click", (e) => { if (e.target === $("#dlg")) $("#dlg").close(); });
+
+async function loadEval() {
+  const r = await fetch("/api/db/eval").then((r) => r.json()).catch(() => ({ runs: [] }));
+  const runs = r.runs.filter((x) => x.scores);
+  if (!runs.length) return;
+  const tb = $("#eval"); tb.replaceChildren();
+  const pct = (v) => { const s = el("span", { className: "pct" }); s.innerHTML = `<span class="mono">${(v * 100).toFixed(1)}%</span><i><b style="width:${v * 100}%"></b></i>`; return s; };
+  for (const x of runs) {
+    const s = x.scores;
+    tb.append(el("tr", {}, el("td", { className: "mono", textContent: `${x.model.replace("claude-", "")} · ${x.variant}` }),
+      el("td", { className: "n", textContent: `${s.rows_found}/${s.rows_expected}` }),
+      el("td", {}, pct(s.transcription_acc)), el("td", {}, pct(s.interpretation_acc)), el("td", { className: "n", textContent: s.bad_o2_flagged })));
+  }
+}
+// ---------------- all-investigations view ----------------
+let ALL = [], ALLSUM = [], allInv = "", allLimit = 300, allLoaded = false;
+const PH = { solid: "solid", liquid: "liquid", gas: "gas", unknown: "—" };
+
+function setView(v) {
+  for (const b of $("#view").children) b.classList.toggle("on", b.dataset.v === v);
+  $("#view-all").hidden = v !== "all"; $("#view-bass").hidden = v !== "bass";
+  $("#view-note").textContent = v === "all" ? "Claude-extracted from scanned sheets and reports; BASS-II hand-verified" : "126 hand-verified tests from the BASS-II Summary Report";
+  try { localStorage.setItem("ww-view", v); } catch {}
+  if (v === "all" && !allLoaded) loadAll();
+  if (v === "bass") window.dispatchEvent(new Event("resize"));
+}
+for (const b of $("#view").children) b.onclick = () => setView(b.dataset.v);
+
+async function loadAll() {
+  allLoaded = true;
+  const r = await fetch("/api/db/all-tests").then((r) => r.json()).catch(() => ({ tests: [], summary: [] }));
+  ALL = r.tests; ALLSUM = r.summary;
+  for (const s of ALLSUM) $("#all-inv").append(el("option", { value: s.investigation, textContent: `${s.acronym} (${s.n})` }));
+  $("#all-inv").onchange = () => { allInv = $("#all-inv").value; allLimit = 300; drawAll(); };
+  $("#all-q").oninput = () => { allLimit = 300; allTable(); };
+  const nInv = ALLSUM.length, nVer = ALL.filter((t) => t.verified).length, nLow = ALL.filter((t) => t.confidence === "low").length;
+  const nO2 = ALL.filter((t) => t.o2_pct != null).length, nP = ALL.filter((t) => t.pressure_kpa != null).length;
+  const pct = (a) => ALL.length ? Math.round(100 * a / ALL.length) + "%" : "—";
+  const k = (key, v, sub) => `<div class="kpi"><div class="k">${key}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+  $("#all-kpis").innerHTML = k("Test records", fmt(ALL.length), `from ${nInv} investigations`) + k("O₂ stated", pct(nO2), `${fmt(nO2)} tests`) +
+    k("Pressure stated", pct(nP), `${fmt(nP)} tests`) + k("Hand-verified", fmt(nVer), "BASS-II matrix") +
+    k("Low confidence", fmt(nLow), "hard-to-read scans: check the source");
+  const models = [...new Set(ALL.filter((t) => !t.verified).map((t) => t.model))].join(", ");
+  $("#all-kv").innerHTML = `<div>Records</div><div><b class="mono">${fmt(ALL.length)}</b> tests · ${nInv} investigations</div>
+    <div>Sources</div><div>ACME scanned test sheets, FLEX / CFI droplet summaries, report test tables, BASS-II verified matrix</div>
+    <div>Extraction</div><div>${esc(models || "—")} reading page images and text; one shared schema</div>
+    <div>Files</div><div class="mono" style="font-size:11.5px">data/extract/all_tests.csv · .jsonl<br>data/extract/tests/&lt;investigation&gt;.csv</div>`;
+  drawAll();
+}
+
+function allFiltered() {
+  const q = $("#all-q").value.trim().toLowerCase();
+  return ALL.filter((t) => (!allInv || t.investigation === allInv) &&
+    (!q || [t.acronym, t.test_id, t.fuel, t.sample, t.outcome, t.notes, t.diluent].join(" ").toLowerCase().includes(q)));
+}
+
+function drawAll() {
+  $("#all-inv").value = allInv;
+  const rows = ALL.filter((t) => !allInv || t.investigation === allInv);
+  WW.conditionsMap($("#cmap"), rows, { height: innerWidth > 1100 ? 520 : 420, onPick: openAll });
+  $("#cmap-meta").textContent = `${allInv ? (ALLSUM.find((s) => s.investigation === allInv) || {}).acronym : "all investigations"} · ${rows.length} tests`;
+  const max = Math.max(1, ...ALLSUM.map((s) => s.n));
+  $("#invbars").innerHTML = ALLSUM.map((s) => `<button type="button" data-inv="${s.investigation}" class="${s.investigation === allInv ? "on" : ""}"
+      title="${esc(s.investigation)} · O₂ ${s.o2_min ?? "?"}–${s.o2_max ?? "?"}% · ${s.p_min ?? "?"}–${s.p_max ?? "?"} kPa · ${s.n_low} low-confidence">
+      <span class="l">${esc(s.acronym)}</span><span class="t"><i class="${s.n_verified ? "v" : ""}" style="width:${(100 * s.n / max).toFixed(1)}%"></i></span><span class="n">${s.n}</span></button>`).join("");
+  for (const b of $("#invbars").children) b.onclick = () => { allInv = allInv === b.dataset.inv ? "" : b.dataset.inv; allLimit = 300; drawAll(); };
+  allTable();
+}
+
+function allTable() {
+  const rows = allFiltered();
+  $("#all-count").textContent = `${fmt(rows.length)} of ${fmt(ALL.length)} · click a row for the source page`;
+  const tb = $("#all-rows"); tb.replaceChildren();
+  for (const t of rows.slice(0, allLimit)) {
+    const meas = (t.measurements || []).filter((m) => !/bottle|timer|valve/i.test(m.name)).slice(0, 2).map((m) => `${m.name} ${m.value ?? "—"}${m.unit ? " " + m.unit : ""}`).join(" · ");
+    const conf = t.verified ? '<span class="conf ver">verified</span>' : `<span class="conf ${t.confidence === "low" ? "low" : ""}">${esc(t.confidence)}</span>`;
+    const tr = el("tr", {});
+    tr.innerHTML = `<td>${esc(t.acronym)}</td><td><b class="mono">${esc(t.test_id)}</b></td>
+      <td class="fuel">${esc(t.fuel || "—")}<div class="muted" style="font-size:11.5px">${esc(PH[t.fuel_phase] || "")}${t.sample ? " · " + esc(t.sample).slice(0, 60) : ""}</div></td>
+      <td class="n">${t.o2_pct ?? "—"}</td><td class="n">${t.pressure_kpa ?? "—"}</td><td class="n">${t.flow_cm_s ?? "—"}</td><td class="n">${t.droplet_d0_mm ?? "—"}</td>
+      <td>${esc(t.ignited)}</td><td class="out">${esc(t.outcome || "—")}</td><td class="meas">${esc(meas)}</td>
+      <td class="src">${conf}<div>${esc((t.source_file || "").slice(0, 34))} p.${t.source_page ?? "?"}</div></td>`;
+    tr.onclick = () => openAll(t);
+    tb.append(tr);
+  }
+  const more = $("#all-more"); more.replaceChildren();
+  if (rows.length > allLimit) {
+    const b = el("button", { className: "linkbtn", type: "button", textContent: `Show ${Math.min(500, rows.length - allLimit)} more (${fmt(rows.length - allLimit)} hidden)` });
+    b.onclick = () => { allLimit += 500; allTable(); };
+    more.append(b);
+  } else more.textContent = "Download everything as CSV with the link in the Dataset panel.";
+}
+
+function openAll(t) {
+  if (!t) return;
+  $("#dlg-title").textContent = `${t.acronym} ${t.test_id} · ${t.fuel || ""}`;
+  $("#dlg-sub").textContent = `${t.investigation} · ${t.source_file} p.${t.source_page} · ${t.verified ? "hand-verified" : "Claude-extracted (" + t.model + "), confidence " + t.confidence}`;
+  const path = t.source_path;
+  $("#dlg-pdf").style.display = path ? "" : "none";
+  if (path) $("#dlg-pdf").href = "/pdf/" + path.split("/").map(encodeURIComponent).join("/") + `#page=${t.source_page}`;
+  const body = $("#dlg-body"); body.replaceChildren();
+  if (!t.verified && t.confidence === "low") body.append(el("div", { className: "flag", textContent: "⚠ Low confidence: the scan or handwriting was hard to read. Check the values against the page below." }));
+  const kv = el("div", { className: "kv" });
+  const add = (k, v) => { if (v !== null && v !== undefined && v !== "") kv.append(el("div", { textContent: k }), el("div", { textContent: String(v) })); };
+  add("Status", t.status); add("Date", t.date); add("Fuel", t.fuel); add("Fuel phase", t.fuel_phase); add("Sample / burner", t.sample);
+  add("O₂", t.o2_pct != null ? t.o2_pct + " %" : null); add("Diluent", t.diluent);
+  add("Pressure", t.pressure_kpa != null ? `${t.pressure_kpa} kPa${t.pressure_text ? " (" + t.pressure_text + ")" : ""}` : t.pressure_text);
+  add("Flow", t.flow_cm_s != null ? `${t.flow_cm_s} cm/s ${t.flow_direction !== "unknown" ? t.flow_direction : ""}` : null);
+  add("Fuel flow", t.fuel_flow); add("Initial droplet", t.droplet_d0_mm != null ? t.droplet_d0_mm + " mm" : null);
+  add("Gravity", (t.gravity || "").replace(/_/g, " ")); add("Ignited", t.ignited); add("Outcome", t.outcome);
+  for (const m of t.measurements || []) add(m.name, `${m.value ?? "—"}${m.unit ? " " + m.unit : ""}`);
+  add("Notes", t.notes);
+  body.append(kv);
+  if (path) {
+    body.append(el("div", { className: "cap", textContent: "Source page" }));
+    body.append(el("img", { alt: `${t.source_file} page ${t.source_page}`, loading: "lazy", src: `/api/page.png?path=${encodeURIComponent(path)}&page=${t.source_page}` }));
+  }
+  $("#dlg").showModal();
+}
+
+init();
+let startView = "all"; try { startView = localStorage.getItem("ww-view") || "all"; } catch {}
+setView(location.hash === "#bass" ? "bass" : startView);
+</script>
+</body>
+</html>

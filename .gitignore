@@ -1,0 +1,18 @@
+# Data: PDFs, indexes, caches, databases, logs (~3.8 GB) — local only
+data/
+
+# Secrets
+.env
+.env.*
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

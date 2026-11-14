@@ -1,0 +1,471 @@
+"""Web app for the PSI combustion RAG: question -> retrieval -> streamed, cited Claude answer.
+
+    python -m rag.server                       # binds to this machine's Tailscale IP, port 8000
+    python -m rag.server --host 127.0.0.1 --port 8080
+
+Endpoints
+  GET  /                      the single-page UI (rag/static/index.html)
+  GET  /api/investigations    investigations for the filter dropdown
+  POST /api/ask               {question, inv?, include_tests?, model?} -> Server-Sent Events:
+                                event: sources  data: [ {n, title, page, ...}, ... ]
+                                event: delta    data: "text"
+                                event: error    data: "message"
+                                event: done     data: {}
+                                event: chart    data: {type, title, points|rows, ...} (drawn from the DB)
+                                event: tests    data: [{id, test, page, ...}] (tests Claude looked at)
+  GET  /explore               interactive charts over the per-test database (rag/static/explore.html)
+  GET  /investigations, /gaps Claude summaries / mission ranking / knowledge gaps (data/summaries.json, rag.summarize)
+  GET  /api/summaries         that data;  GET /api/answer-eval  answer-quality evaluation (rag.eval_answers)
+  Answers are cached in data/answer_cache (replayed for free); live questions are rate-limited per visitor.
+  GET  /api/db/facets         filter values;  GET /api/db/observations, /api/db/tests, /api/db/limits
+  GET  /api/db/eval           extraction-eval summary (Claude API vs hand-checked gold)
+  GET  /api/page.png          ?path=data/pdfs/...&page=N -> that PDF page rendered as PNG
+  GET  /pdf/<path>            the raw PDF (inline)
+"""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import threading
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+from functools import lru_cache
+from pathlib import Path
+
+import anthropic
+import pymupdf
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
+
+from . import config, testdb
+from .answer import stream_answer
+from .chat import stream_with_tools
+from .retrieve import Retriever
+
+STATIC = Path(__file__).resolve().parent / "static"
+MODELS = {"claude-sonnet-5-5": "Sonnet 5.5", "claude-opus-5-5": "Opus 5.5"}
+
+state: dict = {}
+_search_lock = threading.Lock()  # the embedder / Chroma client are shared; keep searches serial
+
+# --- demo safety: answer cache + rate limits ------------------------------------------------
+# Answers are cached by (question, scope, model): repeated / rehearsed demo questions replay
+# instantly and cost nothing. Live (uncached) questions are rate-limited per visitor and per day,
+# so a public link cannot run up the API bill.
+CACHE_DIR = config.DATA / "answer_cache"
+LIMIT_PER_IP_HOUR = int(os.environ.get("WW_LIMIT_PER_IP_HOUR", "15"))
+LIMIT_PER_DAY = int(os.environ.get("WW_LIMIT_PER_DAY", "250"))
+_rate_lock = threading.Lock()
+_ip_hits: dict[str, deque] = defaultdict(deque)
+_day_hits: deque = deque()
+
+
+def _cache_key(req) -> str:
+    q = " ".join(req.question.lower().split()).rstrip("?.! ")
+    return hashlib.sha256(json.dumps([q, req.inv or "", req.include_tests, req.model]).encode()).hexdigest()[:24]
+
+
+def _client_ip(request) -> str:
+    # Behind Tailscale Funnel the real visitor is in X-Forwarded-For.
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "?")
+
+
+def _allow_live(ip: str) -> str | None:
+    """None if a live question is allowed, else a message saying why not."""
+    now = time.time()
+    with _rate_lock:
+        dq = _ip_hits[ip]
+        while dq and now - dq[0] > 3600:
+            dq.popleft()
+        while _day_hits and now - _day_hits[0] > 86400:
+            _day_hits.popleft()
+        if len(dq) >= LIMIT_PER_IP_HOUR:
+            return f"Live question limit reached ({LIMIT_PER_IP_HOUR} per hour per visitor). Example questions still work."
+        if len(_day_hits) >= LIMIT_PER_DAY:
+            return "The demo's daily live-question budget is used up. Example questions still work."
+        dq.append(now); _day_hits.append(now)
+    return None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    print(f"loading retriever ({config.EMBEDDER}, {config.RETRIEVAL_MODE}) ...", flush=True)
+    state["retriever"] = Retriever()
+    state["client"] = anthropic.Anthropic()
+    state["db"] = testdb.DB_PATH.exists()  # connections are opened per request (sqlite + threads)
+    invs = json.load(open(config.INVESTIGATIONS))
+    state["investigations"], state["corpus"] = _corpus_stats(invs)
+    print("ready", flush=True)
+    yield
+
+
+app = FastAPI(title="PSI Combustion RAG", lifespan=lifespan)
+
+
+def _year(date: str) -> str:
+    return date.strip()[-4:] if date and date.strip()[-4:].isdigit() else ""
+
+
+def _corpus_stats(invs):
+    """Per-investigation and total counts of documents, pages and indexed passages (for the UI)."""
+    docs, pages, chunks = {}, {}, {}
+    all_docs, all_pages, n_chunks = set(), set(), 0
+    for line in open(config.CHUNKS):
+        m = json.loads(line)["meta"]
+        n_chunks += 1
+        if m["doc_type"] == "profile":
+            continue
+        all_docs.add(m["doc_id"]); all_pages.add((m["doc_id"], m["page"]))
+        for acc in m["accessions"]:
+            docs.setdefault(acc, set()).add(m["doc_id"])
+            pages.setdefault(acc, set()).add((m["doc_id"], m["page"]))
+            chunks[acc] = chunks.get(acc, 0) + 1
+    out = []
+    for i in invs:
+        acc = i["Accession"]
+        start, end = _year(i.get("Investigation Start Date", "")), _year(i.get("Investigation End Date", ""))
+        out.append({"accession": acc, "acronym": i.get("Acronym") or "", "title": i["Title"].strip(),
+                    "subarea": (i.get("SubResearch Area") or "").strip(),
+                    "platform": (i.get("Flight Platform") or "").strip(),
+                    "years": f"{start}–{end}" if start and end and start != end else start or end,
+                    "n_docs": len(docs.get(acc, ())), "n_pages": len(pages.get(acc, ())),
+                    "n_passages": chunks.get(acc, 0)})
+    out.sort(key=lambda r: -r["n_pages"])
+    n_tests, n_all = 0, (0, 0)
+    if testdb.DB_PATH.exists():
+        con = testdb.connect()
+        n_tests = con.execute("SELECT COUNT(*) FROM tests").fetchone()[0]
+        try:
+            n_all = con.execute("SELECT COUNT(*), COUNT(DISTINCT investigation) FROM all_tests").fetchone()
+        except Exception:  # noqa: BLE001 - older database without the table
+            n_all = (0, 0)
+        con.close()
+    corpus = {"investigations": len(invs), "documents": len(all_docs), "pages": len(all_pages),
+              "passages": n_chunks, "flight_tests": n_tests, "all_tests": n_all[0], "all_tests_investigations": n_all[1],
+              "embedder": config.EMBEDDERS[config.EMBEDDER]["hf"].split("/")[-1],
+              "retrieval": config.RETRIEVAL_MODE, "top_k_docs": config.TOP_K_DOCS, "top_k_tests": config.TOP_K_TESTS}
+    return out, corpus
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=2000)
+    inv: str | None = None
+    include_tests: bool = True
+    model: str = config.LLM_MODEL
+
+
+def _sse(event: str, data) -> bytes:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+
+
+def _source_card(n: int, h) -> dict:
+    m = h.meta
+    body = h.text.partition("\n")[2] if m["doc_type"] != "profile" else h.text
+    return {
+        "n": n,
+        "accessions": m["accessions"],
+        "acronyms": m["acronyms"],
+        "title": m["title"],
+        "doc_type": m["doc_type"],
+        "path": m["path"],
+        "page": m["page"],
+        "sim": round(h.sim, 3) if h.sim is not None else None,
+        "snippet": " ".join(body.split())[:420],
+        "text": body,
+    }
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/investigations")
+def investigations():
+    return {"investigations": state["investigations"], "corpus": state["corpus"],
+            "models": [{"id": k, "label": v} for k, v in MODELS.items()],
+            "default_model": config.LLM_MODEL}
+
+
+@app.post("/api/ask")
+def ask(req: AskRequest, request: Request):
+    if req.model not in MODELS:
+        raise HTTPException(400, f"unknown model {req.model}")
+    known = {i["accession"] for i in state["investigations"]}
+    inv = req.inv or None
+    if inv and inv not in known:
+        raise HTTPException(400, f"unknown investigation {inv}")
+
+    key = _cache_key(req)
+    cached = CACHE_DIR / f"{key}.json"
+    if cached.exists():
+        def replay():
+            yield _sse("cached", {"saved": json.loads(cached.read_text()).get("saved")})
+            for ev, data in json.loads(cached.read_text())["events"]:
+                if ev == "delta":  # stream it back at a readable pace
+                    for i in range(0, len(data), 24):
+                        yield _sse("delta", data[i:i + 24]); time.sleep(0.012)
+                else:
+                    yield _sse(ev, data)
+            yield _sse("done", {})
+        return StreamingResponse(replay(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    local = not request.headers.get("x-forwarded-for") and request.client and \
+        request.client.host in ("127.0.0.1", "::1", state.get("host"))
+    why = None if local else _allow_live(_client_ip(request))  # this machine (evals, cache warm-up) is not limited
+    if why:
+        raise HTTPException(429, why)
+
+    def events():
+        log, ok = [], True
+        for ev, data in _live_events(req, inv):
+            log.append((ev, data)); ok = ok and ev != "error"
+            yield _sse(ev, data)
+        if ok and any(ev == "delta" for ev, _ in log):
+            CACHE_DIR.mkdir(exist_ok=True)
+            merged = []
+            for ev, data in log:  # store deltas merged: smaller files, same replay
+                if ev == "delta" and merged and merged[-1][0] == "delta":
+                    merged[-1][1] += data
+                else:
+                    merged.append([ev, data])
+            cached.write_text(json.dumps({"question": req.question, "inv": req.inv, "include_tests": req.include_tests,
+                                          "model": req.model, "saved": time.strftime("%Y-%m-%d %H:%M"), "events": merged}))
+        yield _sse("done", {})
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _live_events(req, inv):
+    """(event, data) pairs for one live question: sources, then streamed answer / charts / tests."""
+    try:
+        with _search_lock:
+            hits = state["retriever"].search(
+                req.question, accession=inv, k_tests=config.TOP_K_TESTS if req.include_tests else 0)
+    except Exception as e:  # noqa: BLE001
+        yield ("error", f"Retrieval failed: {e}")
+        return
+    yield ("sources", [_source_card(n, h) for n, h in enumerate(hits, 1)])
+    try:
+        if state["db"]:
+            gen = stream_with_tools(state["client"], testdb.connect(), req.question, hits, model=req.model)
+        elif hits:
+            gen = (("delta", t) for t in stream_answer(state["client"], req.question, hits, model=req.model))
+        else:
+            yield ("error", "No matching excerpts found.")
+            return
+        for event, data in gen:
+            yield (event, data)
+    except anthropic.AuthenticationError:
+        yield ("error", "No valid Anthropic credentials on the server (ANTHROPIC_API_KEY).")
+    except anthropic.RateLimitError:
+        yield ("error", "Rate limited by the Anthropic API; try again shortly.")
+    except anthropic.APIStatusError as e:
+        if "credit balance" in str(e.message).lower():
+            yield ("error", "Live answers are paused right now (the demo's API budget is used up). "
+                            "The example questions on the start page still work.")
+        else:
+            yield ("error", f"Anthropic API error {e.status_code}: {e.message}")
+    except anthropic.APIConnectionError:
+        yield ("error", "Could not reach the Anthropic API.")
+
+
+@app.get("/explore")
+def explore():
+    return FileResponse(STATIC / "explore.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/investigations")
+def investigations_page():
+    return FileResponse(STATIC / "investigations.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/gaps")
+def gaps_page():
+    return FileResponse(STATIC / "gaps.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/db/all-tests")
+def db_all_tests(investigation: str | None = None):
+    """Per-test records for every investigation (BASS-II verified, the rest Claude-extracted)."""
+    con = _db()
+    try:
+        return {"tests": testdb.query_all_tests(con, investigation), "summary": testdb.all_tests_summary(con)}
+    finally:
+        con.close()
+
+
+@app.get("/api/db/all-tests.csv")
+def db_all_tests_csv():
+    f = config.DATA / "extract/all_tests.csv"
+    if not f.exists():
+        raise HTTPException(404, "not extracted yet: python -m rag.extract_tests")
+    return FileResponse(f, media_type="text/csv", filename="willowisp_all_tests.csv")
+
+
+@app.get("/api/answer-eval")
+def answer_eval():
+    """Headline numbers from the retrieval eval (rag.evaluate) and answer-quality eval (rag.eval_answers)."""
+    out = {}
+    f = config.EVAL_DIR / "answers.json"
+    if f.exists():
+        out["answers"] = json.loads(f.read_text())["summary"]
+    f = config.EVAL_DIR / "results.json"
+    if f.exists():
+        r = json.loads(f.read_text())
+        key = f"{config.EMBEDDER} {config.RETRIEVAL_MODE}"
+        if key in r:
+            out["retrieval"] = {k: v for k, v in r[key].items() if k != "per_question"} | {"config": key, "questions": len(r[key]["per_question"])}
+    return out
+
+
+@app.get("/api/summaries")
+def summaries():
+    """Stored Claude summaries / rankings / coverage (made by rag.summarize), plus corpus counts."""
+    f = config.DATA / "summaries.json"
+    if not f.exists():
+        raise HTTPException(404, "summaries not generated yet: python -m rag.summarize")
+    data = json.loads(f.read_text())
+    counts = {i["accession"]: i for i in state["investigations"]}
+    for acc, s in data["investigations"].items():
+        c = counts.get(acc, {})
+        s.update({k: c.get(k) for k in ("n_docs", "n_pages", "years")})
+        s.pop("usage", None)
+    return data
+
+
+@app.get("/static/{name}")
+def static_file(name: str):
+    p = (STATIC / name).resolve()
+    if not p.is_relative_to(STATIC) or not p.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(p, headers={"Cache-Control": "no-cache"})
+
+
+def _db():
+    if not testdb.DB_PATH.exists():
+        raise HTTPException(503, "test database not built (python -m rag.testdb)")
+    return testdb.connect()
+
+
+def _filters(sample_group, flow_direction, o2_min, o2_max) -> dict:
+    return {"sample_group": sample_group, "flow_direction": flow_direction, "o2_min": o2_min, "o2_max": o2_max}
+
+
+@app.get("/api/db/facets")
+def db_facets():
+    return testdb.facets(_db()) | {"states": testdb.STATES, "state_labels": testdb.STATE_LABEL}
+
+
+@app.get("/api/db/observations")
+def db_observations(sample_group: str | None = None, flow_direction: str | None = None,
+                    o2_min: float | None = None, o2_max: float | None = None):
+    f = _filters(sample_group, flow_direction, o2_min, o2_max)
+    return {"points": testdb.query_observations(_db(), f)}
+
+
+@app.get("/api/db/tests")
+def db_tests(sample_group: str | None = None, flow_direction: str | None = None,
+             o2_min: float | None = None, o2_max: float | None = None):
+    con = _db()
+    rows = testdb.query_tests(con, _filters(sample_group, flow_direction, o2_min, o2_max), limit=1000)
+    plotted = {r[0] for r in con.execute("SELECT DISTINCT test_id FROM observations")}
+    return {"tests": [r | {"plotted": r["id"] in plotted} for r in rows]}
+
+
+@app.get("/api/db/limits")
+def db_limits(flow_direction: str | None = None, o2_min: float | None = None, o2_max: float | None = None):
+    return {"rows": testdb.limits_by_group(_db(), _filters(None, flow_direction, o2_min, o2_max))}
+
+
+@app.get("/api/db/eval")
+def db_eval():
+    rows = _db().execute("SELECT run_id, model, variant, input_tokens, output_tokens, scores FROM extraction_runs "
+                         "ORDER BY run_id").fetchall()
+    out = []
+    for r in rows:
+        sc = json.loads(r["scores"]) if r["scores"] else None
+        if sc:
+            sc = {k: v for k, v in sc.items() if k != "misses"} | {"n_misses": len(sc.get("misses", []))}
+        out.append({"run_id": r["run_id"], "model": r["model"], "variant": r["variant"],
+                    "input_tokens": r["input_tokens"], "output_tokens": r["output_tokens"], "scores": sc})
+    return {"runs": out}
+
+
+def _safe_pdf(path: str) -> Path:
+    p = (config.ROOT / path).resolve()
+    if not p.is_relative_to(config.PDF_DIR.resolve()) or p.suffix.lower() != ".pdf" or not p.is_file():
+        raise HTTPException(404, "not found")
+    return p
+
+
+@lru_cache(maxsize=256)
+def _render(path: Path, page: int) -> bytes:
+    with pymupdf.open(path) as doc:
+        if not 1 <= page <= len(doc):
+            raise HTTPException(404, "no such page")
+        return doc[page - 1].get_pixmap(dpi=120).tobytes("png")
+
+
+@lru_cache(maxsize=512)
+def _render_row(path: Path, page: int, test: str) -> bytes:
+    """Crop a test-matrix page to the table header + the row whose test-number cell is `test`."""
+    with pymupdf.open(path) as doc:
+        if not 1 <= page <= len(doc):
+            raise HTTPException(404, "no such page")
+        pg = doc[page - 1]
+        W = pg.rect.width
+        hits = [w for w in pg.get_text("words") if w[4] == test and w[0] < W * 0.25]
+        if not hits:
+            raise HTTPException(404, "row not found")
+        y0 = hits[0][1]
+        tabs = pg.find_tables().tables
+        x0, x1 = (tabs[0].bbox[0], tabs[0].bbox[2]) if tabs else (0, W)
+        # next row starts at the next test-number word below this one (or the table bottom)
+        below = sorted(w[1] for w in pg.get_text("words") if w[1] > y0 + 4 and w[0] < W * 0.25
+                       and abs(w[0] - hits[0][0]) < 6)
+        y1 = min(below[0] - 2 if below else y0 + 80, y0 + 110, tabs[0].bbox[3] if tabs else pg.rect.height)
+        clip = pymupdf.Rect(x0 - 2, y0 - 4, x1 + 2, y1)
+        return pg.get_pixmap(dpi=130, clip=clip).tobytes("png")
+
+
+@app.get("/api/page.png")
+def page_png(path: str = Query(...), page: int = Query(..., ge=1), row: str | None = Query(None, max_length=12)):
+    pdf = _safe_pdf(path)
+    img = _render_row(pdf, page, row) if row else _render(pdf, page)
+    return Response(img, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/pdf/{path:path}")
+def pdf(path: str):
+    p = _safe_pdf(path)
+    return FileResponse(p, media_type="application/pdf", content_disposition_type="inline", filename=p.name)
+
+
+def tailscale_ip() -> str | None:
+    try:
+        out = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=5)
+        return out.stdout.split()[0] if out.returncode == 0 and out.stdout.strip() else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def main():
+    import uvicorn
+    ap = argparse.ArgumentParser(description="Serve the PSI combustion RAG web app.")
+    ap.add_argument("--host", help="default: this machine's Tailscale IP (else 127.0.0.1)")
+    ap.add_argument("--port", type=int, default=8000)
+    a = ap.parse_args()
+    host = a.host or tailscale_ip() or "127.0.0.1"
+    state["host"] = host
+    print(f"serving on http://{host}:{a.port}", flush=True)
+    uvicorn.run(app, host=host, port=a.port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

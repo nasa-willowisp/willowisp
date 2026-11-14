@@ -1,0 +1,214 @@
+"""Answer loop with tools: retrieved excerpts + the per-test database (rag.testdb).
+
+Claude can call
+  query_tests            -> per-test records (conditions + outcome) as JSON
+  show_flammability_map  -> the server draws O2-vs-air-speed points from the DB (Claude never
+                            supplies plotted numbers, so a chart cannot contain invented data)
+  show_o2_limits         -> per sample type, lowest O2 with a sustained flame vs highest O2 that failed
+
+stream_with_tools() yields (event, data) tuples: ("delta", text), ("chart", spec), ("tests", [...]).
+"""
+import json
+
+import anthropic
+
+from . import config, testdb
+from .answer import SYSTEM as BASE_SYSTEM, format_context
+from .retrieve import Hit
+
+SYSTEM = BASE_SYSTEM + """
+
+You also have a database of individual flight tests with their exact conditions and outcomes. It currently covers BASS-II only (126 tests: PMMA sheets, slabs, rods, spherical sections, SIBAL cotton/fiberglass fabric, Nomex, a wax candle), transcribed from Appendix A of the BASS-II Summary Report and checked by hand. When a question involves test conditions, oxygen concentration, air flow, flammability or extinction limits, or comparing materials, call query_tests to read the relevant records, and call show_flammability_map (or show_o2_limits) so the reader sees the data as a chart. Charts are drawn by the server straight from the database. Pick filters that match the question; for a question about one O2 level, pass highlight_o2 and an O2 window around it rather than a single value.
+
+When you use database records, name the tests by ID (for example "BASS-II P12") so the reader can open them, and say that the records come from BASS-II's test matrices. Outcomes are short labels made from the crew notes; fan potentiometer ("pot") settings are not air speeds in cm/s, and pot 0.4 or lower corresponds to roughly 1 cm/s or less. For investigations other than BASS-II, use query_all_tests: per-test records for every PSI combustion investigation (ACME burners, FLEX / CFI droplets, Saffire, SPICE, SLICE and others), extracted automatically by Claude from scanned test sheets and report tables. These rows are unverified: say so when you rely on them, mention low-confidence rows as uncertain, and prefer the excerpts when they disagree. show_conditions_map draws those tests as O2 vs pressure, with the ISS cabin and the lunar/Mars exploration atmosphere marked."""
+
+FILTER_PROPS = {
+    "sample_group": {"type": "string", "description": "Sample class",
+                     "enum": ["Thin PMMA sheet (<1 mm)", "Thick PMMA slab (1-5 mm)", "PMMA rod", "PMMA spherical section",
+                              "Cotton/fiberglass fabric (SIBAL)", "Nomex fabric", "Wax candle"]},
+    "flow_direction": {"type": "string", "enum": ["opposed", "concurrent", "stagnation"],
+                       "description": "Air flow relative to flame spread"},
+    "o2_min": {"type": "number", "description": "Minimum calibrated initial O2, vol %"},
+    "o2_max": {"type": "number", "description": "Maximum calibrated initial O2, vol %"},
+    "ignition": {"type": "string", "enum": ["sustained", "brief", "none", "unknown"]},
+    "end_state": {"type": "string", "enum": ["extinguished", "blowoff", "flow_off", "burned_out",
+                                             "no_extinction_reported", "no_flame", "unknown"]},
+}
+FILTERS_SCHEMA = {"type": "object", "properties": FILTER_PROPS, "additionalProperties": False}
+
+TOOLS = [
+    {"name": "query_tests",
+     "description": "Return per-test records (sample, flow direction, O2 before/after, air speeds visited, ignition, "
+                    "how the flame ended and at what flow, crew notes, source page) matching the filters. "
+                    "Omit a filter to include everything. At most 80 records.",
+     "input_schema": {"type": "object", "properties": {"filters": FILTERS_SCHEMA}, "additionalProperties": False}},
+    {"name": "query_all_tests",
+     "description": "Per-test records for ANY PSI combustion investigation (not only BASS-II): test id, fuel, fuel phase, "
+                    "O2 %, pressure kPa, flow, initial droplet size, ignition, outcome, key measurements, notes, confidence, "
+                    "source page. Claude-extracted and unverified except BASS-II. At most 80 records.",
+     "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+         "investigation": {"type": "string", "description": "Acronym or accession, e.g. 'FLEX', 'ACME CFI-G', 'PSI-98'"},
+         "fuel_contains": {"type": "string", "description": "Case-insensitive substring of the fuel, e.g. 'heptane', 'PMMA'"},
+         "fuel_phase": {"type": "string", "enum": ["solid", "liquid", "gas"]},
+         "o2_min": {"type": "number"}, "o2_max": {"type": "number"},
+         "pressure_min_kpa": {"type": "number"}, "pressure_max_kpa": {"type": "number"}}}},
+    {"name": "show_conditions_map",
+     "description": "Show the reader a chart of tested conditions (O2 % vs pressure, log scale) for all investigations or the "
+                    "filtered set, coloured by fuel phase, with the ISS cabin and exploration atmosphere marked.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["title"], "properties": {
+         "title": {"type": "string"},
+         "investigation": {"type": "string"}, "fuel_contains": {"type": "string"},
+         "fuel_phase": {"type": "string", "enum": ["solid", "liquid", "gas"]}}}},
+    {"name": "show_flammability_map",
+     "description": "Show the reader a scatter chart of O2 concentration vs air speed, one point per (test, air speed), "
+                    "colored by what the flame did (sustained / went out / blown out / no sustained flame). "
+                    "Data comes from the database, filtered as given.",
+     "input_schema": {"type": "object", "properties": {
+         "title": {"type": "string", "description": "Short chart title"},
+         "filters": FILTERS_SCHEMA,
+         "highlight_o2": {"type": "number", "description": "Draw a reference line at this O2 %"},
+     }, "required": ["title"], "additionalProperties": False}},
+    {"name": "show_o2_limits",
+     "description": "Show the reader a chart comparing sample types: lowest O2 at which each sustained a flame and "
+                    "highest O2 at which it failed to, from the database.",
+     "input_schema": {"type": "object", "properties": {
+         "title": {"type": "string"}, "filters": FILTERS_SCHEMA,
+         "highlight_o2": {"type": "number"},
+     }, "required": ["title"], "additionalProperties": False}},
+]
+
+
+def _clean_filters(f) -> dict:
+    if not isinstance(f, dict):
+        return {}
+    out = {}
+    for k, v in f.items():
+        spec = FILTER_PROPS.get(k)
+        if spec is None or v is None:
+            continue
+        if spec["type"] == "number" and isinstance(v, (int, float)):
+            out[k] = float(v)
+        elif spec["type"] == "string" and isinstance(v, str) and v in spec.get("enum", [v]):
+            out[k] = v
+    return out
+
+
+def _test_ref(t: dict) -> dict:
+    return {"id": t["id"], "test": t["test"], "acronym": t["acronym"], "sample": t["sample_label"],
+            "path": t["doc_path"], "page": t["pdf_page"], "report_page": t["report_page"]}
+
+
+def _all_rows(con, args: dict) -> list[dict]:
+    rows = testdb.query_all_tests(con)
+    inv = str(args.get("investigation") or "").strip().lower()
+    if inv:
+        rows = [r for r in rows if inv in (r["investigation"].lower(), (r["acronym"] or "").lower())] or \
+               [r for r in rows if inv in (r["acronym"] or "").lower()]
+    if args.get("fuel_contains"):
+        f = str(args["fuel_contains"]).lower()
+        rows = [r for r in rows if f in (r["fuel"] or "").lower() or f in (r["sample"] or "").lower()]
+    if args.get("fuel_phase") in ("solid", "liquid", "gas"):
+        rows = [r for r in rows if r["fuel_phase"] == args["fuel_phase"]]
+    for key, col, op in (("o2_min", "o2_pct", ">="), ("o2_max", "o2_pct", "<="),
+                         ("pressure_min_kpa", "pressure_kpa", ">="), ("pressure_max_kpa", "pressure_kpa", "<=")):
+        v = args.get(key)
+        if isinstance(v, (int, float)):
+            rows = [r for r in rows if r[col] is not None and (r[col] >= v if op == ">=" else r[col] <= v)]
+    return rows
+
+
+def _all_ref(r: dict) -> dict:
+    return {"id": r["test_id"], "test": r["test_id"], "acronym": r["acronym"], "sample": r["fuel"] or "",
+            "path": r["source_path"], "page": r["source_page"]}
+
+
+def run_tool(con, name: str, args: dict):
+    """-> (tool_result_text, events) where events are (event, data) to send to the browser."""
+    if name == "query_all_tests":
+        rows = _all_rows(con, args)
+        keep = ("acronym", "test_id", "date", "status", "fuel", "fuel_phase", "sample", "o2_pct", "diluent", "pressure_kpa",
+                "flow_cm_s", "droplet_d0_mm", "gravity", "ignited", "outcome", "measurements", "confidence", "verified",
+                "source_file", "source_page")
+        compact = [{k: r[k] for k in keep} | {"notes": (r["notes"] or "")[:160]} for r in rows[:80]]
+        refs = [_all_ref(r) for r in rows[:80] if len(str(r["test_id"])) >= 3 and r["source_path"]]
+        return (json.dumps({"count": len(rows), "returned": len(compact), "tests": compact,
+                            "note": "Claude-extracted from scans/reports unless verified=true; check low-confidence rows."},
+                           ensure_ascii=False), [("tests", refs)] if refs else [])
+    if name == "show_conditions_map":
+        rows = _all_rows(con, args)
+        spec = {"type": "conditions_map", "title": str(args.get("title") or "")[:120],
+                "filters": {k: args[k] for k in ("investigation", "fuel_contains", "fuel_phase") if args.get(k)},
+                "tests": [{k: r[k] for k in ("investigation", "acronym", "test_id", "fuel", "fuel_phase", "o2_pct",
+                                             "pressure_kpa", "outcome", "verified", "source_path", "source_page")} for r in rows]}
+        both = sum(1 for r in rows if r["o2_pct"] is not None and r["pressure_kpa"] is not None)
+        return json.dumps({"tests": len(rows), "plotted": both, "note": "The reader now sees this chart above your answer."}), \
+            [("chart", spec)]
+    filters = _clean_filters(args.get("filters"))
+    if name == "query_tests":
+        rows = testdb.query_tests(con, filters, limit=80)
+        compact = [{k: r[k] for k in ("test", "sample_label", "sample_group", "flow_direction", "o2_initial_pct",
+                                      "o2_final_pct", "air_speeds_cm_s", "ignition", "end_state", "ext_cm_s", "ext_pot",
+                                      "no_blowoff_cm_s", "label_confidence", "report_page")}
+                   | {"notes": (r["notes"] or "")[:300], "flags": r["flags"]} for r in rows]
+        return (json.dumps({"filters": filters, "count": len(rows), "source": "BASS-II Summary Report "
+                            "(NASA/TM-20210011385) Appendix A test matrices", "tests": compact}, ensure_ascii=False),
+                [("tests", [_test_ref(r) for r in rows])])
+    if name == "show_flammability_map":
+        pts = testdb.query_observations(con, filters)
+        counts = {}
+        for p in pts:
+            counts[p["state"]] = counts.get(p["state"], 0) + 1
+        spec = {"type": "flammability_map", "title": str(args.get("title") or "")[:120], "filters": filters,
+                "highlight_o2": args.get("highlight_o2") if isinstance(args.get("highlight_o2"), (int, float)) else None,
+                "points": pts}
+        tests = {p["id"]: p for p in pts}
+        summary = {"plotted_points": len(pts), "tests": len(tests), "by_state": counts,
+                   "o2_range": [min((p["o2_pct"] for p in pts), default=None), max((p["o2_pct"] for p in pts), default=None)],
+                   "note": "The reader now sees this chart above your answer; refer to it."}
+        return json.dumps(summary), [("chart", spec), ("tests", [
+            {"id": p["id"], "test": p["test"], "acronym": p["acronym"], "sample": p["sample_label"],
+             "path": p["doc_path"], "page": p["pdf_page"]} for p in tests.values()])]
+    if name == "show_o2_limits":
+        rows = testdb.limits_by_group(con, filters)
+        spec = {"type": "o2_limits", "title": str(args.get("title") or "")[:120], "filters": filters,
+                "highlight_o2": args.get("highlight_o2") if isinstance(args.get("highlight_o2"), (int, float)) else None,
+                "rows": rows}
+        return json.dumps({"groups": rows, "note": "The reader now sees this chart above your answer."}), [("chart", spec)]
+    raise ValueError(f"unknown tool {name}")
+
+
+def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: list[Hit], model: str,
+                      max_rounds: int = 5):
+    user = (f"<excerpts>\n{format_context(hits)}\n</excerpts>\n\nQuestion: {question}" if hits
+            else f"(No document excerpts matched.)\n\nQuestion: {question}")
+    messages = [{"role": "user", "content": user}]
+    for _ in range(max_rounds):
+        with client.beta.messages.stream(
+            model=model, max_tokens=config.LLM_MAX_TOKENS, system=SYSTEM, tools=TOOLS, messages=messages,
+            output_config={"effort": config.LLM_EFFORT},
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+        ) as stream:
+            for text in stream.text_stream:
+                yield "delta", text
+            final = stream.get_final_message()
+        if final.stop_reason == "refusal":
+            yield "delta", "\n\n[The model declined to answer this question.]"
+            return
+        if final.stop_reason == "max_tokens":
+            yield "delta", "\n\n[Answer truncated at max_tokens.]"
+            return
+        uses = [b for b in final.content if b.type == "tool_use"]
+        if final.stop_reason != "tool_use" or not uses:
+            return
+        messages.append({"role": "assistant", "content": final.content})
+        results = []
+        for u in uses:
+            try:
+                text, events = run_tool(con, u.name, u.input if isinstance(u.input, dict) else {})
+                for ev in events:
+                    yield ev
+                results.append({"type": "tool_result", "tool_use_id": u.id, "content": text})
+            except Exception as e:  # noqa: BLE001 - report the tool failure to the model, keep going
+                results.append({"type": "tool_result", "tool_use_id": u.id, "content": f"Error: {e}", "is_error": True})
+        messages.append({"role": "user", "content": results})
+    yield "delta", "\n\n[Stopped after too many tool rounds.]"
