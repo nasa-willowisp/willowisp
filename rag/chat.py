@@ -12,6 +12,7 @@ stream_with_tools() yields (event, data) tuples: ("delta", text), ("chart", spec
 """
 import json
 import math
+import re
 
 import anthropic
 
@@ -39,6 +40,87 @@ How to answer a condition question. The asked-about condition is almost never te
 3. Give the nearest tests as a compact table: test, the axis values, outcome, burn time.
 4. End with a single sentence (not a list) on what the expectation rests on and what would change it, for example "This rests on ethane and butane at 0.51 bar; propane at 0.70 bar was not run." No caveats section.
 Keep the expectation grounded in the tests you cite; present it as what the neighbouring data suggest, not as a measured result. Write O2 and fuel mole fractions as percentages in the text and table (0.332 -> 33.2%), and pressures in bar with psi in brackets where the question used psi. If you filtered to one fuel or flame type, also check (with query_experiment_table) whether other fuels in the same experiment were tested closer to the asked-about pressure and O2, and mention them: they are often the only data near reduced-pressure, elevated-O2 conditions."""
+
+EVIDENCE_GUIDE = """
+
+Evidence map across experiments. Questions about a condition are rarely settled by one experiment: gas flames, burning droplets and solid samples each show a different side of it. After you have read the test records you need, call show_evidence_map once. It is an extra chart: still call show_conditions_chart for the single closest experiment exactly as described above, then show_evidence_map to put the tests you rely on from EVERY investigation that bears on the question on one oxygen-pressure map, with the asked-about condition marked. Use it whenever tests from two or more investigations are relevant; gather them generously with one selector per investigation (a window of oxygen and pressure around the condition, or the specific test ids you cite), and give each selector a few words saying why those tests matter. The server looks the tests up; you never supply their numbers. In the answer, refer to the map in one sentence and say what the experiments agree and disagree on."""
+
+EVIDENCE_TOOL = {
+    "name": "show_evidence_map",
+    "description": "Show the reader ONE map with tests gathered from several investigations: oxygen % against pressure, every test "
+                   "coloured by a common outcome (kept burning / went out / never lit) and shaped by fuel phase, with the asked-about "
+                   "condition marked. Give selectors; the server finds the matching tests in the database. Tests whose pressure was "
+                   "not recorded are drawn on a separate strip. ACME inverse-flame tests are left out (their O2 is a burner stream).",
+    "input_schema": {"type": "object", "additionalProperties": False, "required": ["title", "selectors"], "properties": {
+        "title": {"type": "string"},
+        "asked": {"type": "object", "additionalProperties": False, "properties": {
+            "o2_pct": {"type": ["number", "null"]}, "pressure_kpa": {"type": ["number", "null"]}, "label": {"type": "string"}}},
+        "selectors": {"type": "array", "maxItems": 10, "items": {"type": "object", "additionalProperties": False, "required": ["investigation"], "properties": {
+            "investigation": {"type": "string", "description": "Acronym or accession, e.g. 'ACME CFI-G', 'BASS-II', 'FLEX', 'PSI-98'"},
+            "test_ids": {"type": "array", "items": {"type": "string"}, "description": "Specific tests; omit to use the filters"},
+            "fuel_contains": {"type": "string"}, "o2_min": {"type": "number"}, "o2_max": {"type": "number"},
+            "pressure_min_kpa": {"type": "number"}, "pressure_max_kpa": {"type": "number"},
+            "why": {"type": "string", "description": "A few words: what these tests show for the question"}}}}}}}
+
+_BURNED = re.compile(r"shut.?off|flow terminated|until the flow was cut|flow off|time out|completion|burned out|no extinction|through test duration|sustained")
+_OUT = re.compile(r"extinguish|extinction|self-ext|blew|blowoff|quench|went out")
+_NONE = re.compile(r"no ignition|no flame|flash|no sustained|no apparent|abort|igniter only")
+
+
+def common_outcome(r: dict) -> str:
+    """One vocabulary across investigations: burned (kept burning until fuel, flow or the test ended), out (went out
+    or was blown out while it could have gone on), none (never held a flame), other (lit, ending not recorded)."""
+    text = (r.get("outcome") or "").lower()
+    if r.get("ignited") in ("no", "brief") or _NONE.search(text):
+        return "none"
+    if _BURNED.search(text) and "blew" not in text:
+        return "burned"
+    if _OUT.search(text):
+        return "out"
+    return "other"
+
+
+def evidence_map(con, args: dict):
+    asked = args.get("asked") if isinstance(args.get("asked"), dict) else {}
+    pts, groups, skipped_inverse, seen = [], [], 0, set()
+    for sel in (args.get("selectors") or [])[:10]:
+        if not isinstance(sel, dict):
+            continue
+        rows = _all_rows(con, {k: sel.get(k) for k in ("investigation", "fuel_contains", "o2_min", "o2_max", "pressure_min_kpa", "pressure_max_kpa")})
+        ids = {re.sub(r"\W", "", str(i)).upper() for i in sel.get("test_ids") or []}
+        if ids:
+            rows = [r for r in _all_rows(con, {"investigation": sel.get("investigation")}) if re.sub(r"\W", "", str(r["test_id"])).upper() in ids]
+        kept = []
+        for r in rows:
+            if "burner (oxidizer) stream" in (r.get("notes") or ""):
+                skipped_inverse += 1; continue
+            key = (r["investigation"], r["test_id"])
+            if r["o2_pct"] is None or key in seen:
+                continue
+            seen.add(key); kept.append(r)
+        kept = kept[:70]
+        for r in kept:
+            pts.append({"inv": r["investigation"], "acronym": r["acronym"], "test": r["test_id"], "fuel": r["fuel"], "phase": r["fuel_phase"] or "unknown",
+                        "o2": r["o2_pct"], "p": r["pressure_kpa"], "out": common_outcome(r), "outcome": r["outcome"] or "", "verified": bool(r["verified"]),
+                        "path": r["source_path"], "page": r["source_page"]})
+        if kept:
+            tally = {}
+            for r in kept:
+                tally[common_outcome(r)] = tally.get(common_outcome(r), 0) + 1
+            groups.append({"investigation": kept[0]["investigation"], "acronym": kept[0]["acronym"], "tests": len(kept),
+                           "fuel_phases": sorted({r["fuel_phase"] for r in kept if r["fuel_phase"]}), "outcomes": tally,
+                           "without_pressure": sum(1 for r in kept if not r["pressure_kpa"]), "why": str(sel.get("why") or "")[:120]})
+        else:
+            groups.append({"investigation": str(sel.get("investigation")), "tests": 0, "note": "no test with a recorded O2 matched this selector"})
+    num = lambda v: float(v) if isinstance(v, (int, float)) else None   # noqa: E731
+    spec = {"type": "evidence_map", "title": str(args.get("title") or "")[:120], "points": pts, "groups": [g for g in groups if g["tests"]],
+            "asked": {"o2": num(asked.get("o2_pct")), "p": num(asked.get("pressure_kpa")), "label": str(asked.get("label") or "Your question")[:80]}}
+    result = {"plotted_tests": len(pts), "investigations": groups, "inverse_flame_tests_left_out": skipped_inverse,
+              "outcome_key": {"burned": "kept burning until the fuel, flow or test ended", "out": "went out or was blown out", "none": "never held a flame",
+                              "other": "lit, ending not recorded"},
+              "note": "The reader now sees this map beside your answer. Different fuels and geometries share the map but not the physics: compare, do not pool."}
+    return result, spec
+
 
 def catalog() -> str:
     """One line per investigation (from data/summaries.json, rag.summarize), so the model can choose where to search."""
@@ -301,6 +383,9 @@ def _all_ref(r: dict) -> dict:
 
 def run_tool(con, name: str, args: dict):
     """-> (tool_result_text, events) where events are (event, data) to send to the browser."""
+    if name == "show_evidence_map":
+        result, spec = evidence_map(con, args)
+        return json.dumps(result, ensure_ascii=False, default=str), ([("chart", spec)] if spec["points"] else [])
     if name == "find_relevant_experiments":
         return json.dumps(find_relevant_experiments(con, args), ensure_ascii=False, default=str), []
     if name == "describe_experiment_table":
@@ -382,8 +467,8 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
             else f"(No document excerpts matched.)\n\nQuestion: {question}")
     messages = [{"role": "user", "content": user}]
     cat = catalog() if search else ""
-    system = SYSTEM + (SEARCH_GUIDE + cat if cat else "")
-    tools = TOOLS + ([SEARCH_TOOL] if cat else [])
+    system = SYSTEM + EVIDENCE_GUIDE + (SEARCH_GUIDE + cat if cat else "")
+    tools = TOOLS + [EVIDENCE_TOOL] + ([SEARCH_TOOL] if cat else [])
     known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
     for _ in range(max_rounds):
         with client.beta.messages.stream(

@@ -466,6 +466,21 @@ async function ask() {
 function addChart(turn, spec, testRefs) {
   const box = $(".charts", turn);
   turn.classList.add("has-charts");  // wide screens: answer left, chart right
+  if (spec.type === "evidence_map") {   // tests gathered from several experiments on the oxygen-pressure axes they share
+    const card = document.createElement("div"); card.className = "panel chartcard";
+    card.innerHTML = `<div class="panel-h"><h3></h3><span class="meta"></span></div><div class="panel-b"><div></div></div><div class="panel-f"></div>`;
+    $("h3", card).textContent = spec.title || "Evidence across experiments";
+    $(".meta", card).textContent = `${spec.groups.length} experiments · ${spec.points.length} tests`;
+    const f = $(".panel-f", card);
+    f.append("Color = what the flame did. Shape = which experiment. They share this map, not their physics: different fuels and hardware.");
+    spec.groups.forEach((g, i) => { const s = document.createElement("div"); s.style.marginTop = "3px"; const b = document.createElement("b");
+      b.textContent = `${(window.WW ? WW.EV_SYMBOLS[i % WW.EV_SYMBOLS.length][1] : "•")} ${g.acronym} (${g.tests})`; s.append(b, ` · ${(g.fuel_phases || []).join(", ") || "fuel"}` + (g.why ? " · " + g.why : "")); f.append(s); });
+    box.append(card);
+    if (!window.WW || !window.Plotly) return;
+    for (const t of spec.points) if (t.path) testRefs.set(t.test, { id: t.test, test: t.test, acronym: t.acronym, sample: t.fuel || "", path: t.path, page: t.page });
+    WW.evidenceMap($(".panel-b > div", card), spec, { height: innerWidth >= 1280 ? 400 : 420, onPick: (t) => openTestRef(testRefs.get(t.test)) });
+    return;
+  }
   const card = document.createElement("div");
   card.className = "panel chartcard";
   const fl = spec.filters || {}, f = [fl.sample_group, fl.investigation, fl.fuel_contains, fl.fuel_phase, fl.flow_direction && fl.flow_direction + " flow",

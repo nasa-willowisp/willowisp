@@ -458,5 +458,48 @@
     load();
   }
 
-  window.WW = { nearbyClips, STATES, PHASES, flammabilityMap, o2Limits, conditionsMap, conditions3d, conditionsSides, experimentChart, openExpRow };
+  // ---- evidence gathered from several experiments, on the two axes they share ---------------------------------
+  // spec.points: [{acronym, test, fuel, phase, o2, p (kPa or null), out: burned|out|none|other, outcome, verified}]
+  const EV_OUT = { burned: ["Kept burning", "--series-2"], out: ["Went out", "--series-1"], none: ["Never held a flame", "--neutral"], other: ["Lit, ending not recorded", "--faint"] };
+  const EV_SYMBOLS = [["circle", "●"], ["diamond", "◆"], ["square", "■"], ["triangle-up", "▲"], ["cross", "✚"], ["triangle-down", "▼"], ["star", "★"], ["hexagon", "⬢"]];
+  const EV_SHAPE = { gas: ["circle", "gas"], liquid: ["diamond", "liquid droplet"], solid: ["square", "solid"], unknown: ["cross", "fuel phase not stated"] };
+  function evidenceMap(el, spec, opts = {}) {
+    const pts = spec.points || [], asked = spec.asked || {};
+    const ps = pts.map((t) => t.p).filter((v) => v > 0).concat(asked.p > 0 ? [asked.p] : []);
+    const pmin = Math.min(40, ...ps), pmax = Math.max(120, ...ps), rail = pmin / 1.9;   // the strip for tests with no recorded pressure
+    const missing = pts.some((t) => !(t.p > 0));
+    const traces = [], order = (spec.groups || []).map((g) => g.investigation);   // shape = which experiment, in the order they are listed under the chart
+    for (const [k, [label, color]] of Object.entries(EV_OUT)) {
+      const g = pts.filter((t) => t.out === k);
+      if (!g.length) continue;
+      const c = css(color), hollow = k === "none";
+      traces.push({ type: "scatter", mode: "markers", name: `${label} (${g.length})`,
+        x: g.map((t) => t.o2 + ((hash(t.test + t.inv) % 9) - 4) * 0.035), y: g.map((t) => (t.p > 0 ? t.p * (1 + ((hash(t.inv + t.test) % 9) - 4) * 0.006) : rail)),
+        text: g.map((t) => `<b>${safe(t.acronym)} ${safe(t.test)}</b><br>${safe(t.fuel || "")} · ${EV_SHAPE[t.phase] ? EV_SHAPE[t.phase][1] : t.phase}` +
+          `<br>${sig(t.o2)}% O₂ · ${t.p > 0 ? sig(t.p) + " kPa (" + sig(t.p / 6.895) + " psi)" : "pressure not recorded"}<br>${safe(t.outcome || label)}` + (t.verified ? "" : "<br><i>read from a scan by Claude, unverified</i>")),
+        hovertemplate: "%{text}<extra></extra>",
+        marker: { size: 9, symbol: g.map((t) => EV_SYMBOLS[Math.max(0, order.indexOf(t.inv)) % EV_SYMBOLS.length][0] + (hollow ? "-open" : "")), color: c, opacity: 0.9,
+                  line: { color: hollow ? c : css("--panel"), width: hollow ? 1.8 : 1 } }, _points: g });
+    }
+    const warn = css("--warn");
+    if (asked.o2 != null && asked.p > 0) traces.push({ type: "scatter", mode: "markers+text", name: asked.label || "Your question", x: [asked.o2], y: [asked.p],
+      text: [asked.label || "Your question"], textposition: "top center", textfont: { color: css("--ink"), size: 12 }, hoverinfo: "skip",
+      marker: { symbol: "star", size: 18, color: warn, line: { color: css("--panel"), width: 1.5 } } });
+    const layout = baseLayout(opts.height || 430);
+    layout.xaxis.title = { text: "Oxygen around the flame, vol %" };
+    layout.yaxis.type = "log"; layout.yaxis.title = { text: "Pressure, kPa" };
+    const ticks = [20, 30, 50, 70, 100, 150, 200, 300, 500].filter((v) => v >= pmin * 0.9 && v <= pmax * 1.15);
+    layout.yaxis.tickvals = (missing ? [rail] : []).concat(ticks); layout.yaxis.ticktext = (missing ? ["not<br>recorded"] : []).concat(ticks.map(String));
+    layout.yaxis.range = [Math.log10((missing ? rail : pmin) / 1.25), Math.log10(pmax * 1.25)];
+    layout.shapes = []; layout.annotations = [];
+    if (missing) layout.shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, y0: pmin / 1.35, y1: pmin / 1.35, line: { color: css("--grid"), width: 1 } });
+    const line = { color: warn, width: 1.5, dash: "dot" };
+    if (asked.o2 != null) layout.shapes.push({ type: "line", yref: "paper", y0: 0, y1: 1, x0: asked.o2, x1: asked.o2, line });
+    if (asked.p > 0) layout.shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, y0: asked.p, y1: asked.p, line });
+    layout.legend.font.size = 11.5;
+    Plotly.react(el, traces, layout, CONFIG);
+    if (opts.onPick && !el._wwPick) { el._wwPick = true; el.on("plotly_click", (ev) => { const pt = ev.points && ev.points[0]; const t = pt && pt.data._points && pt.data._points[pt.pointIndex]; if (t) opts.onPick(t); }); }
+  }
+
+  window.WW = { evidenceMap, EV_SHAPE, EV_SYMBOLS, nearbyClips, STATES, PHASES, flammabilityMap, o2Limits, conditionsMap, conditions3d, conditionsSides, experimentChart, openExpRow };
 })();
