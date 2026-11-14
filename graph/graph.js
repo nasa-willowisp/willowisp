@@ -957,17 +957,15 @@
   const shown = (el) => el && !el.hidden && el.getClientRects().length > 0;
   // [target, title, text, where the note sits on its target]
   function helpItems() {
-    const tools = [shown($("#tour")) && "Tour slowly rotates through every measurement at once.", shown($("#addpoint")) && "Try your own point drops a point at any setting; the nearest real tests show what would likely happen there.",
-      shown($("#predict")) && "Prediction shading colors the chart with the outcome a model fitted to these tests expects at each setting."].filter(Boolean).join(" ");
     return [
-      [$(".controls"), "Choose what to look at", `Pick the experiment in the list (now: ${DS.title}). The chips filter the tests, and each color is one outcome: click a chip to hide or show it.`, "right"],
-      [$(".views"), "Views and tools", `Each tab puts a different pair of measurements on the two axes. ${tools}`, "right"],
-      [$("#stage"), "The chart", `${DS.lede} Drag to rotate. Click a dot to pin it and replay that test.` + (S.spread ? " Tests at the same setting are nudged apart so each one shows." : "") + (S.fieldOn && S.shadeNote ? " " + S.shadeNote : ""), "center"],
-      [$("#diagram"), "The experiment, drawn", "A schematic of the selected test, drawn from its recorded values. Click a dot on the chart and the test replays here; click the picture to pause. Flame size and color are illustrative.", "center"],
-      [$("#detail"), "Test details", "Every recorded value of the pinned test, plus camera frames when NASA's archive has them.", "center"],
-      [$("#sel"), "Summary", "How the tests now on the chart ended, counted.", "center"],
-      [$("#pc"), "Every measurement, side by side", "Each vertical line is one measurement; each test is a line crossing them all. Drag along any axis to keep only the tests in that range.", "center"],
-      [$("#tablebox"), "Table and sources", `The same data as a table. ${$(".foot").textContent}`, "below"],
+      [$(".controls"), "Pick & filter", "Choose an experiment. Click a chip or color to hide those tests.", "right"],
+      [$(".views"), "Change the view", "Each tab swaps the two axes." + (shown($("#predict")) ? " Shading = the model's guess." : ""), "right"],
+      [$("#stage"), "The chart", "One dot = one test flown in orbit. Color = what the flame did. Drag to rotate.", "center"],
+      [$("#diagram"), "The replay", "The selected test, drawn from its data. Click it to pause.", "center"],
+      [$("#detail"), "Test details", "Every recorded value of the pinned test.", "center"],
+      [$("#sel"), "Summary", "How the tests on the chart ended.", "center"],
+      [$("#pc"), "All measurements", "Drag along any axis to keep only that range.", "center"],
+      [$("#tablebox"), "Table & sources", "The same data as a table, with where it came from.", "below"],
     ].filter(([el]) => shown(el));
   }
   function closeHelp() { if (helpLayer) { helpLayer.remove(); helpLayer = null; } helpBtn.textContent = "?"; helpBtn.classList.remove("on"); helpTip.hidden = false; helpBtn.setAttribute("aria-expanded", "false"); }
@@ -982,11 +980,11 @@
       const r = el.getBoundingClientRect(), R = { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
       const ring = h("div", "help-ring"); Object.assign(ring.style, { left: R.x - 5 + "px", top: R.y - 5 + "px", width: R.w + 10 + "px", height: R.h + 10 + "px" });
       const card = h("div", "help-card"); card.innerHTML = "<b><i></i></b><p></p>"; card.querySelector("i").textContent = i + 1; card.querySelector("b").append(title); card.querySelector("p").textContent = text;
-      card.style.maxWidth = (where === "right" ? Math.min(470, R.w * .46) : where === "below" ? Math.min(620, R.w) : Math.max(230, Math.min(380, R.w - 28))) + "px";
+      card.style.maxWidth = (where === "below" ? 420 : Math.max(220, Math.min(300, R.w - 28))) + "px";
       helpLayer.append(ring, card);
       const w = card.offsetWidth, hh = card.offsetHeight;
-      const x = where === "right" ? R.x + R.w - w - 6 : where === "below" ? R.x : R.x + (R.w - w) / 2;
-      const y = where === "right" ? R.y + Math.max(2, (R.h - hh) / 2) : where === "below" ? R.y + R.h + 12 : R.y + Math.max(10, Math.min(R.h * .3, (R.h - hh) / 2));
+      const x = where === "right" ? R.x + R.w - w - 6 : where === "below" ? R.x : el.id === "stage" ? R.x + 70 : R.x + (R.w - w) / 2;
+      const y = where === "right" ? R.y + Math.max(2, (R.h - hh) / 2) : where === "below" ? R.y + R.h + 12 : el.id === "stage" ? R.y + 40 : R.y + Math.max(10, Math.min(R.h * .3, (R.h - hh) / 2));
       card.style.left = Math.max(8, x) + "px"; card.style.top = y + "px"; bottom = Math.max(bottom, y + hh + 24);
       const badge = h("span", "help-n", String(i + 1)); ring.append(badge);
       pairs.push({ ring, card, R });
@@ -1008,6 +1006,19 @@
       path.setAttribute("marker-end", "url(#help-arrow)"); svg.append(path); p.path = path;
       const on = (v) => { helpLayer.classList.toggle("focus", v); for (const el of [p.ring, p.card, path]) el.classList.toggle("hot", v); };
       p.card.onmouseenter = () => on(true); p.card.onmouseleave = () => on(false);
+    }
+    // "Click it!": a ring on one real dot, away from the notes; clicking the callout pins that test and replays it
+    const st = $("#stage"), cvR = cv.getBoundingClientRect(), cards = [...helpLayer.querySelectorAll(".help-card")].map((c) => c.getBoundingClientRect());
+    const free = (x, y) => !cards.some((c) => x > c.left - 30 && x < c.right + 30 && y > c.top - 30 && y < c.bottom + 30);
+    const cands = TESTS.filter((t) => t.sw > 0 && t.on && inType(t) && t.sx > 60 && t.sy > 60 && t.sx < cvR.width - 260 && t.sy < cvR.height - 70 && free(cvR.left + t.sx, cvR.top + t.sy));
+    const pick = cands.sort((a, b) => (b.r || 0) - (a.r || 0) || (b.dur || 0) - (a.dur || 0))[0];
+    if (pick && shown(st)) {
+      const x = cvR.left + scrollX + pick.sx, y = cvR.top + scrollY + pick.sy;
+      const ring = h("div", "help-dot"); Object.assign(ring.style, { left: x + "px", top: y + "px" });
+      const go = h("button", "help-go"); go.type = "button"; go.innerHTML = "<b>Click it!</b><span>Click any dot to watch its flame replay</span>";
+      Object.assign(go.style, { left: x + 26 + "px", top: y - 22 + "px" });
+      go.onclick = (e) => { e.stopPropagation(); closeHelp(); pin(pick); };
+      helpLayer.append(ring, go);
     }
     helpLayer.onclick = closeHelp;
     helpBtn.textContent = "×"; helpBtn.classList.add("on"); helpTip.hidden = true; helpBtn.setAttribute("aria-expanded", "true");

@@ -275,3 +275,13 @@ body.embed #help { display: none; }
 #helplayer.focus :is(.help-ring, .help-card, .help-wires path):not(.hot) { opacity: .22; }
 .help-ring.hot { border-color: var(--accent); border-style: solid; }
 .help-wires path.hot { stroke-dasharray: none; stroke-width: 2.2; }
+.help-card { font-size: 13.5px; }
+.help-dot { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2.5px solid #ffd27a; pointer-events: none;
+  box-shadow: 0 0 0 4px rgba(255, 210, 122, .25), 0 0 22px rgba(255, 180, 80, .7); animation: help-dot 1.4s ease-in-out infinite; }
+@keyframes help-dot { 50% { transform: scale(1.25); box-shadow: 0 0 0 9px rgba(255, 210, 122, 0), 0 0 30px rgba(255, 180, 80, .9); } }
+.help-go { position: absolute; display: grid; gap: 1px; text-align: left; padding: 8px 14px 9px 16px; border-radius: 14px 14px 14px 4px; cursor: pointer;
+  background: linear-gradient(160deg, #ffb45e, #f0792b); color: #1a0d05; border: 0; box-shadow: 0 10px 28px rgba(0,0,0,.5), 0 0 24px rgba(255, 154, 77, .45);
+  font: 500 12.5px var(--sans); animation: help-bob 1.4s ease-in-out infinite; }
+.help-go b { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.help-go:hover { filter: brightness(1.08); }
+@keyframes help-bob { 50% { transform: translateX(4px); } }
