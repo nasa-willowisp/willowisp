@@ -142,6 +142,23 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
 .composer .btn.primary { padding: 6px 14px; display: flex; gap: 8px; align-items: center; }
 .composer .btn.primary kbd { background: transparent; border-color: color-mix(in srgb, var(--bg) 40%, transparent); color: var(--bg); }
 
+/* Below the first screen: the written answer takes the left three quarters, its citations the right quarter
+   (they stay in view while the answer scrolls). Any charts the answer drew follow under the answer. */
+.thread > .turn { max-width: 1400px !important; }
+.turn .turn-body { display: grid !important; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) !important; gap: 16px 18px; align-items: start; max-width: none !important; }
+.turn .turn-main { display: contents; }
+.turn .answer { grid-column: 1; grid-row: 1; }
+.turn .sources-wrap { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 64px; max-height: calc(100vh - 84px); overflow-y: auto; scrollbar-width: thin; }
+.turn .charts, .turn.has-charts .charts { grid-column: 1; grid-row: 2; position: static; max-height: none; display: grid; margin: 0; }
+.turn.has-charts .charts > .chartcard { overflow: visible; }
+.sources { margin-top: 0; }
+.srow { grid-template-columns: 26px minmax(0, 1fr); gap: 8px; padding: 9px 12px; align-items: start; }
+.srow .t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12.5px; line-height: 1.35; }
+.srow .m { flex-wrap: wrap; white-space: normal; }
+.srow .m .faint { display: none; }
+.composer.split { display: block; }
+.composer.split form { max-width: 760px; margin: 0 auto; }
+.composer.split::before { content: none; }
 /* The question box: one slim, see-through row, so the page behind it stays visible. It turns solid while in use. */
 .composer { padding: 0 28px 12px; background: none; pointer-events: none; }
 .composer form { pointer-events: auto; display: flex; align-items: flex-end; max-width: 760px; border-radius: 14px;
@@ -352,12 +369,11 @@ function sourceRow(s) {
   const b = document.createElement("button");
   b.className = "srow"; b.type = "button"; b.dataset.n = s.n;
   const where = s.doc_type === "profile" ? "" : isTable(s) ? `part ${s.page}` : `p.${s.page}`;
-  const sim = s.sim != null ? Math.max(0, Math.min(1, s.sim)) : null;
   b.innerHTML = `<span class="n">[${s.n}]</span>
     <span style="min-width:0"><div class="t">${esc(s.title)}</div>
       <div class="m"><span class="tag">${esc(s.acronyms.join(", ") || s.accessions.join(", "))}</span><span>${esc(TYPE_LABEL[s.doc_type] || s.doc_type)}</span>${where ? `<span class="num">${where}</span>` : ""}
       <span class="faint" style="overflow:hidden;text-overflow:ellipsis">${esc(s.snippet.slice(0, 140))}</span></div></span>
-    <span class="sim">${sim != null ? `sim ${sim.toFixed(2)}<i><b style="width:${(sim * 100).toFixed(0)}%"></b></i>` : ""}</span>`;
+`;
   b.onclick = () => openSource(s);
   return b;
 }
@@ -367,7 +383,7 @@ const isTable = s => s.doc_type === "data_table" || s.doc_type === "test_table";
 function openSource(s) {
   $("#dlg-title").textContent = `[${s.n}] ${s.title}`;
   $("#dlg-sub").textContent = `${s.acronyms.join(", ")} · ${TYPE_LABEL[s.doc_type] || s.doc_type}` +
-    (s.path ? ` · ${isTable(s) ? "part" : "page"} ${s.page} · ${s.path.split("/").pop()}` : "") + (s.sim != null ? ` · similarity ${s.sim.toFixed(2)}` : "");
+    (s.path ? ` · ${isTable(s) ? "part" : "page"} ${s.page} · ${s.path.split("/").pop()}` : "");
   const body = $("#dlg-body");
   body.innerHTML = "";
   $("#dlg-pdf").textContent = "Open PDF ↗";
@@ -620,7 +636,7 @@ function showSources(turn, sources) {
   if (!sources.length) return;
   const nInv = new Set(sources.flatMap(s => s.accessions)).size;
   wrap.innerHTML = `<div class="panel sources"><div class="panel-h"><h3>Sources</h3>
-    <span class="meta">${sources.length} excerpts · ${nInv} investigation${nInv > 1 ? "s" : ""} · cosine similarity</span></div>
+    <span class="meta">${sources.length}</span></div>
     <div class="list collapsed"></div>${sources.length > 6 ? '<div class="panel-f"><button type="button" class="linkbtn">Show all ' + sources.length + "</button></div>" : ""}</div>`;
   const list = $(".list", wrap);
   sources.forEach(s => list.append(sourceRow(s)));
