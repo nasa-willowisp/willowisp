@@ -1,0 +1,324 @@
+"""One detail table per experiment, with that experiment's own columns (in data/tests.db).
+
+all_tests squeezes every investigation into 29 shared columns. These tables keep everything:
+  exp_psi_10, exp_psi_159   team-preprocessed files in data_preprocessed/ (NASA table + values derived from
+                            raw sensor data, NASA's Chamber Calculator and the Kim et al. 2023 paper)
+  exp_psi_<n>               NASA's PSI experimental table for every other investigation (data/psi_tables)
+Each row has all_tests_id, the matching test_id in all_tests (NULL for per-day / summary tables).
+
+Catalog tables: exp_tables (one row per detail table) and exp_columns (each column: original header,
+SQL name, type, sentinel strings such as RAMP that were stored as NULL, and a description).
+
+Used by rag.testdb (build), rag.chat (describe / query / 3D chart tools) and rag.server.
+"""
+import csv
+import json
+import math
+import re
+
+from . import config
+from .psi_tables import TABLES, read
+
+PRE_DIR = config.ROOT / "data_preprocessed"
+PREPROCESSED = {"PSI-10": "psi-10.csv", "PSI-159": "psi-159.csv"}
+
+# What the shared columns of the preprocessed files mean (from data_preprocessed/psi-results-README.md).
+_PRE_COMMON = {
+    "X_ambient before": "Chamber mole fraction before the test: O2 for Normal flames, fuel for Inverse flames",
+    "X_ambient after": "Chamber mole fraction after the test: O2 for Normal flames, fuel for Inverse flames",
+    "X_ambient (init)": "Chamber mole fraction at start: O2 for Normal flames, C2H4 for Inverse flames",
+    "X_ambient (final)": "Chamber mole fraction at end: O2 for Normal flames, C2H4 for Inverse flames",
+    "X_burner": "Mole fraction in the burner stream: fuel for Normal flames, O2 for Inverse flames (inverse O2 is NOT a chamber atmosphere)",
+    "m_reactant (mg/s)": "Burner reactant mass flow: fuel for Normal flames, O2 for Inverse flames",
+    "approx p (bar)": "Chamber pressure, bar",
+    "Tad (K)": "Adiabatic flame temperature, computed (not measured)",
+    "Zst": "Stoichiometric mixture fraction, computed",
+    "mean Zst": "Stoichiometric mixture fraction, computed",
+    "in_table": "yes = row is in NASA's experimental table; no = found only in raw files / Chamber Calculator",
+    "ops_ignite": "Ignition call by the operations team (Chamber Calculator)",
+    "ignited_raw": "Ignition from raw sensor data: yes / no sustained flame / brief or igniter only",
+    "flame_duration_s": "Longest continuous flame (PMT light) duration, s, from raw data",
+    "n_flame_segments": "Number of separate flame periods (re-ignitions)",
+    "flame_span_s": "First ignition to last flame-out, s, when the flame re-ignited",
+    "flow_duration_s": "Time the burner flow setpoint was above zero, s",
+    "flame_out_minus_flow_off_s": "Last flame-out minus flow cut, s; negative = went out while flow was on",
+    "end_type_raw": "SE = self-extinguished while flow was on; FT = burned until the flow was cut (raw data)",
+    "end_detail": "Why the end type was assigned",
+    "burner_T_peak_C": "Peak burner thermocouple temperature, °C (raw data)",
+    "burner_T_at_flame_out_C": "Burner temperature at the last flame-out, °C",
+    "pmt_saturated": "PMT channels saturated for most of the flame",
+    "calc_X_ambient_start": "Chamber composition at start, operations-team calculation (O2 for Normal, fuel for Inverse)",
+    "calc_p_start_psia": "Chamber pressure at start, psia (operations team)",
+    "table_vs_raw": "Where NASA's table and the raw data disagree",
+    "raw_notes": "Caveats about the raw files",
+    "Cool flame?": "Cool flame observed (NASA table): yes/no with PCI code",
+    "Hot ignition": "Hot-flame ignition (NASA table): Yes / No / flash",
+    "burn time (sec)": "Burn time from NASA's table, s",
+    "Self-ext or flow term": "SE = self-extinguished, FT = flow terminated (NASA table)",
+    "paper_cool_flame_duration_s": "Cool-flame duration from Kim et al. 2023, s (';' separates repeats)",
+    "paper_r_hot_flame_mm": "Hot-flame radius, mm (Kim et al. 2023)",
+    "paper_r_cool_flame_mm": "Cool-flame radius, mm (Kim et al. 2023)",
+    "paper_Z_cf": "Mixture fraction at the cool flame (Kim et al. 2023)",
+    "m_reactant_at_out_mg_s": "Measured reactant flow just before flame-out, mg/s (fills RAMP rows)",
+    "flow_profile": "constant or ramped measured flow",
+    "outcome_raw": "Plain-language outcome from the raw-data columns: no sustained flame / brief flame or igniter only / "
+                   "self-extinguished / burned until flow was cut. Best column to color charts by",
+}
+
+_NUM = re.compile(r"\s*[~≈]?\s*[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?\s*")
+
+
+def _num(v):
+    return float(v.replace("~", "").replace("≈", "")) if v is not None and _NUM.fullmatch(v) else None
+
+
+def _sql_name(s: str, used: set) -> str:
+    n = re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_") or "col"
+    if n[0].isdigit():
+        n = "c_" + n
+    if n in {"all_tests_id", "row_n"}:
+        n += "_src"
+    base, i = n, 2
+    while n in used:
+        n, i = f"{base}_{i}", i + 1
+    used.add(n)
+    return n
+
+
+def _link_ids(acc: str, rows: list[dict]) -> list:
+    """The all_tests test_id each row corresponds to (mirrors rag.psi_tables), or None."""
+    def g(r, k):
+        return (r.get(k) or "").strip()
+    out, seen, k = [], {}, {}
+    for r in rows:
+        tid = None
+        try:
+            if acc in PREPROCESSED:
+                tid = g(r, "test_id") or None
+            elif acc == "PSI-69" and g(r, "FLEX Test #"):
+                tid = f"FLEX-{int(float(g(r, 'FLEX Test #'))):03d}"
+            elif acc == "PSI-39" and g(r, "Flex Number"):
+                tid = f"FLEX-{int(float(g(r, 'Flex Number')))}"
+            elif acc in ("PSI-98", "PSI-99", "PSI-100"):
+                sid = g(r, "Sample Number")
+                tid = sid if sid and not sid.startswith("Note") and "flow visulation" not in g(r, "Material").lower() else None
+            elif acc == "PSI-101" and g(r, "SAME Test #"):
+                tid = f"SAME-R {g(r, 'SAME Test #')}"
+            elif acc == "PSI-102" and g(r, "Sample #"):
+                tid = f"SAME sample {g(r, 'Sample #')}"
+            elif acc == "PSI-26" and g(r, "Test #"):
+                tid = f"Test {g(r, 'Test #')} (as run {g(r, 'As Run Test #')})"
+            elif acc == "PSI-25":
+                tid = g(r, "Test #") or None
+            elif acc == "PSI-107" and g(r, "GMT date"):
+                sig = tuple(r.values())
+                if sig in seen:
+                    tid = seen[sig]
+                else:
+                    base = f"GMT{int(float(g(r, 'GMT date'))):03d}-{g(r, 'GMT ignition')}"
+                    k[base] = k.get(base, 0) + 1
+                    tid = seen[sig] = f"{base}#{k[base]}"
+        except ValueError:
+            tid = None
+        out.append(tid)
+    return out
+
+
+def _sources():
+    """[(accession, source label, [file names], rows)] for every experiment with a table."""
+    out = []
+    if not TABLES.exists():
+        return out
+    for d in sorted((p for p in TABLES.iterdir() if p.is_dir()), key=lambda p: int(p.name.split("-")[1])):
+        acc = d.name
+        if acc in PREPROCESSED and (PRE_DIR / PREPROCESSED[acc]).exists():
+            f = PRE_DIR / PREPROCESSED[acc]
+            rows = [{(k or "").strip(): (v or "").strip() for k, v in r.items() if k}
+                    for r in csv.DictReader(open(f, encoding="utf-8-sig"))]
+            for r in rows:  # one plain-language outcome from the raw-data columns, for coloring charts
+                ig, end = r.get("ignited_raw", ""), r.get("end_type_raw", "")
+                r["outcome_raw"] = ("no sustained flame" if ig == "no sustained flame" else "brief flame / igniter only"
+                                    if ig.startswith("brief") else "self-extinguished" if end == "SE"
+                                    else "burned until flow was cut" if end == "FT" else "flame, end not recorded"
+                                    if ig == "yes" else "")
+            out.append((acc, "team-preprocessed: NASA table + raw sensor data + Chamber Calculator + Kim et al. 2023",
+                        [f"data_preprocessed/{f.name}"], [r for r in rows if any(r.values())]))
+        else:
+            parts = read(acc)
+            rows = [r | ({"source_table": name} if len(parts) > 1 else {}) for name, rs in parts for r in rs]
+            out.append((acc, "NASA PSI experimental table", [f"data/psi_tables/{acc}/{n}" for n, _ in parts], rows))
+    return out
+
+
+# --------------------------------------------------------------------------- build
+def build(con) -> list[str]:
+    con.execute("CREATE TABLE exp_tables (investigation TEXT PRIMARY KEY, acronym TEXT, table_name TEXT, source TEXT, "
+                "files TEXT, n_rows INTEGER, n_cols INTEGER, n_linked INTEGER)")
+    con.execute("CREATE TABLE exp_columns (table_name TEXT, column_name TEXT, original TEXT, type TEXT, n_filled INTEGER, "
+                "sentinels TEXT, description TEXT, position INTEGER)")
+    acr = {i["Accession"]: i.get("Acronym") or i["Accession"] for i in json.load(open(config.INVESTIGATIONS))}
+    known = {r[0] for r in con.execute("SELECT test_id FROM all_tests")}
+    report = []
+    for acc, source, files, rows in _sources():
+        table = "exp_" + acc.lower().replace("-", "_")
+        headers = list(dict.fromkeys(k for r in rows for k in r))
+        used, cols = set(), []
+        for pos, h in enumerate(headers):
+            vals = [r.get(h, "") for r in rows if r.get(h, "")]
+            nums = [v for v in vals if _num(v) is not None]
+            numeric = bool(nums) and len(nums) >= 0.9 * len(vals)
+            sentinels = sorted({v for v in vals if _num(v) is None})[:8] if numeric else []
+            cols.append((h, _sql_name(h, used), "REAL" if numeric else "TEXT", len(vals), sentinels, pos))
+        con.execute(f"CREATE TABLE {table} (row_n INTEGER PRIMARY KEY, all_tests_id TEXT, "
+                    + ", ".join(f"{c[1]} {c[2]}" for c in cols) + ")")
+        links = _link_ids(acc, rows)
+        for i, (r, link) in enumerate(zip(rows, links), 1):
+            vals = [(_num(r.get(h, "")) if t == "REAL" else (r.get(h, "") or None)) for h, _, t, *_ in cols]
+            con.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * (len(cols) + 2))})",
+                        [i, link if link in known else None] + vals)
+        for h, n, t, filled, sent, pos in cols:
+            con.execute("INSERT INTO exp_columns VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (table, n, h, "number" if t == "REAL" else "text", filled, json.dumps(sent),
+                         _PRE_COMMON.get(h) if acc in PREPROCESSED else None, pos))
+        n_linked = sum(1 for x in links if x in known)
+        con.execute("INSERT INTO exp_tables VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (acc, acr.get(acc, acc), table, source, json.dumps(files), len(rows), len(cols), n_linked))
+        report.append(f"{table:14} {len(rows):4} rows · {len(cols):3} columns · {n_linked:4} linked to all_tests · {source[:40]}")
+    return report
+
+
+# --------------------------------------------------------------------------- read side
+def resolve(con, investigation: str):
+    """exp_tables row for an accession ('PSI-159') or acronym ('CFI-G', 'ACME CFI-G'), or None."""
+    q = (investigation or "").strip().lower()
+    rows = [dict(r) for r in con.execute("SELECT * FROM exp_tables")]
+    for r in rows:
+        if q in (r["investigation"].lower(), r["acronym"].lower()):
+            return r
+    hits = [r for r in rows if q and q in r["acronym"].lower()]
+    return hits[0] if len(hits) == 1 else None
+
+
+def columns(con, table: str) -> list[dict]:
+    return [dict(r) for r in con.execute("SELECT * FROM exp_columns WHERE table_name = ? ORDER BY position", (table,))]
+
+
+def list_tables(con) -> list[dict]:
+    return [dict(r) | {"files": json.loads(r["files"])} for r in con.execute(
+        "SELECT * FROM exp_tables ORDER BY CAST(substr(investigation, 5) AS INTEGER)")]
+
+
+def describe(con, investigation: str) -> dict:
+    t = resolve(con, investigation)
+    if not t:
+        return {"error": f"no experiment table for {investigation!r}",
+                "available": [f"{r['investigation']} ({r['acronym']})" for r in list_tables(con)]}
+    out = []
+    for c in columns(con, t["table_name"]):
+        d = {"column": c["column_name"], "original": c["original"], "type": c["type"], "filled": c["n_filled"]}
+        if c["description"]:
+            d["meaning"] = c["description"]
+        if c["type"] == "number":
+            lo, hi = con.execute(f"SELECT MIN({c['column_name']}), MAX({c['column_name']}) FROM {t['table_name']}").fetchone()
+            d["range"] = [lo, hi]
+            if json.loads(c["sentinels"]):
+                d["text_values_stored_as_null"] = json.loads(c["sentinels"])
+        else:
+            d["values"] = [v for (v,) in con.execute(
+                f"SELECT {c['column_name']} FROM {t['table_name']} WHERE {c['column_name']} IS NOT NULL "
+                f"GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 8")]
+        out.append(d)
+    return {"investigation": t["investigation"], "acronym": t["acronym"], "table": t["table_name"], "source": t["source"],
+            "rows": t["n_rows"], "columns": out}
+
+
+OPS = {"=": "=", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">=", "contains": "LIKE", "is_null": "IS NULL",
+       "not_null": "IS NOT NULL"}
+
+
+def _where(cols: dict, filters) -> tuple[str, list]:
+    parts, params = [], []
+    for f in filters or []:
+        c, op, v = f.get("column"), f.get("op", "="), f.get("value")
+        if c not in cols or op not in OPS:
+            raise ValueError(f"bad filter {f!r}: column must be one of the table's columns and op one of {list(OPS)}")
+        if op in ("is_null", "not_null"):
+            parts.append(f"{c} {OPS[op]}")
+        elif op == "contains":
+            parts.append(f"{c} LIKE ?"); params.append(f"%{v}%")
+        elif cols[c] == "text" and op in ("=", "!="):
+            parts.append(f"{c} {op} ? COLLATE NOCASE"); params.append(str(v))
+        else:
+            parts.append(f"{c} {op} ?"); params.append(v)
+    return (" AND ".join(parts) or "1=1"), params
+
+
+def query(con, investigation: str, cols=None, filters=None, order_by=None, descending=False, limit=60) -> dict:
+    t = resolve(con, investigation)
+    if not t:
+        return describe(con, investigation)
+    meta = {c["column_name"]: c["type"] for c in columns(con, t["table_name"])}
+    cols = [c for c in (cols or []) if c in meta]
+    if not cols:
+        return {"error": "pass columns (see describe_experiment_table)", **describe(con, investigation)}
+    where, params = _where(meta, filters)
+    order = f" ORDER BY {order_by} {'DESC' if descending else 'ASC'}" if order_by in meta else ""
+    limit = max(1, min(int(limit or 60), 150))
+    sql = f"SELECT all_tests_id, {', '.join(cols)} FROM {t['table_name']} WHERE {where}{order}"
+    n = con.execute(f"SELECT COUNT(*) FROM {t['table_name']} WHERE {where}", params).fetchone()[0]
+    rows = [dict(r) for r in con.execute(sql + f" LIMIT {limit}", params)]
+    return {"investigation": t["investigation"], "acronym": t["acronym"], "source": t["source"], "matched": n,
+            "returned": len(rows), "rows": rows}
+
+
+def points_3d(con, investigation, x, y, z, color_by=None, filters=None, query_point=None, query_label=""):
+    """Rows with numeric x/y/z for a 3D chart, plus the tests nearest to the asked-about condition."""
+    t = resolve(con, investigation)
+    if not t:
+        raise ValueError(f"no experiment table for {investigation!r}")
+    meta = {c["column_name"]: c for c in columns(con, t["table_name"])}
+    for a in (x, y, z):
+        if a not in meta or meta[a]["type"] != "number":
+            raise ValueError(f"axis {a!r} must be a numeric column of {t['table_name']}")
+    if color_by and color_by not in meta:
+        color_by = None
+    where, params = _where({k: v["type"] for k, v in meta.items()}, filters)
+    sel = ", ".join(dict.fromkeys(["row_n", "all_tests_id", x, y, z] + ([color_by] if color_by else [])))
+    rows = [dict(r) for r in con.execute(
+        f"SELECT {sel} FROM {t['table_name']} WHERE {where} AND {x} IS NOT NULL AND {y} IS NOT NULL AND {z} IS NOT NULL",
+        params)]
+    test_col = next((c for c in ("test_id", "test", "flex_test", "sample_number", "same_test", "test_2") if c in meta), None)
+    names = {}
+    if test_col:
+        names = {r[0]: r[1] for r in con.execute(f"SELECT row_n, {test_col} FROM {t['table_name']}")}
+    qp = query_point or {}
+    nearest = []
+    if rows and any(isinstance(qp.get(a), (int, float)) for a in "xyz"):
+        span = {a: (max(r[c] for r in rows) - min(r[c] for r in rows)) or 1.0 for a, c in zip("xyz", (x, y, z))}
+        for r in rows:
+            d2 = sum(((r[c] - qp[a]) / span[a]) ** 2 for a, c in zip("xyz", (x, y, z)) if isinstance(qp.get(a), (int, float)))
+            r["_dist"] = math.sqrt(d2)
+        nearest = sorted(rows, key=lambda r: r["_dist"])[:6]
+    label = lambda c: meta[c]["original"]  # noqa: E731
+    pts = [{"x": r[x], "y": r[y], "z": r[z], "c": None if not color_by else r[color_by],
+            "id": names.get(r["row_n"]) or r["all_tests_id"] or f"row {r['row_n']}"} for r in rows]
+    spec = {"type": "conditions_3d", "investigation": t["investigation"], "acronym": t["acronym"], "source": t["source"],
+            "axes": {"x": label(x), "y": label(y), "z": label(z)}, "color_by": label(color_by) if color_by else None,
+            "filters": filters or [], "points": pts,
+            "query": {a: qp.get(a) if isinstance(qp.get(a), (int, float)) else None for a in "xyz"} | {"label": query_label or "Your question"},
+            "nearest": [names.get(r["row_n"]) or r["all_tests_id"] or f"row {r['row_n']}" for r in nearest]}
+    near_rows = []
+    for r in nearest:
+        full = dict(con.execute(f"SELECT * FROM {t['table_name']} WHERE row_n = ?", (r["row_n"],)).fetchone())
+        near_rows.append({k: (v[:160] if isinstance(v, str) else v) for k, v in full.items() if v not in (None, "") and k != "row_n"}
+                         | {"test_point": names.get(r["row_n"]) or r["all_tests_id"], "distance_normalised": round(r["_dist"], 3)})
+    return spec, near_rows, len(rows)
+
+
+if __name__ == "__main__":
+    import sqlite3
+    from . import testdb
+    con = sqlite3.connect(f"file:{testdb.DB_PATH}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    for r in list_tables(con):
+        print(f"{r['table_name']:14} {r['acronym']:20} {r['n_rows']:4} rows {r['n_cols']:3} cols {r['n_linked']:4} linked")

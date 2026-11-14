@@ -128,10 +128,13 @@ def build():
             n_obs += 1
     _carry_over_runs(con)
     n_all = _load_all_tests(con)
+    from . import exptables  # one detail table per experiment, with its own columns
+    report = exptables.build(con)
     con.commit()
     con.close()
     os.replace(tmp, DB_PATH)
     print(f"all_tests: {n_all} rows")
+    print("experiment tables:\n  " + "\n  ".join(report))
     print(f"{len(rows)} tests, {n_obs} observations -> {DB_PATH.relative_to(config.ROOT)}")
 
 

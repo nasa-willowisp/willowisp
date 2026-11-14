@@ -12,7 +12,7 @@ import json
 
 import anthropic
 
-from . import config, testdb
+from . import config, exptables, testdb
 from .answer import SYSTEM as BASE_SYSTEM, format_context
 from .retrieve import Hit
 
@@ -24,7 +24,9 @@ When you use database records, name the tests by ID (for example "BASS-II P12") 
 - source_kind "psi_table": NASA's official PSI experimental table for that investigation (ACME Flame Design and CFI-G, FLEX, CFI, SPICE, BASS, Saffire, SAME, SAME-R). These are the authoritative per-test values; say they come from the PSI experimental table. Notes may add details Claude read from a scanned test sheet; those parts are labelled and unverified.
 - verified BASS-II rows: hand-checked against the BASS-II Summary Report.
 - anything else: extracted automatically by Claude from scanned sheets or report tables, unverified. Say so when you rely on them, mention low-confidence rows as uncertain, and prefer the excerpts when they disagree.
-For ACME inverse flames (Flame Design and CFI-G), o2_pct is the oxygen in the stream flowing out of the burner, not the chamber atmosphere; never present it as a habitat or cabin atmosphere. "Tad" and "Zst" are computed values, not measurements. show_conditions_map draws those tests as O2 vs pressure, with the ISS cabin and the lunar/Mars exploration atmosphere marked."""
+For ACME inverse flames (Flame Design and CFI-G), o2_pct is the oxygen in the stream flowing out of the burner, not the chamber atmosphere; never present it as a habitat or cabin atmosphere. "Tad" and "Zst" are computed values, not measurements. show_conditions_map draws those tests as O2 vs pressure, with the ISS cabin and the lunar/Mars exploration atmosphere marked.
+
+Every experiment also has its own detail table with all of its native columns (describe_experiment_table, query_experiment_table). For ACME Flame Design (PSI-10) and CFI-G (PSI-159) these include results the team derived from the raw sensor files (flame duration, ignition, self-extinguished vs flow-terminated, burner temperature, measured flows), NASA's Chamber Calculator, and cool-flame measurements from Kim et al. 2023; say which of these a value comes from. In those two tables X_ambient is the chamber O2 for Normal flames but the chamber fuel for Inverse flames, and X_burner is fuel for Normal but O2 for Inverse: when a question is about an atmosphere's oxygen, filter flame_type = Normal and use x_ambient_before (CFI-G) or x_ambient_init (Flame Design). When the user asks about a specific condition (for example a habitat or rover atmosphere, a pressure, an O2 level or a flow) and what was tested near it, call show_conditions_3d with three numeric axes that match the question and the condition as query_point, converted to the column units (psi to bar: x 0.06895; % to mole fraction: / 100). Then say how close the nearest tests really are, what happened in them, and which parts of the asked-about condition were never tested. Color by outcome_raw when the table has it. If you filtered to one fuel or flame type, also check (with query_experiment_table) whether other fuels in the same experiment were tested closer to the asked-about pressure and O2, and mention them: they are often the only data near reduced-pressure, elevated-O2 conditions."""
 
 FILTER_PROPS = {
     "sample_group": {"type": "string", "description": "Sample class",
@@ -80,6 +82,47 @@ TOOLS = [
          "title": {"type": "string"}, "filters": FILTERS_SCHEMA,
          "highlight_o2": {"type": "number"},
      }, "required": ["title"], "additionalProperties": False}},
+    {"name": "describe_experiment_table",
+     "description": "List the columns of one experiment's own detail table (every column NASA's experimental table has, "
+                    "and for ACME Flame Design PSI-10 / CFI-G PSI-159 also values the team derived from raw sensor data, "
+                    "NASA's Chamber Calculator and the Kim et al. 2023 paper): SQL column name, original header, type, "
+                    "numeric range or common values, and meaning. Call this before query_experiment_table or "
+                    "show_conditions_3d to pick columns.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["investigation"], "properties": {
+         "investigation": {"type": "string", "description": "Accession or acronym, e.g. 'PSI-159' or 'CFI-G'"}}}},
+    {"name": "query_experiment_table",
+     "description": "Read rows of one experiment's detail table: chosen columns, optional filters, ordering. "
+                    "Each row carries all_tests_id, the test id used elsewhere. At most 150 rows.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["investigation", "columns"], "properties": {
+         "investigation": {"type": "string"},
+         "columns": {"type": "array", "items": {"type": "string"}, "description": "SQL column names from describe_experiment_table"},
+         "filters": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["column", "op"], "properties": {
+             "column": {"type": "string"},
+             "op": {"type": "string", "enum": ["=", "!=", "<", "<=", ">", ">=", "contains", "is_null", "not_null"]},
+             "value": {"type": ["string", "number"]}}}},
+         "order_by": {"type": "string"}, "descending": {"type": "boolean"},
+         "limit": {"type": "integer"}}}},
+    {"name": "show_conditions_3d",
+     "description": "Show the reader an interactive 3D chart of what one experiment actually tested: one dot per test at "
+                    "its (x, y, z) conditions, colored by an outcome column, plus a distinct marker at the condition the "
+                    "user is asking about (query_point), with the nearest tests ringed. Use it when the user asks about a "
+                    "specific condition (an atmosphere, pressure, O2 level, flow) and whether data exists near it. Axes "
+                    "must be numeric columns from describe_experiment_table; give query_point in the same units as the "
+                    "columns (e.g. a mole fraction 0.30, not 30 %); leave a coordinate null if the question doesn't fix "
+                    "it (it is drawn as a line). Data comes from the database; you only supply the asked-about point. "
+                    "The result lists the nearest tests with all their columns.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["investigation", "title", "x", "y", "z"], "properties": {
+         "investigation": {"type": "string"},
+         "title": {"type": "string"},
+         "x": {"type": "string"}, "y": {"type": "string"}, "z": {"type": "string"},
+         "color_by": {"type": "string", "description": "Column whose values color the dots, e.g. an outcome column"},
+         "filters": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["column", "op"], "properties": {
+             "column": {"type": "string"},
+             "op": {"type": "string", "enum": ["=", "!=", "<", "<=", ">", ">=", "contains", "is_null", "not_null"]},
+             "value": {"type": ["string", "number"]}}}},
+         "query_point": {"type": "object", "additionalProperties": False, "properties": {
+             "x": {"type": ["number", "null"]}, "y": {"type": ["number", "null"]}, "z": {"type": ["number", "null"]}}},
+         "query_label": {"type": "string", "description": "Short label for the asked-about point, e.g. 'Lunar rover: 30% O2, 10.2 psi'"}}}},
 ]
 
 
@@ -129,6 +172,21 @@ def _all_ref(r: dict) -> dict:
 
 def run_tool(con, name: str, args: dict):
     """-> (tool_result_text, events) where events are (event, data) to send to the browser."""
+    if name == "describe_experiment_table":
+        return json.dumps(exptables.describe(con, str(args.get("investigation") or "")), ensure_ascii=False, default=str), []
+    if name == "query_experiment_table":
+        res = exptables.query(con, str(args.get("investigation") or ""), args.get("columns"), args.get("filters"),
+                              args.get("order_by"), bool(args.get("descending")), args.get("limit") or 60)
+        return json.dumps(res, ensure_ascii=False, default=str), []
+    if name == "show_conditions_3d":
+        spec, near, n = exptables.points_3d(con, str(args.get("investigation") or ""), args.get("x"), args.get("y"),
+                                            args.get("z"), args.get("color_by"), args.get("filters"),
+                                            args.get("query_point"), str(args.get("query_label") or "")[:80])
+        spec["title"] = str(args.get("title") or "")[:120]
+        return json.dumps({"plotted_tests": n, "axes": spec["axes"], "query_point": spec["query"], "nearest_tests": near,
+                           "note": "The reader now sees this 3D chart above your answer. Distances are in units of each "
+                                   "axis's data range, so 0.1 means 10% of the tested span."},
+                          ensure_ascii=False, default=str), [("chart", spec)]
     if name == "query_all_tests":
         rows = _all_rows(con, args)
         keep = ("acronym", "test_id", "date", "status", "fuel", "fuel_phase", "sample", "o2_pct", "diluent", "pressure_kpa",

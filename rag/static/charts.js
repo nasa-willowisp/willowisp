@@ -159,5 +159,75 @@
     }
   }
 
-  window.WW = { STATES, PHASES, flammabilityMap, o2Limits, conditionsMap };
+  // ---- 3D: what one experiment tested, and where the asked-about condition sits -----------------------
+  // The page loads Plotly's basic bundle (no 3D). The full bundle is a superset, so it is loaded once,
+  // on first use, and replaces window.Plotly; charts drawn before keep working.
+  const FULL = "https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.34.0/plotly.min.js";
+  let fullLoading = null;
+  function ensure3d() {
+    if (window.Plotly && window.Plotly.__ww3d) return Promise.resolve();
+    fullLoading = fullLoading || new Promise((ok, fail) => {
+      const s = document.createElement("script");
+      s.src = FULL; s.onload = () => { window.Plotly.__ww3d = true; ok(); }; s.onerror = () => fail(new Error("3D chart library failed to load"));
+      document.head.append(s);
+    });
+    return fullLoading;
+  }
+
+  const CAT = [["--series-1", "circle"], ["--series-2", "diamond"], ["--series-3", "square"], ["--neutral", "circle-open"],
+               ["--accent", "cross"], ["--muted", "x"]];
+
+  async function conditions3d(el, spec, opts = {}) {
+    await ensure3d();
+    const pts = spec.points, q = spec.query || {}, near = new Set(spec.nearest || []);
+    const key = (p) => (p.c == null || p.c === "" ? "not recorded" : String(p.c));
+    const counts = {};
+    for (const p of pts) counts[key(p)] = (counts[key(p)] || 0) + 1;
+    // most common categories first, "not recorded" last; anything past the 6 styles is drawn as "other"
+    const cats = Object.keys(counts).sort((a, b) => (a === "not recorded") - (b === "not recorded") || counts[b] - counts[a]);
+    const shown = new Set(cats.slice(0, CAT.length - 1));
+    const group = (p) => (shown.has(key(p)) ? key(p) : "other");
+    const traces = [];
+    const hov = () => `<b>%{customdata}</b><br>${spec.axes.x}: %{x}<br>${spec.axes.y}: %{y}<br>${spec.axes.z}: %{z}`;
+    [...shown, ...(cats.length > shown.size ? ["other"] : [])].forEach((c, i) => {
+      const ps = pts.filter((p) => group(p) === c);
+      const [color, symbol] = c === "not recorded" || c === "other" ? ["--neutral", "circle-open"] : CAT[i];
+      traces.push({ type: "scatter3d", mode: "markers", name: `${spec.color_by ? c : "tests"} (${ps.length})`,
+        x: ps.map((p) => p.x), y: ps.map((p) => p.y), z: ps.map((p) => p.z), customdata: ps.map((p) => p.id),
+        hovertemplate: hov() + (spec.color_by ? `<br>${spec.color_by}: ${c}` : "") + "<extra></extra>",
+        marker: { size: 3.6, symbol, color: css(color), opacity: 0.85, line: { width: 0 } } });
+    });
+    const np = pts.filter((p) => near.has(p.id));
+    if (np.length) traces.push({ type: "scatter3d", mode: "markers", name: `Nearest tests (${np.length})`,
+      x: np.map((p) => p.x), y: np.map((p) => p.y), z: np.map((p) => p.z), customdata: np.map((p) => p.id),
+      hovertemplate: hov() + "<br><i>nearest to your question</i><extra></extra>",
+      marker: { size: 9, symbol: "circle-open", color: css("--warn"), line: { width: 3, color: css("--warn") } } });
+    // the asked-about condition: a point, or a line along any axis the question leaves open
+    const rng = (k) => { const v = pts.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; };
+    const open = ["x", "y", "z"].filter((k) => q[k] == null);
+    if (open.length < 3) {
+      const line = open.length === 1;
+      const along = line ? rng(open[0]) : null;
+      const at = (k, i) => q[k] != null ? q[k] : along ? along[i] : rng(k)[0];
+      const xs = line ? [at("x", 0), at("x", 1)] : [at("x", 0)], ys = line ? [at("y", 0), at("y", 1)] : [at("y", 0)],
+            zs = line ? [at("z", 0), at("z", 1)] : [at("z", 0)];
+      traces.push({ type: "scatter3d", mode: line ? "lines" : "markers", name: q.label || "Your question",
+        x: xs, y: ys, z: zs, hovertemplate: `<b>${(q.label || "Your question").replace(/</g, "&lt;")}</b>` +
+          (line ? `<br>${spec.axes[open[0]]} not fixed by the question` : "") + "<extra></extra>",
+        line: { color: css("--warn"), width: 7, dash: "solid" },
+        marker: { size: 11, symbol: "diamond", color: css("--warn"), line: { width: 1, color: css("--panel") } } });
+    }
+    const ink = css("--muted"), grid = css("--grid");
+    const axis = (t) => ({ title: { text: t, font: { color: ink, size: 12 } }, gridcolor: grid, zerolinecolor: grid,
+      tickfont: { color: ink, size: 11 }, backgroundcolor: "rgba(0,0,0,0)", showbackground: false });
+    const layout = baseLayout(opts.height || 520);
+    delete layout.xaxis; delete layout.yaxis;
+    layout.margin = { l: 0, r: 0, t: 8, b: 0 };
+    layout.scene = { xaxis: axis(spec.axes.x), yaxis: axis(spec.axes.y), zaxis: axis(spec.axes.z),
+                     camera: { eye: { x: 1.6, y: -1.6, z: 0.9 } }, aspectmode: "cube" };
+    layout.legend = { ...layout.legend, y: 1, yanchor: "top", bgcolor: "rgba(0,0,0,0)" };
+    Plotly.react(el, traces, layout, { ...CONFIG, modeBarButtonsToRemove: [] });
+  }
+
+  window.WW = { STATES, PHASES, flammabilityMap, o2Limits, conditionsMap, conditions3d };
 })();

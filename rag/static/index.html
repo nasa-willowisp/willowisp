@@ -428,12 +428,23 @@ function addChart(turn, spec, testRefs) {
     <div class="panel-f"></div>`;
   $("h3", card).textContent = spec.title || "Chart";
   if (spec.type === "conditions_map") $(".meta", card).textContent = `all investigations · ${n}`;
-  $(".panel-f", card).textContent = (spec.type === "conditions_map" ? "Per-test records from all investigations (Claude-extracted except BASS-II)"
+  $(".panel-f", card).textContent = (spec.type === "conditions_map" ? "Per-test records from all investigations: NASA tables, verified BASS-II and Claude-extracted rows"
     : "Verified BASS-II flight-test records (ISS, 2014)") + (f ? " · " + f : "") +
     (spec.type === "flammability_map" ? " · click a point to see its row in the source table" : "");
+  if (spec.type === "conditions_3d") {
+    const flt = (spec.filters || []).map((x) => `${x.column} ${x.op} ${x.value ?? ""}`.trim()).join(" · ");
+    $(".meta", card).textContent = `${spec.acronym} · ${spec.points.length} tests`;
+    $(".panel-f", card).textContent = `Each dot is a tested condition from ${spec.investigation} (${spec.source})` +
+      (spec.color_by ? `, colored by ${spec.color_by}` : "") + (flt ? ` · ${flt}` : "") +
+      ". ◆ is the condition you asked about (a line where your question leaves an axis open); ringed dots are the nearest tests. Drag to rotate.";
+  }
   box.append(card);
   const plot = $(".panel-b > div", card);
   if (!window.WW || !window.Plotly) { $(".panel-f", card).textContent += " (chart library failed to load)"; return; }
+  if (spec.type === "conditions_3d") {
+    WW.conditions3d(plot, spec, { height: 520 }).catch((e) => { $(".panel-f", card).textContent += ` (${e.message})`; });
+    return;
+  }
   if (spec.type === "flammability_map") {
     for (const p of spec.points) testRefs.set(p.test, { id: p.id, test: p.test, acronym: p.acronym, sample: p.sample_label, path: p.doc_path, page: p.pdf_page });
     WW.flammabilityMap(plot, spec.points, { height: 380, highlight_o2: spec.highlight_o2, onPick: (p) => openTestRef(testRefs.get(p.test)) });

@@ -328,10 +328,53 @@ def table_rows() -> list[dict]:
     return rows
 
 
+# Claude-extracted rows known to be wrong and dropped: (investigation, source file, why).
+DROP_EXTRACTED = [
+    ("PSI-100", "SAFFIRE_45_I_Conv_of_Env_Sys_paper.pdf",
+     "99 rows read from a 1-g ground-test matrix (silicone samples at 60/75/90 degree angles) in a paper filed "
+     "under several Saffire records; they are not Saffire-III flight samples (Saffire-III burned 2 samples)"),
+]
+
+
+def enrich_from_preprocessed(rows: list[dict]) -> None:
+    """Fill Flame Design outcomes (NASA's table has none) from data_preprocessed/psi-10.csv, which the team
+    derived from raw sensor data; flag CFI-G rows where the table and the raw data disagree."""
+    pre_dir = config.ROOT / "data_preprocessed"
+    pre = {}
+    for acc, f in (("PSI-10", "psi-10.csv"), ("PSI-159", "psi-159.csv")):
+        if (pre_dir / f).exists():
+            for r in csv.DictReader(open(pre_dir / f, encoding="utf-8-sig")):
+                pre[(acc, (r.get("test_id") or "").strip())] = {k.strip(): (v or "").strip() for k, v in r.items() if k}
+    for o in rows:
+        p = pre.get((o["investigation"], o["test_id"])) if o.get("source_kind") == "psi_table" else None
+        if not p:
+            continue
+        if o["investigation"] == "PSI-10" and p.get("ignited_raw"):
+            dur, end = num(p.get("flame_duration_s")), p.get("end_type_raw")
+            how = {"SE": "self-extinguished", "FT": "burned until the flow was cut"}.get(end)
+            derived = ("no sustained flame" if p["ignited_raw"] == "no sustained flame"
+                       else "brief flame or igniter only" if p["ignited_raw"].startswith("brief")
+                       else (how or "burned") + (f" after {dur:g} s" if dur else ""))
+            if o.get("outcome") and o["outcome"] != derived:
+                o["notes"] = (o.get("notes") or "") + f" Scanned sheet outcome (Claude-read): {o['outcome']}."
+            o["outcome"] = derived + " (from raw sensor data)"
+            o["ignited"] = {"yes": "yes", "no sustained flame": "no"}.get(p["ignited_raw"], "brief")
+            o["measurements"] = (o.get("measurements") or []) + meas(
+                ("flame duration (raw data)", dur, "s"), ("peak burner T (raw data)", num(p.get("burner_T_peak_C")), "°C"),
+                ("reactant flow at flame-out (measured)", num(p.get("m_reactant_at_out_mg_s")), "mg/s"))
+            o["notes"] = ((o.get("notes") or "") + " Outcome, flame duration and measured flows: team analysis of the raw "
+                          "per-test sensor files (data_preprocessed/psi-10.csv).").strip()
+        if p.get("table_vs_raw"):
+            o["notes"] = ((o.get("notes") or "") + f" Table vs raw data: {p['table_vs_raw']}.").strip()
+
+
 def merge(extracted: list[dict]) -> list[dict]:
     """extracted (Claude + BASS-II gold) rows + official table rows -> one list, one row per test."""
     official = table_rows()
+    enrich_from_preprocessed(official)
     by_key = {(r["investigation"], re.sub(r"\W", "", r["test_id"]).upper()): r for r in official}
+    drop = {(acc, f) for acc, f, _ in DROP_EXTRACTED}
+    extracted = [e for e in extracted if (e["investigation"], e.get("source_file")) not in drop]
     kept = []
     for e in extracted:
         norm = _ID.get(e["investigation"])
@@ -349,7 +392,8 @@ def merge(extracted: list[dict]) -> list[dict]:
         if extra:
             o["notes"] = ((o.get("notes") or "") + f" From the scanned test sheet (Claude-read, p.{e.get('source_page')}): {extra}").strip()
         o["measurements"] = (o.get("measurements") or []) + [
-            {**m, "name": f"{m['name']} (scanned sheet)"} for m in (e.get("measurements") or [])]
+            {**m, "name": f"{m['name']} (scanned sheet)"} for m in (e.get("measurements") or [])
+            if not str(m.get("name", "")).endswith("(scanned sheet)")]
         o.setdefault("scan_source", f"{e.get('source_file')} p.{e.get('source_page')}")
     return kept + official
 
