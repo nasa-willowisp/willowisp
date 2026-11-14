@@ -178,24 +178,37 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
   .srow { grid-template-columns: 26px minmax(0, 1fr) 60px; padding: 9px 12px; }
   .answer .panel-b { padding: 2px 14px 6px; }
 }
-/* Before the first question the page is only the question box, centred like a search engine. */
-.col:has(#empty) .composer { position: absolute; left: 0; right: 0; top: 38vh; bottom: auto; }
-.col:has(#empty) .composer form { max-width: 720px; opacity: 1; background: var(--panel); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
-.col:has(#empty) .composer textarea { min-height: 52px; padding: 15px 18px; font-size: 16px; }
-.col:has(#empty) .composer .row { padding: 9px 9px 9px 0; }
-.col:has(#empty) { position: relative; }
-/* Home-screen style shortcuts under the question box. */
-.dock { position: absolute; left: 0; right: 0; top: calc(38vh + 118px); display: flex; justify-content: center; gap: 46px; }
-.tile { display: grid; justify-items: center; gap: 9px; text-decoration: none; color: var(--ink-2); font-size: 12.5px; font-weight: 500; }
-.tile-i { width: 68px; height: 68px; border-radius: 22.5%; display: grid; place-items: center; position: relative; overflow: hidden;
-  box-shadow: 0 8px 22px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(0,0,0,.18); transition: transform .16s ease, filter .16s ease; }
-.tile-i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(255,255,255,.16), transparent 46%); pointer-events: none; }
-.tile-i svg { width: 60%; height: 60%; filter: drop-shadow(0 1px 1.500px rgba(0,0,0,.25)); }
-.tile-i.lab { background: linear-gradient(160deg, #5b8cff, #2a4fd8); }
-.tile-i.sim { background: linear-gradient(160deg, #ff9d45, #e2472f); }
-.tile-i.paper { background: linear-gradient(160deg, #3fd39a, #14906f); }
-.tile:hover .tile-i { transform: scale(1.06); filter: brightness(1.08); } .tile:active .tile-i { transform: scale(.95); }
-.tile:hover { color: var(--ink); }
+/* ---------- Start screen: a wallpaper, one question bar, a dock of four apps. Gone after the first question. ---------- */
+body:has(#empty) { background: #000; overflow: hidden; }
+body:has(#empty) header.top { display: none; }
+#wall { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; filter: drop-shadow(0 0 14px rgba(255, 96, 20, .38)); }
+.col:has(#empty) .composer { position: fixed; left: 0; right: 0; top: 39vh; bottom: auto; z-index: 2; padding: 0 28px; }
+.col:has(#empty) .composer form { max-width: min(1000px, 70vw); opacity: 1; border-radius: 999px; align-items: center; padding: 0 10px 0 60px; position: relative;
+  background: rgba(22, 22, 24, .42); border: 1px solid rgba(255, 255, 255, .26); box-shadow: 0 10px 40px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3); }
+.col:has(#empty) .composer form:focus-within { border-color: rgba(255, 190, 130, .55); background: rgba(22, 22, 24, .55); }
+.col:has(#empty) .composer form::before { content: ""; position: absolute; left: 24px; top: 50%; width: 22px; height: 22px; margin-top: -11px; opacity: .6;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.500' cy='10.500' r='7'/%3E%3Cpath d='M16 16l5 5'/%3E%3C/svg%3E") center / contain no-repeat; }
+.col:has(#empty) .composer textarea { min-height: 62px; padding: 19px 8px; font-size: 17px; color: #f2f2f3; }
+.col:has(#empty) .composer textarea::placeholder { color: rgba(255,255,255,.5); }
+.col:has(#empty) .composer .row { padding: 0 0 0 14px; border-left: 1px solid rgba(255,255,255,.16); align-self: center; }
+.col:has(#empty) .composer .btn.primary { background: transparent; border-color: transparent; color: rgba(255,255,255,.7); padding: 8px 12px; }
+.col:has(#empty) .composer .btn.primary:hover { color: #fff; }
+.col:has(#empty) .composer .btn.primary kbd { color: inherit; border-color: rgba(255,255,255,.3); }
+.dock { position: fixed; left: 50%; bottom: 5.500vh; transform: translateX(-50%); z-index: 2; display: flex; gap: 30px; padding: 18px 30px 13px; border-radius: 30px;
+  background: rgba(30, 30, 33, .4); border: 1px solid rgba(255, 255, 255, .17); box-shadow: 0 18px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.07);
+  -webkit-backdrop-filter: blur(24px) saturate(1.3); backdrop-filter: blur(24px) saturate(1.3); }
+.tile { display: grid; justify-items: center; gap: 8px; text-decoration: none; color: rgba(255,255,255,.62); font-size: 11.5px; font-weight: 500; letter-spacing: .01em; min-width: 76px; }
+.tile-i { width: 66px; height: 66px; border-radius: 22.5%; display: grid; place-items: center; position: relative; overflow: hidden;
+  border: 1px solid rgba(255,255,255,.14); box-shadow: 0 8px 20px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.2); transition: transform .18s cubic-bezier(.2,.8,.2,1), filter .18s ease; }
+.tile-i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(255,255,255,.13), transparent 48%); pointer-events: none; }
+.tile-i svg { width: 60%; height: 60%; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+.tile-i.lab { background: linear-gradient(160deg, #f0792b, #8f2a0b); }
+.tile-i.sim { background: linear-gradient(160deg, #2f6fe0, #132c74); }
+.tile-i.paper { background: linear-gradient(160deg, #4a4d57, #1b1c21); }
+.tile-i.gaps { background: linear-gradient(160deg, #33343b, #101013); }
+.tile:hover .tile-i { transform: translateY(-6px) scale(1.08); filter: brightness(1.12); } .tile:active .tile-i { transform: scale(.95); }
+.tile:hover { color: #fff; }
 </style>
 </head>
 <body>
@@ -233,10 +246,14 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
   <div class="col">
     <button class="side-toggle" id="side-toggle" type="button" aria-controls="side" aria-expanded="true"></button>
     <main class="thread" id="thread">
-      <section id="empty" class="dock">
+      <section id="empty">
+        <canvas id="wall" aria-hidden="true"></canvas>
+        <nav class="dock" aria-label="Apps">
         <a class="tile" href="/lab"><span class="tile-i lab"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M19 9h10M21 9v11L11.5 36.5A3 3 0 0 0 14.1 41h19.8a3 3 0 0 0 2.6-4.5L27 20V9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.2 31h15.6l3 5.4a1.6 1.6 0 0 1-1.4 2.4H14.6a1.6 1.6 0 0 1-1.4-2.4z" fill="#fff" opacity=".9"/><circle cx="22" cy="26" r="1.5" fill="#fff"/><circle cx="26.5" cy="23" r="1.1" fill="#fff"/></svg></span><span class="tile-n">Lab</span></a>
         <a class="tile" href="/simulation"><span class="tile-i sim"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 7l14.5 8.2v17.6L24 41 9.5 32.800V15.2z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M9.5 15.2L24 23.500l14.500-8.300M24 23.500V41" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 23.500l14.500-8.300v17.600L24 41z" fill="#fff" opacity=".28"/></svg></span><span class="tile-n">Simulation</span></a>
         <a class="tile" href="/investigations"><span class="tile-i paper"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 7h14l8 8v23a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z" fill="#fff"/><path d="M28 7v6a2 2 0 0 0 2 2h6z" fill="#000" opacity=".22"/><path d="M16.500 22h15M16.500 27.500h15M16.500 33h9.500" stroke="#000" stroke-opacity=".38" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="tile-n">Paper</span></a>
+        <a class="tile" href="/gaps"><span class="tile-i gaps"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M33.900 11.300A16 16 0 1 0 39.500 20" fill="none" stroke="#ffb454" stroke-width="2.800" stroke-linecap="round"/><circle cx="38" cy="14" r="2.300" fill="#ffb454"/><path d="M20.300 20.200a4 4 0 1 1 5.600 4.300c-1.200.700-1.900 1.500-1.900 2.900" fill="none" stroke="#fff" stroke-width="2.600" stroke-linecap="round"/><circle cx="24" cy="32.300" r="1.700" fill="#fff"/></svg></span><span class="tile-n">Knowledge gaps</span></a>
+        </nav>
       </section>
     </main>
 
@@ -281,6 +298,43 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const fmt = n => Number(n).toLocaleString("en-US");
 const invNames = {};
 let busy = false, model = "", models = [], nTurn = 0;
+
+// Start-screen wallpaper: translucent ember ribbons, drawn as many faint lines between two drifting curves (additive).
+(function wallpaper() {
+  const cv = $("#wall"); if (!cv) return;
+  const ctx = cv.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // each ribbon: two edge curves (cubic Bezier, in screen fractions) that cross, so the veil twists and folds
+  const R = [
+    { a: [[1.02, -0.10], [0.62, 0.10], [0.74, 0.34], [0.30, 0.36]], b: [[0.86, -0.12], [0.70, 0.22], [0.52, 0.26], [0.20, 0.50]], hue: 18, w: 1 },
+    { a: [[0.30, 0.36], [-0.02, 0.38], [0.02, 0.62], [0.20, 0.62]], b: [[0.20, 0.50], [0.06, 0.52], [-0.06, 0.60], [0.20, 0.62]], hue: 22, w: .9 },
+    { a: [[-0.04, 0.60], [0.22, 0.52], [0.26, 0.78], [0.50, 0.84]], b: [[0.02, 0.44], [0.30, 0.66], [0.20, 0.70], [0.50, 0.84]], hue: 24, w: 1 },
+    { a: [[0.50, 0.84], [0.74, 0.90], [0.80, 0.66], [1.06, 0.60]], b: [[0.50, 0.84], [0.66, 1.00], [0.90, 0.80], [1.04, 0.88]], hue: 16, w: .9 },
+    { a: [[0.66, 0.02], [0.60, 0.30], [0.90, 0.20], [1.05, 0.02]], b: [[0.62, -0.05], [0.68, 0.24], [0.80, 0.30], [1.05, 0.16]], hue: 12, w: .6 },
+    { a: [[0.24, 1.05], [0.40, 0.80], [0.70, 0.92], [1.04, 0.72]], b: [[0.40, 1.08], [0.50, 0.86], [0.78, 1.02], [1.04, 0.94]], hue: 14, w: .5 },
+  ];
+  let W = 0, H = 0, raf = 0;
+  function size() { const d = Math.min(1.5, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0); }
+  function draw(ms) {
+    if (!cv.isConnected) { removeEventListener("resize", onResize); return; }
+    const t = ms / 1000;
+    ctx.globalCompositeOperation = "source-over"; ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "lighter"; ctx.lineWidth = 1;
+    R.forEach((r, k) => {
+      const N = 150;
+      for (let i = 0; i <= N; i++) {
+        const u = i / N, edge = Math.pow(Math.abs(u - .5) * 2, 2.2);          // brighter toward the two edges, like folded gauze
+        const pt = (j) => { const wob = still ? 0 : Math.sin(t * .22 + k * 1.7 + j * 1.3 + u * 1.6) * .018;
+          return [(r.a[j][0] + (r.b[j][0] - r.a[j][0]) * u + wob) * W, (r.a[j][1] + (r.b[j][1] - r.a[j][1]) * u + wob * .8) * H]; };
+        const p = [pt(0), pt(1), pt(2), pt(3)];
+        ctx.strokeStyle = `hsla(${r.hue + u * 10}, 100%, ${46 + edge * 14}%, ${(0.034 + edge * 0.105) * r.w})`;
+        ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]); ctx.bezierCurveTo(p[1][0], p[1][1], p[2][0], p[2][1], p[3][0], p[3][1]); ctx.stroke();
+      }
+    });
+    if (!still) raf = requestAnimationFrame(draw);
+  }
+  function onResize() { size(); if (still) draw(0); }
+  addEventListener("resize", onResize); size(); raf = requestAnimationFrame(draw);
+})();
 
 async function init() {
   const r = await window.WWCorpus;
