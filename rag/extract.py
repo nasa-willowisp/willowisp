@@ -119,13 +119,58 @@ def profile_chunks():
     return out
 
 
+# Large one-row-per-test tables go to the test pool (like scanned test sheets); small per-day / summary
+# tables (ACME BRE/CLD/E-FIELD/s-Flame days, SLICE dates, DAFT sessions, FLEX-2 ranges, Saffire samples, ...)
+# go to the document pool, where they can answer questions directly.
+PER_TEST_TABLES = {"PSI-10", "PSI-25", "PSI-26", "PSI-39", "PSI-69", "PSI-101", "PSI-107", "PSI-159"}
+TABLE_CHUNK_CHARS = 1400
+
+
+def table_chunks():
+    """Chunks from NASA's official PSI experimental tables (data/psi_tables, scripts/download_psi_tables.py)."""
+    from .psi_tables import TABLES, read
+    if not TABLES.exists():
+        return []
+    acr = {i["Accession"]: i.get("Acronym") or i["Accession"] for i in json.load(open(config.INVESTIGATIONS))}
+    out = []
+    for d in sorted(p for p in TABLES.iterdir() if p.is_dir()):
+        acc = d.name
+        for name, rows in read(acc):
+            lines, seen = [], set()
+            for r in rows:
+                cells = tuple((k, v) for k, v in r.items() if v)
+                if cells and cells not in seen:  # some tables repeat rows verbatim
+                    seen.add(cells)
+                    lines.append("; ".join(f"{k}: {v}" for k, v in cells))
+            parts, cur, first = [], [], 1
+            for i, line in enumerate(lines, 1):
+                if cur and sum(len(x) + 1 for x in cur) + len(line) > TABLE_CHUNK_CHARS:
+                    parts.append((first, i - 1, cur)); cur, first = [], i
+                cur.append(line)
+            if cur:
+                parts.append((first, len(lines), cur))
+            doc_type = "test_table" if acc in PER_TEST_TABLES else "data_table"
+            short = re.sub(r"^PSI-\d+_Experimental table_", "", name).rsplit(".", 1)[0]
+            slug = re.sub(r"[^A-Za-z0-9]+", "-", short).strip("-")
+            for p, (a, b, body) in enumerate(parts, 1):
+                head = (f"[{acr.get(acc, acc)} | official PSI experimental table | {short}]\n"
+                        f"NASA PSI experimental table '{short}' for {acc} ({acr.get(acc, acc)}), rows {a}-{b} of {len(lines)}:")
+                out.append({
+                    "id": f"table:{acc}:{slug}:p{p}:c0", "text": head + "\n" + "\n".join(body),
+                    "meta": {"doc_id": f"table:{acc}:{slug}", "path": f"data/psi_tables/{acc}/{name}", "filename": name,
+                             "title": f"PSI experimental table: {short}", "doc_type": doc_type, "page": p,
+                             "n_pages": len(parts), "accessions": [acc], "acronyms": [acr.get(acc, acc)]},
+                })
+    return out
+
+
 def main():
     docs = load_documents()
     print(f"{len(docs)} unique PDFs")
     todo = [d for d in docs if d["doc_type"] not in config.SKIP_DOC_TYPES]
     print(f"{len(todo)} to extract (skipping {len(docs) - len(todo)} drawings)")
 
-    chunks, stats = profile_chunks(), Counter()
+    chunks, stats = profile_chunks() + table_chunks(), Counter()
     empty_docs = []
     with ProcessPoolExecutor() as ex:
         for d, pages in zip(todo, ex.map(_extract_pages, [str(config.ROOT / d["path"]) for d in todo], chunksize=4)):

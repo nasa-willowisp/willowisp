@@ -25,8 +25,12 @@ class Hit:
     sim: float | None = None  # cosine similarity to the question (comparable across modes)
 
 
-DOCS_POOL = lambda m: m["doc_type"] != "test_sheet"   # noqa: E731
-TESTS_POOL = lambda m: m["doc_type"] == "test_sheet"  # noqa: E731
+# Official PSI experimental tables (rag.extract.table_chunks): per-test tables join the test-sheet pool,
+# per-day / summary tables join the document pool.
+TABLE_TYPES = ("data_table", "test_table")
+TEST_TYPES = ["test_sheet", "test_table"]
+DOCS_POOL = lambda m: m["doc_type"] not in TEST_TYPES   # noqa: E731
+TESTS_POOL = lambda m: m["doc_type"] in TEST_TYPES      # noqa: E731
 
 
 class Retriever:
@@ -48,9 +52,9 @@ class Retriever:
     def _dense(self, vec, n, pool, accession):
         clauses = []
         if pool is DOCS_POOL:
-            clauses.append({"doc_type": {"$ne": "test_sheet"}})
+            clauses.append({"doc_type": {"$nin": TEST_TYPES}})
         elif pool is TESTS_POOL:
-            clauses.append({"doc_type": {"$eq": "test_sheet"}})
+            clauses.append({"doc_type": {"$in": TEST_TYPES}})
         if accession:
             clauses.append({"accessions": {"$contains": accession}})
         where = None if not clauses else clauses[0] if len(clauses) == 1 else {"$and": clauses}

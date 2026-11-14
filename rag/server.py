@@ -23,7 +23,9 @@ Endpoints
   GET  /pdf/<path>            the raw PDF (inline)
 """
 import argparse
+import csv
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -144,12 +146,16 @@ def _corpus_stats(invs):
         con = testdb.connect()
         n_tests = con.execute("SELECT COUNT(*) FROM tests").fetchone()[0]
         try:
-            n_all = con.execute("SELECT COUNT(*), COUNT(DISTINCT investigation) FROM all_tests").fetchone()
+            n_all = con.execute("SELECT COUNT(*), COUNT(DISTINCT investigation), "
+                                "COALESCE(SUM(source_kind = 'psi_table'), 0) FROM all_tests").fetchone()
         except Exception:  # noqa: BLE001 - older database without the table
-            n_all = (0, 0)
+            n_all = (0, 0, 0)
         con.close()
+    else:
+        n_all = (0, 0, 0)
     corpus = {"investigations": len(invs), "documents": len(all_docs), "pages": len(all_pages),
               "passages": n_chunks, "flight_tests": n_tests, "all_tests": n_all[0], "all_tests_investigations": n_all[1],
+              "official_tests": n_all[2],
               "embedder": config.EMBEDDERS[config.EMBEDDER]["hf"].split("/")[-1],
               "retrieval": config.RETRIEVAL_MODE, "top_k_docs": config.TOP_K_DOCS, "top_k_tests": config.TOP_K_TESTS}
     return out, corpus
@@ -296,7 +302,8 @@ def gaps_page():
 
 @app.get("/api/db/all-tests")
 def db_all_tests(investigation: str | None = None):
-    """Per-test records for every investigation (BASS-II verified, the rest Claude-extracted)."""
+    """Per-test records for every investigation: official PSI experimental tables, hand-verified BASS-II,
+    and Claude-extracted rows for tests the tables don't list."""
     con = _db()
     try:
         return {"tests": testdb.query_all_tests(con, investigation), "summary": testdb.all_tests_summary(con)}
@@ -306,10 +313,30 @@ def db_all_tests(investigation: str | None = None):
 
 @app.get("/api/db/all-tests.csv")
 def db_all_tests_csv():
-    f = config.DATA / "extract/all_tests.csv"
-    if not f.exists():
-        raise HTTPException(404, "not extracted yet: python -m rag.extract_tests")
-    return FileResponse(f, media_type="text/csv", filename="willowisp_all_tests.csv")
+    """The merged per-test table (what the Explore page shows), as CSV."""
+    con = _db()
+    try:
+        rows = testdb.query_all_tests(con)
+    finally:
+        con.close()
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=testdb.ALL_COLUMNS, extrasaction="ignore")
+    w.writeheader()
+    for r in rows:
+        w.writerow({**r, "measurements": "; ".join(f"{m.get('name')}={m.get('value')}"
+                                                   + (f" {m['unit']}" if m.get("unit") else "") for m in r["measurements"])})
+    return Response("﻿" + buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="willowisp_all_tests.csv"'})
+
+
+@app.get("/psi-table/{acc}/{name}")
+def psi_table(acc: str, name: str):
+    """An official PSI experimental table, shown as plain text in the browser."""
+    from .psi_tables import TABLES
+    p = (TABLES / acc / name).resolve()
+    if not p.is_relative_to(TABLES.resolve()) or p.suffix.lower() != ".csv" or not p.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(p, media_type="text/plain; charset=utf-8", content_disposition_type="inline", filename=p.name)
 
 
 @app.get("/api/answer-eval")

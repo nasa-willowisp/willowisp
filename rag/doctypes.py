@@ -14,6 +14,8 @@ DOC_TYPES = {
     "presentation": "presentation / fact sheet",
     "other": "other",
     "profile": "investigation profile (PSI metadata)",
+    "data_table": "official PSI experimental table (summary)",
+    "test_table": "official PSI experimental table (per test)",
 }
 
 _RULES = [

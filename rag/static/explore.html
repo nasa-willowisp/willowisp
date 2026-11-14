@@ -93,9 +93,9 @@ ul.method { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5p
       <div>
         <div class="eyebrow">Per-test records · every PSI combustion investigation</div>
         <h1 class="title">Every recorded test, across NASA's combustion experiments</h1>
-        <p class="lede">One row per flight or ground test, read by Claude from scanned ACME test sheets, FLEX and CFI droplet
-          summaries and the test tables in reports, plus the hand-verified BASS-II matrix. Each record links to the page it
-          came from. Automatically extracted rows are marked and carry a confidence level: check the source before relying on a value.</p>
+        <p class="lede">One row per flight or ground test. Most come straight from NASA's official PSI experimental tables;
+          BASS-II is hand-checked against its summary report. Tests the tables don't list were read by Claude from scanned
+          test sheets and report tables: those rows are marked with a confidence level, so check the source before relying on a value.</p>
       </div>
       <div class="panel dataset">
         <div class="panel-h"><h3>Dataset</h3><span class="meta"><a class="linkbtn" href="/api/db/all-tests.csv" download>Download CSV ↓</a></span></div>
@@ -107,7 +107,7 @@ ul.method { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5p
       <section class="panel">
         <div class="panel-h"><h2>Conditions tested · oxygen vs pressure</h2><span class="meta" id="cmap-meta"></span></div>
         <div class="panel-b" style="padding:8px 12px 4px"><div id="cmap" class="chart"></div></div>
-        <div class="panel-f">Filled = hand-verified, hollow = Claude-extracted. ★ marks the ISS cabin and the ~34% O₂ / 56.5 kPa exploration
+        <div class="panel-f">Filled = NASA table or hand-verified, hollow = Claude-extracted. Inverse ACME flames plot the O₂ of the burner stream, not the chamber. ★ marks the ISS cabin and the ~34% O₂ / 56.5 kPa exploration
           atmosphere planned for lunar and Mars habitats: the dotted box around it is where fire-safety data would be needed. Click a point for its source page.</div>
       </section>
       <aside class="panel">
@@ -387,7 +387,7 @@ function openTest(t) {
   if (!t) return;
   $("#dlg-title").textContent = `${t.acronym} ${t.test} · ${t.sample_label}`;
   $("#dlg-sub").textContent = `${t.pi} test matrix · ${t.date || ""} · Summary Report p. ${t.report_page} (PDF p. ${t.pdf_page}) · label confidence ${t.label_confidence}`;
-  $("#dlg-pdf").href = "/pdf/" + t.doc_path.split("/").map(encodeURIComponent).join("/") + `#page=${t.pdf_page}`;
+  $("#dlg-pdf").href = "/pdf/" + t.doc_path.split("/").map(encodeURIComponent).join("/") + `#page=${t.pdf_page}`; $("#dlg-pdf").textContent = "Open PDF ↗"; $("#dlg-pdf").style.display = "";
   const body = $("#dlg-body"); body.replaceChildren();
   for (const f of t.flags || []) body.append(el("div", { className: "flag", textContent: "⚠ " + f }));
   const kv = el("div", { className: "kv" });
@@ -433,7 +433,7 @@ const PH = { solid: "solid", liquid: "liquid", gas: "gas", unknown: "—" };
 function setView(v) {
   for (const b of $("#view").children) b.classList.toggle("on", b.dataset.v === v);
   $("#view-all").hidden = v !== "all"; $("#view-bass").hidden = v !== "bass";
-  $("#view-note").textContent = v === "all" ? "Claude-extracted from scanned sheets and reports; BASS-II hand-verified" : "126 hand-verified tests from the BASS-II Summary Report";
+  $("#view-note").textContent = v === "all" ? "NASA's PSI experimental tables, hand-verified BASS-II, and Claude-extracted rows for the rest" : "126 hand-verified tests from the BASS-II Summary Report";
   try { localStorage.setItem("ww-view", v); } catch {}
   if (v === "all" && !allLoaded) loadAll();
   if (v === "bass") window.dispatchEvent(new Event("resize"));
@@ -447,18 +447,19 @@ async function loadAll() {
   for (const s of ALLSUM) $("#all-inv").append(el("option", { value: s.investigation, textContent: `${s.acronym} (${s.n})` }));
   $("#all-inv").onchange = () => { allInv = $("#all-inv").value; allLimit = 300; drawAll(); };
   $("#all-q").oninput = () => { allLimit = 300; allTable(); };
-  const nInv = ALLSUM.length, nVer = ALL.filter((t) => t.verified).length, nLow = ALL.filter((t) => t.confidence === "low").length;
+  const nInv = ALLSUM.length, nVer = ALL.filter((t) => t.verified).length, nLow = ALL.filter((t) => !t.verified && t.confidence === "low").length;
+  const nOff = ALL.filter((t) => t.source_kind === "psi_table").length;
   const nO2 = ALL.filter((t) => t.o2_pct != null).length, nP = ALL.filter((t) => t.pressure_kpa != null).length;
   const pct = (a) => ALL.length ? Math.round(100 * a / ALL.length) + "%" : "—";
   const k = (key, v, sub) => `<div class="kpi"><div class="k">${key}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
   $("#all-kpis").innerHTML = k("Test records", fmt(ALL.length), `from ${nInv} investigations`) + k("O₂ stated", pct(nO2), `${fmt(nO2)} tests`) +
-    k("Pressure stated", pct(nP), `${fmt(nP)} tests`) + k("Hand-verified", fmt(nVer), "BASS-II matrix") +
+    k("Pressure stated", pct(nP), `${fmt(nP)} tests`) + k("Verified", fmt(nVer), `${fmt(nOff)} from NASA tables · ${fmt(nVer - nOff)} BASS-II hand-checked`) +
     k("Low confidence", fmt(nLow), "hard-to-read scans: check the source");
   const models = [...new Set(ALL.filter((t) => !t.verified).map((t) => t.model))].join(", ");
   $("#all-kv").innerHTML = `<div>Records</div><div><b class="mono">${fmt(ALL.length)}</b> tests · ${nInv} investigations</div>
-    <div>Sources</div><div>ACME scanned test sheets, FLEX / CFI droplet summaries, report test tables, BASS-II verified matrix</div>
-    <div>Extraction</div><div>${esc(models || "—")} reading page images and text; one shared schema</div>
-    <div>Files</div><div class="mono" style="font-size:11.5px">data/extract/all_tests.csv · .jsonl<br>data/extract/tests/&lt;investigation&gt;.csv</div>`;
+    <div>Sources</div><div>NASA PSI experimental tables (${fmt(nOff)} tests), BASS-II verified matrix, and Claude-read scanned test sheets and report tables for tests the tables don't list</div>
+    <div>Extraction</div><div>${esc(models || "—")} reading page images and text, for the Claude-extracted rows; one shared schema</div>
+    <div>Files</div><div class="mono" style="font-size:11.5px">data/psi_tables/&lt;investigation&gt;/*.csv<br>data/extract/all_tests.jsonl</div>`;
   drawAll();
 }
 
@@ -487,7 +488,7 @@ function allTable() {
   const tb = $("#all-rows"); tb.replaceChildren();
   for (const t of rows.slice(0, allLimit)) {
     const meas = (t.measurements || []).filter((m) => !/bottle|timer|valve/i.test(m.name)).slice(0, 2).map((m) => `${m.name} ${m.value ?? "—"}${m.unit ? " " + m.unit : ""}`).join(" · ");
-    const conf = t.verified ? '<span class="conf ver">verified</span>' : `<span class="conf ${t.confidence === "low" ? "low" : ""}">${esc(t.confidence)}</span>`;
+    const conf = t.verified ? `<span class="conf ver">${t.source_kind === "psi_table" ? "NASA table" : "verified"}</span>` : `<span class="conf ${t.confidence === "low" ? "low" : ""}">${esc(t.confidence)}</span>`;
     const tr = el("tr", {});
     tr.innerHTML = `<td>${esc(t.acronym)}</td><td><b class="mono">${esc(t.test_id)}</b></td>
       <td class="fuel">${esc(t.fuel || "—")}<div class="muted" style="font-size:11.5px">${esc(PH[t.fuel_phase] || "")}${t.sample ? " · " + esc(t.sample).slice(0, 60) : ""}</div></td>
@@ -508,10 +509,13 @@ function allTable() {
 function openAll(t) {
   if (!t) return;
   $("#dlg-title").textContent = `${t.acronym} ${t.test_id} · ${t.fuel || ""}`;
-  $("#dlg-sub").textContent = `${t.investigation} · ${t.source_file} p.${t.source_page} · ${t.verified ? "hand-verified" : "Claude-extracted (" + t.model + "), confidence " + t.confidence}`;
+  const table = t.source_kind === "psi_table";
+  $("#dlg-sub").textContent = table ? `${t.investigation} · ${t.source_file} · official PSI experimental table`
+    : `${t.investigation} · ${t.source_file} p.${t.source_page} · ${t.verified ? "hand-verified" : "Claude-extracted (" + t.model + "), confidence " + t.confidence}`;
   const path = t.source_path;
   $("#dlg-pdf").style.display = path ? "" : "none";
-  if (path) $("#dlg-pdf").href = "/pdf/" + path.split("/").map(encodeURIComponent).join("/") + `#page=${t.source_page}`;
+  if (path && table) { $("#dlg-pdf").href = `/psi-table/${encodeURIComponent(t.investigation)}/${encodeURIComponent(t.source_file)}`; $("#dlg-pdf").textContent = "Open table ↗"; }
+  else if (path) { $("#dlg-pdf").href = "/pdf/" + path.split("/").map(encodeURIComponent).join("/") + `#page=${t.source_page}`; $("#dlg-pdf").textContent = "Open PDF ↗"; }
   const body = $("#dlg-body"); body.replaceChildren();
   if (!t.verified && t.confidence === "low") body.append(el("div", { className: "flag", textContent: "⚠ Low confidence: the scan or handwriting was hard to read. Check the values against the page below." }));
   const kv = el("div", { className: "kv" });
@@ -525,7 +529,7 @@ function openAll(t) {
   for (const m of t.measurements || []) add(m.name, `${m.value ?? "—"}${m.unit ? " " + m.unit : ""}`);
   add("Notes", t.notes);
   body.append(kv);
-  if (path) {
+  if (path && !table) {
     body.append(el("div", { className: "cap", textContent: "Source page" }));
     body.append(el("img", { alt: `${t.source_file} page ${t.source_page}`, loading: "lazy", src: `/api/page.png?path=${encodeURIComponent(path)}&page=${t.source_page}` }));
   }

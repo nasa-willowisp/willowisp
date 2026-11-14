@@ -186,7 +186,8 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
 
 <script>
 const TYPE_LABEL = { paper: "paper", guide: "data guide", test_sheet: "test sheet", requirements: "requirements",
-  presentation: "presentation", profile: "PSI record", other: "document" };
+  presentation: "presentation", profile: "PSI record", other: "document",
+  data_table: "PSI data table", test_table: "PSI test table" };
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = n => Number(n).toLocaleString("en-US");
@@ -202,7 +203,7 @@ async function init() {
   setK(0, c.investigations, `${withDocs} with downloadable documents`);
   setK(1, fmt(c.documents), "papers, reports, guides, test sheets");
   setK(2, fmt(c.pages), `${fmt(c.passages)} searchable passages`);
-  setK(3, fmt(c.all_tests || c.flight_tests || 0), c.all_tests ? `${c.all_tests_investigations} investigations · ${c.flight_tests} hand-verified` : "BASS-II, hand-verified records");
+  setK(3, fmt(c.all_tests || c.flight_tests || 0), c.all_tests ? `${c.all_tests_investigations} investigations · ${fmt((c.official_tests || 0) + c.flight_tests)} verified` : "BASS-II, hand-verified records");
   $("#st-1").innerHTML = `Hybrid search: <code>${esc(c.embedder)}</code> embeddings + BM25 keywords, fused by rank (RRF)`;
   $("#st-2").innerHTML = `Top <code>${c.top_k_docs}</code> document pages + up to <code>${c.top_k_tests}</code> test sheets, overlapping chunks merged`;
   $("#st-4").innerHTML = `For test-condition questions, Claude queries <code>${fmt(c.all_tests || c.flight_tests)}</code> per-test records and draws the result`;
@@ -285,7 +286,7 @@ function renderMarkdown(text) {
 function sourceRow(s) {
   const b = document.createElement("button");
   b.className = "srow"; b.type = "button"; b.dataset.n = s.n;
-  const where = s.doc_type === "profile" ? "" : `p.${s.page}`;
+  const where = s.doc_type === "profile" ? "" : isTable(s) ? `part ${s.page}` : `p.${s.page}`;
   const sim = s.sim != null ? Math.max(0, Math.min(1, s.sim)) : null;
   b.innerHTML = `<span class="n">[${s.n}]</span>
     <span style="min-width:0"><div class="t">${esc(s.title)}</div>
@@ -296,13 +297,21 @@ function sourceRow(s) {
   return b;
 }
 
+const isTable = s => s.doc_type === "data_table" || s.doc_type === "test_table";
+
 function openSource(s) {
   $("#dlg-title").textContent = `[${s.n}] ${s.title}`;
   $("#dlg-sub").textContent = `${s.acronyms.join(", ")} · ${TYPE_LABEL[s.doc_type] || s.doc_type}` +
-    (s.path ? ` · page ${s.page} · ${s.path.split("/").pop()}` : "") + (s.sim != null ? ` · similarity ${s.sim.toFixed(2)}` : "");
+    (s.path ? ` · ${isTable(s) ? "part" : "page"} ${s.page} · ${s.path.split("/").pop()}` : "") + (s.sim != null ? ` · similarity ${s.sim.toFixed(2)}` : "");
   const body = $("#dlg-body");
   body.innerHTML = "";
-  if (s.path) {
+  $("#dlg-pdf").textContent = "Open PDF ↗";
+  if (s.path && isTable(s)) {  // an official PSI experimental table: show the rows Claude read, link the whole table
+    const [, acc, file] = s.path.match(/psi_tables\/([^/]+)\/(.+)$/) || [];
+    $("#dlg-pdf").href = `/psi-table/${encodeURIComponent(acc)}/${encodeURIComponent(file)}`;
+    $("#dlg-pdf").textContent = "Open table ↗"; $("#dlg-pdf").style.display = "";
+    body.innerHTML = `<pre>${esc(s.text)}</pre>`;
+  } else if (s.path) {
     const href = "/pdf/" + s.path.split("/").map(encodeURIComponent).join("/") + `#page=${s.page}`;
     $("#dlg-pdf").href = href; $("#dlg-pdf").style.display = "";
     const img = new Image();
@@ -461,6 +470,11 @@ function linkTests(root, refs) {
 
 function openTestRef(t) {
   if (!t) return;
+  if (/\.csv$/i.test(t.path || "")) {  // official PSI experimental table row: open the table itself
+    const [, acc, file] = t.path.match(/psi_tables\/([^/]+)\/(.+)$/) || [];
+    if (acc) window.open(`/psi-table/${encodeURIComponent(acc)}/${encodeURIComponent(file)}`, "_blank", "noopener");
+    return;
+  }
   openSource({ n: t.test, title: `${t.acronym} ${t.test} · ${t.sample}`, acronyms: [t.acronym], doc_type: "paper",
                path: t.path, page: t.page, text: t.acronym === "BASS-II" ? "Test matrix row in the BASS-II Summary Report, Appendix A."
                  : "Per-test record extracted by Claude from this page (unverified)." });

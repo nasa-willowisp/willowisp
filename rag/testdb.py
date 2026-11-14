@@ -19,6 +19,7 @@ Observation rules (one test -> several points, all at the test's calibrated init
   ignition unknown, or no usable speed                  -> not plotted (listed as unplaced)
 """
 import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -101,8 +102,10 @@ def build():
     rows = []
     for path in GOLD:
         rows += [json.loads(l) for l in open(path)]
-    DB_PATH.unlink(missing_ok=True)
-    con = sqlite3.connect(DB_PATH)
+    # Build into a temp file and swap it in at the end, so a running server never sees a half-built DB.
+    tmp = DB_PATH.with_suffix(".db.tmp")
+    tmp.unlink(missing_ok=True)
+    con = sqlite3.connect(tmp)
     con.execute(f"CREATE TABLE tests ({', '.join(f'{k} {v}' for k, v in TEST_COLUMNS.items())}, "
                 "sample_label TEXT, sample_group TEXT)")
     con.execute("CREATE TABLE observations (test_id TEXT REFERENCES tests(id), air_speed_cm_s REAL, "
@@ -126,6 +129,8 @@ def build():
     _carry_over_runs(con)
     n_all = _load_all_tests(con)
     con.commit()
+    con.close()
+    os.replace(tmp, DB_PATH)
     print(f"all_tests: {n_all} rows")
     print(f"{len(rows)} tests, {n_obs} observations -> {DB_PATH.relative_to(config.ROOT)}")
 
@@ -139,11 +144,13 @@ ALL_COLUMNS = ["investigation", "acronym", "test_id", "date", "status", "fuel", 
 def _load_all_tests(con) -> int:
     con.execute(f"CREATE TABLE all_tests (rowid_ INTEGER PRIMARY KEY, {', '.join(ALL_COLUMNS)})")
     f = config.DATA / "extract/all_tests.jsonl"
-    if not f.exists():
-        return 0
+    rows = [json.loads(line) for line in open(f)] if f.exists() else []
+    # Official PSI experimental tables replace Claude's reading of the same tests (rag.psi_tables).
+    from .psi_tables import TABLES, merge
+    if TABLES.exists():
+        rows = merge(rows)
     n = 0
-    for line in open(f):
-        r = json.loads(line)
+    for r in rows:
         r["measurements"] = json.dumps(r.get("measurements") or [])
         r["verified"] = 1 if r.get("verified") else 0
         if r.get("investigation") == "PSI-25" and not r.get("source_path"):

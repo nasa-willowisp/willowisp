@@ -10,7 +10,7 @@ import sys
 import anthropic
 
 from . import config
-from .retrieve import Hit, Retriever
+from .retrieve import TABLE_TYPES, Hit, Retriever
 
 SYSTEM = """You answer questions about NASA microgravity combustion and spacecraft fire-safety research, using excerpts retrieved from NASA's Physical Science Informatics (PSI) database: papers, final reports, requirements documents, data-interpretation guides, per-test data sheets, and PSI investigation records.
 
@@ -23,7 +23,9 @@ def format_context(hits: list[Hit]) -> str:
     blocks = []
     for n, h in enumerate(hits, 1):
         m = h.meta
-        where = "PSI metadata record" if m["doc_type"] == "profile" else f"{m['filename']}, page {m['page']}"
+        where = ("PSI metadata record" if m["doc_type"] == "profile"
+                 else f"official PSI experimental table {m['filename']}, part {m['page']}" if m["doc_type"] in TABLE_TYPES
+                 else f"{m['filename']}, page {m['page']}")
         blocks.append(f'<excerpt n="{n}" investigation="{", ".join(m["acronyms"])}" '
                       f'type="{m["doc_type"]}" source="{where}">\n{h.text}\n</excerpt>')
     return "\n\n".join(blocks)

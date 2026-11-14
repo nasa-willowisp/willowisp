@@ -20,7 +20,11 @@ SYSTEM = BASE_SYSTEM + """
 
 You also have a database of individual flight tests with their exact conditions and outcomes. It currently covers BASS-II only (126 tests: PMMA sheets, slabs, rods, spherical sections, SIBAL cotton/fiberglass fabric, Nomex, a wax candle), transcribed from Appendix A of the BASS-II Summary Report and checked by hand. When a question involves test conditions, oxygen concentration, air flow, flammability or extinction limits, or comparing materials, call query_tests to read the relevant records, and call show_flammability_map (or show_o2_limits) so the reader sees the data as a chart. Charts are drawn by the server straight from the database. Pick filters that match the question; for a question about one O2 level, pass highlight_o2 and an O2 window around it rather than a single value.
 
-When you use database records, name the tests by ID (for example "BASS-II P12") so the reader can open them, and say that the records come from BASS-II's test matrices. Outcomes are short labels made from the crew notes; fan potentiometer ("pot") settings are not air speeds in cm/s, and pot 0.4 or lower corresponds to roughly 1 cm/s or less. For investigations other than BASS-II, use query_all_tests: per-test records for every PSI combustion investigation (ACME burners, FLEX / CFI droplets, Saffire, SPICE, SLICE and others), extracted automatically by Claude from scanned test sheets and report tables. These rows are unverified: say so when you rely on them, mention low-confidence rows as uncertain, and prefer the excerpts when they disagree. show_conditions_map draws those tests as O2 vs pressure, with the ISS cabin and the lunar/Mars exploration atmosphere marked."""
+When you use database records, name the tests by ID (for example "BASS-II P12") so the reader can open them, and say that the records come from BASS-II's test matrices. Outcomes are short labels made from the crew notes; fan potentiometer ("pot") settings are not air speeds in cm/s, and pot 0.4 or lower corresponds to roughly 1 cm/s or less. For investigations other than BASS-II, use query_all_tests: per-test records for every PSI combustion investigation (ACME burners, FLEX / CFI droplets, Saffire, SPICE, SAME and others). Each record says where it came from:
+- source_kind "psi_table": NASA's official PSI experimental table for that investigation (ACME Flame Design and CFI-G, FLEX, CFI, SPICE, BASS, Saffire, SAME, SAME-R). These are the authoritative per-test values; say they come from the PSI experimental table. Notes may add details Claude read from a scanned test sheet; those parts are labelled and unverified.
+- verified BASS-II rows: hand-checked against the BASS-II Summary Report.
+- anything else: extracted automatically by Claude from scanned sheets or report tables, unverified. Say so when you rely on them, mention low-confidence rows as uncertain, and prefer the excerpts when they disagree.
+For ACME inverse flames (Flame Design and CFI-G), o2_pct is the oxygen in the stream flowing out of the burner, not the chamber atmosphere; never present it as a habitat or cabin atmosphere. "Tad" and "Zst" are computed values, not measurements. show_conditions_map draws those tests as O2 vs pressure, with the ISS cabin and the lunar/Mars exploration atmosphere marked."""
 
 FILTER_PROPS = {
     "sample_group": {"type": "string", "description": "Sample class",
@@ -45,7 +49,8 @@ TOOLS = [
     {"name": "query_all_tests",
      "description": "Per-test records for ANY PSI combustion investigation (not only BASS-II): test id, fuel, fuel phase, "
                     "O2 %, pressure kPa, flow, initial droplet size, ignition, outcome, key measurements, notes, confidence, "
-                    "source page. Claude-extracted and unverified except BASS-II. At most 80 records.",
+                    "source. Official PSI experimental-table rows (source_kind 'psi_table') and hand-verified BASS-II "
+                    "rows are verified; the rest are Claude-extracted from scans and unverified. At most 80 records.",
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {
          "investigation": {"type": "string", "description": "Acronym or accession, e.g. 'FLEX', 'ACME CFI-G', 'PSI-98'"},
          "fuel_contains": {"type": "string", "description": "Case-insensitive substring of the fuel, e.g. 'heptane', 'PMMA'"},
@@ -128,11 +133,12 @@ def run_tool(con, name: str, args: dict):
         rows = _all_rows(con, args)
         keep = ("acronym", "test_id", "date", "status", "fuel", "fuel_phase", "sample", "o2_pct", "diluent", "pressure_kpa",
                 "flow_cm_s", "droplet_d0_mm", "gravity", "ignited", "outcome", "measurements", "confidence", "verified",
-                "source_file", "source_page")
+                "source_file", "source_page", "source_kind", "fuel_flow")
         compact = [{k: r[k] for k in keep} | {"notes": (r["notes"] or "")[:160]} for r in rows[:80]]
         refs = [_all_ref(r) for r in rows[:80] if len(str(r["test_id"])) >= 3 and r["source_path"]]
         return (json.dumps({"count": len(rows), "returned": len(compact), "tests": compact,
-                            "note": "Claude-extracted from scans/reports unless verified=true; check low-confidence rows."},
+                            "note": "source_kind 'psi_table' = official PSI experimental table; verified BASS-II = hand-checked; "
+                                    "other rows are Claude-extracted from scans/reports (unverified), check low-confidence rows."},
                            ensure_ascii=False), [("tests", refs)] if refs else [])
     if name == "show_conditions_map":
         rows = _all_rows(con, args)
