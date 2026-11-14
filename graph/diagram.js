@@ -35,7 +35,7 @@
   // the chamber gas and the burner's outflow as they were set, with no flame and nothing moving.
   function show(t, example, play, pinned) {
     if (!t) return;
-    const type = t.type, fuel = t.base || "fuel", out = t.out;
+    const type = FLOW_MAX[t.type] ? t.type : "N", fuel = t.base || "fuel", out = t.out;   // a dataset with other type names restates its record first (datasets.js: as)
     const flow = t.flow ?? 40;                                   // s the burner flow was on
     const span = out === "none" ? null : (t.span ?? t.dur ?? t.burnTable ?? null);
     let lit = null, dark = null;
@@ -43,7 +43,7 @@
     const flash = out === "none" ? Math.min(flow * 0.35, 8) : null;   // an ignition attempt that did not hold
     const coolFor = t.cool && t.coolDur && t.coolDur.length ? d3.sum(t.coolDur) : 0;
     const total = Math.max(flow, (dark ?? 0) + coolFor) * 1.06 + 1;
-    T = { t, type, fuel, out, example: !!example, xa: t.xa ?? 0.3, p: t.p ?? 1, xb: t.xb ?? 0.5, f: clamp((t.m ?? 1) / FLOW_MAX[type], 0.03, 1),
+    T = { t, type, fuel, out, example: !!example, xa: t.xa ?? 0.3, p: t.p ?? 1, xb: t.xb ?? 0.5, f: clamp(t.fRel ?? (t.m ?? 1) / FLOW_MAX[type], 0.03, 1),
           flow, lit, dark, flash, coolFor, total, loop: clamp(4.5 + total / 45, 5.5, 10),
           hue: /yellow/.test(t.color || "") ? "yellow" : "blue" };
     T.play = !!play && !reduced; T.pinned = !!pinned;
@@ -55,23 +55,23 @@
   const pct = (v) => (v * 100).toFixed(v * 100 < 10 ? 1 : 0) + "%";
   const secs = (v) => (v >= 10 ? Math.round(v) : v.toFixed(1)) + " s";
   function caption() {
-    const t = T.t, N = T.type === "N";
+    const t = T.t, N = T.type === "N", cap = t.cap || {};   // cap: captions a dataset supplies where the CFI-G wording does not fit
     $(".dg-id").textContent = t.custom ? "Your point (not a test)" : T.example ? `Example: test ${t.id}` : `Test ${t.id}`;
-    $(".dg-chamber b").textContent = t.xa == null ? "not recorded" : `${pct(t.xa)} ${N ? "oxygen" : T.fuel}, rest nitrogen`;
-    $(".dg-chamber span").textContent = t.p == null ? "" : `${t.p.toFixed(2)} bar (${(t.p * 14.5038).toFixed(1)} psi)`;
-    $(".dg-burner b").textContent = t.xb == null ? "not recorded" : `${pct(t.xb)} ${N ? T.fuel : "oxygen"}` + (t.xb < 0.995 ? ", rest nitrogen" : "");
-    $(".dg-burner span").textContent = t.m == null ? "" : `${t.m.toFixed(2)} mg/s of ${N ? "fuel" : "oxygen"}`;
+    $(".dg-chamber b").textContent = cap.chamber ? cap.chamber : t.xa == null ? "not recorded" : `${pct(t.xa)} ${N ? "oxygen" : T.fuel}, rest nitrogen`;
+    $(".dg-chamber span").textContent = cap.chamberSub != null ? cap.chamberSub : t.p == null ? "" : `${t.p.toFixed(2)} bar (${(t.p * 14.5038).toFixed(1)} psi)`;
+    $(".dg-burner b").textContent = cap.burner ? cap.burner : t.xb == null ? "not recorded" : `${pct(t.xb)} ${N ? T.fuel : "oxygen"}` + (t.xb < 0.995 ? ", rest nitrogen" : "");
+    $(".dg-burner span").textContent = cap.burnerSub != null ? cap.burnerSub : t.m == null ? "" : `${t.m.toFixed(2)} mg/s of ${N ? "fuel" : "oxygen"}`;
     const what = T.out === "ft" ? `The flame burned for ${secs(T.dark - T.lit)}, until the gas flow was cut.`
       : T.out === "se" ? `The flame burned for ${secs(T.dark - T.lit)}, then went out by itself while gas was still flowing.`
       : t.dur ? `Only a brief flash (${secs(t.dur)}): the flame did not hold.` : "The igniter fired, but no flame held.";
-    const story = N ? `${T.fuel[0].toUpperCase() + T.fuel.slice(1)} flows out of the burner into an oxygen atmosphere. ` : `Inside-out: oxygen flows out of the burner into ${/^[aeiou]/.test(T.fuel) ? "an" : "a"} ${T.fuel} atmosphere. `;
+    const story = cap.story ? cap.story + " " : N ? `${T.fuel[0].toUpperCase() + T.fuel.slice(1)} flows out of the burner into an oxygen atmosphere. ` : `Inside-out: oxygen flows out of the burner into ${/^[aeiou]/.test(T.fuel) ? "an" : "a"} ${T.fuel} atmosphere. `;
     if (t.custom) { $(".dg-story").textContent = story + "This is your own setting; no test was run exactly here. " + (t.story || ""); keyRow(); return; }
     $(".dg-story").textContent = story + what + (t.cool ? " A cool flame, too faint to see by eye, then kept burning." : "");
     keyRow();
   }
   function keyRow() {
     const key = $(".dg-key"); key.replaceChildren();
-    for (const [c, name] of [[C.fuel, T.fuel], [C.o2, "oxygen"], [C.n2, "nitrogen"]]) { const s = document.createElement("span"), i = document.createElement("i"); i.style.background = c; s.append(i, name); key.append(s); }
+    for (const [c, name] of [[C.fuel, T.fuel], [C.o2, "oxygen"], [C.n2, (T.t.cap || {}).dil || "nitrogen"]]) { const s = document.createElement("span"), i = document.createElement("i"); i.style.background = c; s.append(i, name); key.append(s); }
   }
 
   // ---- drawing ---------------------------------------------------------------------------------------------------
