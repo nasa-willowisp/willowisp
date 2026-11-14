@@ -477,7 +477,7 @@
   });
   function touched() { if (!S.touched) { S.touched = true; $("#hint").style.opacity = 0; } }
   function pin(t) {
-    S.pin = t || null; S.dirty = true;
+    S.pin = t || null; S.dirty = true; S.clicked = !!t;   // a test pinned by a click replays; one restored from the link on load stays still
     history.replaceState(null, "", t ? "#" + t.id : location.pathname + location.search);
     drawPC(); renderDetail(); markRow();
   }
@@ -577,12 +577,12 @@
   function renderDetail() {
     const box = $("#detail"), t = S.pin || S.hover;
     clearTimeout(clipTimer); clearInterval(playTimer); clipToken++;
-    if (window.WWDiagram) { const shown = t || EXAMPLE[S.type]; if (shown !== diagramOf) { diagramOf = shown; WWDiagram.show(shown, !t); } }
+    if (window.WWDiagram) { const shown = t || EXAMPLE[S.type]; const pinned = !!S.pin && shown === S.pin, play = pinned && S.clicked, key = shown.id + pinned + play; if (key !== diagramOf) { diagramOf = key; WWDiagram.show(shown, !t, play, pinned); } }
     box.replaceChildren();
     if (!t) {
       box.append(h("div", "eyebrow", "One test"));
       const p = h("p", "empty"); p.style.marginTop = "10px";
-      p.append(document.createTextNode("Point at a dot: the diagram above replays that test and its record appears here. "), h("b", "", "Click it"), document.createTextNode(" to keep it and load NASA's camera frames of that flame."));
+      p.append(document.createTextNode("Point at a dot: the diagram above shows that test's setup and its record appears here. "), h("b", "", "Click it"), document.createTextNode(" to replay the test in the diagram and load NASA's camera frames of that flame."));
       box.append(p);
       return;
     }
@@ -725,10 +725,6 @@
   resize(); buildPC(); syncControls(); refilter(); renderDetail();
   new ResizeObserver(() => { resize(); buildPC(); }).observe($("#stage"));
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { S.dirty = true; buildPC(); });
-  if (!reduced) {   // open by turning into the first view, so the reader sees that the picture is a projection
-    const F0 = frameOf(VIEWS[0]); rotateRows(F0, 0, 2, 0.95); rotateRows(F0, 1, 2, -0.5);
-    S.F = F0; animateTo(frameOf(VIEWS[0]), 1900);
-  }
   window.WWGraph = { S, TESTS, setView, setTour, setType, pin, byId };
   requestAnimationFrame(frame);
 })();

@@ -92,6 +92,7 @@ h1, h2, h3, p { margin: 0; }
 .dg-h { display: flex; justify-content: space-between; align-items: baseline; }
 .dg-id { font: 500 12px var(--mono); color: var(--ink-2); }
 .dg-stage { position: relative; margin: 10px -6px 0; aspect-ratio: 1 / 0.98; }
+.diagram.playing .dg-stage { cursor: pointer; }
 .dg-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .dg-lab { position: absolute; display: grid; gap: 1px; font-size: 12.5px; line-height: 1.35; pointer-events: none; max-width: 62%;
   background: color-mix(in srgb, var(--panel) 78%, transparent); border-radius: 8px; padding: 5px 8px; }

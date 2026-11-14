@@ -21,7 +21,7 @@ window.WWDiagram = (function () {
   let W = 0, H = 0, dpr = 1;
   // P = what is drawn now (eased toward the picked test, so a change is seen as a change); T = the picked test's values
   const P = { xa: 0.3, p: 1, xb: 0.5, f: 0.3 };
-  let T = null, clock = 0, last = 0, visible = true;
+  let T = null, clock = 0, last = 0, visible = true, settle = 0, paused = false;
   const ambient = [], jets = [];
 
   function resize() {
@@ -31,7 +31,9 @@ window.WWDiagram = (function () {
   }
 
   // ---- the picked test -> what to draw ---------------------------------------------------------------------------
-  function show(t, example) {
+  // play = replay the test's timeline (a clicked test). Otherwise the diagram is a still picture of the setting:
+  // the chamber gas and the burner's outflow as they were set, with no flame and nothing moving.
+  function show(t, example, play, pinned) {
     if (!t) return;
     const type = t.type, fuel = t.base || "fuel", out = t.out;
     const flow = t.flow ?? 40;                                   // s the burner flow was on
@@ -44,7 +46,9 @@ window.WWDiagram = (function () {
     T = { t, type, fuel, out, example: !!example, xa: t.xa ?? 0.3, p: t.p ?? 1, xb: t.xb ?? 0.5, f: clamp((t.m ?? 1) / FLOW_MAX[type], 0.03, 1),
           flow, lit, dark, flash, coolFor, total, loop: clamp(4.5 + total / 45, 5.5, 10),
           hue: /yellow/.test(t.color || "") ? "yellow" : "blue" };
-    clock = 0;
+    T.play = !!play && !reduced; T.pinned = !!pinned;
+    clock = 0; settle = T.play ? 0 : 70; paused = false;
+    root.classList.toggle("playing", T.play || T.pinned);
     caption();
   }
 
@@ -74,15 +78,20 @@ window.WWDiagram = (function () {
   function frame(ms) {
     requestAnimationFrame(frame);
     if (!T || !visible) { last = ms; return; }
-    const dt = Math.min(0.05, (ms - last) / 1000 || 0); last = ms;
-    clock += reduced ? 0 : dt;
+    if (T.play) { if (!paused) render(Math.min(0.05, (ms - last) / 1000 || 0)); last = ms; return; }
+    last = ms;
+    if (settle > 0) { while (settle-- > 0) render(0.05); }   // advance to a settled picture in one go, then hold it
+  }
+  function render(dt) {
+    const still = !T.play;
+    clock += still ? 0 : dt;
     const e = 1 - Math.exp(-dt * 5);
-    for (const k of ["xa", "p", "xb", "f"]) P[k] = reduced ? T[k] : lerp(P[k], T[k], e);
-    const { time, rest } = reduced ? { time: T.lit != null ? (T.lit + T.dark) / 2 : T.flow / 2, rest: false } : phase(clock);
+    for (const k of ["xa", "p", "xb", "f"]) P[k] = still ? T[k] : lerp(P[k], T[k], e);
+    const { time, rest } = still ? { time: 0, rest: false } : phase(clock);
     const flowing = !rest && time < T.flow;
-    const hot = T.lit != null && time >= T.lit && time < T.dark;
-    const cool = T.coolFor > 0 && time >= T.dark && time < T.dark + T.coolFor;
-    const flashing = T.flash != null && time >= T.flash && time < T.flash + Math.max(1.2, T.total * 0.04);
+    const hot = !still && T.lit != null && time >= T.lit && time < T.dark;
+    const cool = !still && T.coolFor > 0 && time >= T.dark && time < T.dark + T.coolFor;
+    const flashing = !still && T.flash != null && time >= T.flash && time < T.flash + Math.max(1.2, T.total * 0.04);
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     const pad = 14, box = { l: pad, t: pad, r: W - pad, b: H - 34 }, cx = (box.l + box.r) / 2, cy = (box.t + box.b) / 2 - 4;
@@ -151,24 +160,30 @@ window.WWDiagram = (function () {
     ctx.fillStyle = C.bg; for (let k = 0; k < 7; k++) { const a = k * 0.9; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * 4.6 * (k ? 1 : 0), cy + Math.sin(a) * 4.6 * (k ? 1 : 0), 1, 0, 6.2832); ctx.fill(); }
 
     // what is happening now, and the replay's clock
-    const state = rest ? "Replaying…" : hot ? "Flame burning" : cool ? "Cool flame (too faint to see by eye)" : flashing ? "Ignition attempt" : !flowing ? "Gas flow cut"
+    const state = paused ? "Paused. Click to resume" : still ? (T.example ? "The setup. Click a dot to replay its test" : T.pinned ? "This test's setup. Click here to replay it" : "This test's setup. Click the dot to replay it") : rest ? "Replaying…" : hot ? "Flame burning" : cool ? "Cool flame (too faint to see by eye)" : flashing ? "Ignition attempt" : !flowing ? "Gas flow cut"
       : T.lit != null && time < T.lit ? "Gas flowing, igniter about to fire" : T.lit != null ? "Flame went out; gas still flowing" : "Gas flowing; no flame";
     ctx.font = '500 12.5px Inter, system-ui, sans-serif'; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillStyle = C.ink;
     ctx.fillText(state, box.l + 4, H - 14);
     ctx.font = '11.5px "JetBrains Mono", ui-monospace, monospace'; ctx.textAlign = "right"; ctx.fillStyle = C.muted;
-    ctx.fillText(`${Math.round(Math.min(time, T.total))} s of ${Math.round(T.total)} s`, box.r - 4, H - 14);
+    ctx.fillText(still ? `${Math.round(T.total)} s test` : `${Math.round(Math.min(time, T.total))} s of ${Math.round(T.total)} s`, box.r - 4, H - 14);
     // timeline: flow (grey) and flame (white) on the test's own time axis, with the replay position
     const x0 = box.l + 4, x1 = box.r - 4, y = H - 28, X = (s) => lerp(x0, x1, clamp(s / T.total, 0, 1));
     ctx.lineCap = "round"; ctx.lineWidth = 3; ctx.strokeStyle = C.line; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
     ctx.strokeStyle = C.faint; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(X(T.flow), y); ctx.stroke();
     if (T.lit != null) { ctx.strokeStyle = "#dfe6f5"; ctx.beginPath(); ctx.moveTo(X(T.lit), y); ctx.lineTo(X(T.dark), y); ctx.stroke(); }
     if (T.coolFor) { ctx.strokeStyle = "rgb(170,150,255)"; ctx.beginPath(); ctx.moveTo(X(T.dark), y); ctx.lineTo(X(T.dark + T.coolFor), y); ctx.stroke(); }
-    ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(X(time), y, 4, 0, 6.2832); ctx.fill();
+    if (!still) { ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(X(time), y, 4, 0, 6.2832); ctx.fill(); }
     ctx.lineCap = "butt";
   }
 
+  // clicking the diagram pauses a replay where it is, and resumes it
+  root.querySelector(".dg-stage").addEventListener("click", () => {
+    if (!T) return;
+    if (!T.play) { if (T.pinned && !reduced) show(T.t, false, true, true); return; }   // a pinned test that is not playing yet: start it
+    paused = !paused; if (paused) render(0);
+  });
   resize();
-  new ResizeObserver(resize).observe(cv);
+  new ResizeObserver(() => { resize(); if (T && !T.play) settle = 1; }).observe(cv);
   new IntersectionObserver((es) => { visible = es[0].isIntersecting; }).observe(cv);
   requestAnimationFrame(frame);
   return { show, state: () => ({ T, P, jets: jets.length, ambient: ambient.length }) };
