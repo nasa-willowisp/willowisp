@@ -493,9 +493,9 @@
       marker: { size: 17, symbol: "circle-open", color: css("--ink"), line: { color: css("--ink"), width: 1.8 } } });
     const RED = "#ff3b3b";   // the query: always a red X
     if (asked.o2 != null && asked.p > 0) traces.push({ type: "scatter", mode: "markers+text", name: (asked.label || "Your question") + (asked.defaulted ? "" : ""), x: [asked.o2], y: [asked.p],
-      text: [asked.label || "Your question"], textposition: "top center", textfont: { color: css("--ink"), size: 12 },
+      text: [asked.label || "Your question"], textposition: "top center", textfont: { color: css("--ink"), size: 11 },
       hovertemplate: `<b>${safe(asked.label || "Your question")}</b><br>${sig(asked.o2)}% O₂ · ${sig(asked.p)} kPa (${sig(asked.p / 6.895)} psi)<extra></extra>`,
-      marker: { symbol: "x", size: 17, color: RED, line: { color: RED, width: 3.5 } } });
+      marker: { symbol: "x", size: 9, color: RED, line: { color: RED, width: 1.5 } } });
     const layout = baseLayout(opts.height || 430);
     layout.xaxis.title = { text: "Oxygen around the flame, vol %" };
     layout.yaxis.type = "log"; layout.yaxis.title = { text: "Pressure, kPa" };

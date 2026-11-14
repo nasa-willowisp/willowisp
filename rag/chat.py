@@ -424,7 +424,7 @@ def run_tool(con, name: str, args: dict, question: str = ""):
         asked = dict(args.get("asked")) if isinstance(args.get("asked"), dict) else {}
         o2, pk = (asked.get(k) if isinstance(asked.get(k), (int, float)) else None for k in ("o2_pct", "pressure_kpa"))
         if o2 is None or pk is None:
-            what = "Lunar base (default)" if o2 is None and pk is None else str(asked.get("label") or "Your question")[:50] + (", lunar-base pressure" if pk is None else ", lunar-base O₂")
+            what = "Lunar base" if o2 is None and pk is None else str(asked.get("label") or "Your question")[:50] + (", lunar-base pressure" if pk is None else ", lunar-base O₂")
             asked = {"o2_pct": 34.0 if o2 is None else o2, "pressure_kpa": 70.3 if pk is None else pk, "label": what, "defaulted": True}
         _, ev = evidence_map(con, {"title": "", "asked": asked, "selectors": [{"investigation": u["id"]} for u in spec["studies"]]}, cap=400)
         used = {(u["id"], re.sub(r"\W", "", t).upper()) for u in spec["studies"] for t in u.get("test_ids") or []}
