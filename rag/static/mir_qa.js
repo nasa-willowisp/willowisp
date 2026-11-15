@@ -1,25 +1,26 @@
-/* window.MirQA: the Q&A panel for the Mir pages, built on the shared Ask client (window.WWAsk, ask_client.js;
+/* window.MirQA: the chat column for the Mir pages, built on the shared Ask client (window.WWAsk, ask_client.js;
    loaded here when the page has not loaded it).
-   MirQA.mount(el, {getSettings, initialQuestion, autoAsk}) -> {ask(question)}
-     getSettings()   the current sim settings, called at every ask; sent as context with the question (WWAsk.withContext)
-     initialQuestion fills the box; with autoAsk it is asked at once
-   Citation numbers link to the cited PDF page or PSI table; "Explore data" opens the Lab on the answer's main study
-   (needs window.WW_DATASETS from /graph/datasets.js, else the plain Lab). Fires document event "mir:question"
-   {detail:{question}} on every ask. */
+   MirQA.mount(el, opts) -> {ask(question), refresh()}
+     getSettings()      the current sim settings, read at every ask; sent as context with the question (WWAsk.withContext)
+     getContextLabel()  the context chip's text ("P2 · CO₂ 20 L/s · fan on", "EXP1 · P2", "SWEEP1 · 8 runs");
+                        default: built from getSettings(). refresh() redraws the chip after the page's setup changed.
+     initialQuestion    asked at once with autoAsk (not again when the thread already has it),
+                        else put in the input
+     exploreHref(a)     the "Explore data" target for an answer a = {text, sources, studies, lab}; default a.lab, the
+                        Lab on the answer's main study (needs window.WW_DATASETS from /graph/datasets.js, else /lab)
+     storageKey         sessionStorage key of the thread (default "mir-qa-thread"), so Main, 4a and DoE share it
+   Each ask appends a turn (question bubble, answer with citation links, folded sources, Explore data). Citation
+   numbers link to the cited PDF page or PSI table. Fires document event "mir:question" {detail:{question}}. */
 (function () {
   "use strict";
-  var STYLE_ID = "mqa-style";
+  var STYLE_ID = "mqa-style", MAX_TURNS = 20;
   var CSS = [
     ".mqa{display:flex;flex-direction:column;height:100%;min-height:0}",
-    ".mqa-form{display:flex;gap:8px;align-items:flex-end;padding:12px 14px;border-bottom:1px solid var(--line)}",
-    ".mqa-form textarea{flex:1;min-width:0;min-height:40px;resize:vertical;box-sizing:border-box;background:var(--sunk);color:var(--ink);border:1px solid var(--line-2);border-radius:8px;padding:9px 10px;font:inherit;font-size:14px;line-height:1.45}",
-    ".mqa-form textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}",
-    ".mqa-btn{font:inherit;font-size:13.5px;font-weight:600;padding:8px 16px;border-radius:8px;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--ink);cursor:pointer}",
-    ".mqa-btn:hover{border-color:var(--accent)}.mqa-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
-    ".mqa-btn[disabled]{opacity:.5;cursor:default}",
-    ".mqa-out{flex:1;min-height:0;overflow:auto;padding:12px 14px;font-size:14px;line-height:1.55;color:var(--ink)}",
-    ".mqa-q{font-weight:600;margin:0 0 8px;color:var(--ink-2)}",
+    ".mqa-thread{flex:1;min-height:0;overflow:auto;padding:12px 14px;font-size:14px;line-height:1.55;color:var(--ink)}",
+    ".mqa-turn{margin:0 0 18px}",
+    ".mqa-q{margin:0 0 10px auto;max-width:85%;width:fit-content;padding:7px 11px;border-radius:12px 12px 3px 12px;background:var(--sunk);border:1px solid var(--line-2);color:var(--ink);white-space:pre-wrap;word-break:break-word}",
     ".mqa-ans p{margin:0 0 .7em}.mqa-ans ul,.mqa-ans ol{margin:0 0 .7em;padding-left:1.3em}",
+    ".mqa-ans h1,.mqa-ans h2,.mqa-ans h3{font-size:15px;margin:.4em 0 .5em}",
     ".mqa-ans pre{overflow:auto;background:var(--sunk);padding:8px;border-radius:6px;font-size:12.5px}",
     ".mqa-ans table{border-collapse:collapse;font-size:13px}.mqa-ans td,.mqa-ans th{border:1px solid var(--line);padding:3px 7px}",
     ".mqa-ans mark{background:var(--accent-soft);color:var(--ink);padding:0 2px;border-radius:3px}",
@@ -27,12 +28,21 @@
     "a.mqa-cite{color:var(--accent);border-color:var(--accent-line)}a.mqa-cite:hover{border-color:var(--accent)}",
     ".mqa-status{color:var(--muted);font-size:13px}",
     ".mqa-err{color:var(--warn);font-size:13.5px;margin-top:8px}",
-    ".mqa-src{margin:12px 0 0;padding:10px 0 0;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}",
-    ".mqa-src ol{margin:0;padding-left:1.4em}.mqa-src li{margin:2px 0}",
+    ".mqa-retry{margin-left:8px;font:inherit;font-size:12.5px;background:none;border:1px solid var(--line-2);border-radius:6px;color:var(--ink-2);padding:1px 8px;cursor:pointer}",
+    ".mqa-src{margin:10px 0 0;font-size:12.5px;color:var(--muted)}",
+    ".mqa-src summary{cursor:pointer;color:var(--muted)}",
+    ".mqa-src ol{margin:6px 0 0;padding-left:1.4em}.mqa-src li{margin:2px 0}",
     ".mqa-src a{color:var(--accent)}",
-    ".mqa-links{margin-top:12px;font-size:12.5px}",
-    ".mqa-explore{display:inline-block;padding:6px 12px;border:1px solid var(--accent-line);border-radius:8px;color:var(--ink);text-decoration:none;font-weight:600;background:var(--accent-soft)}",
-    ".mqa-explore:hover{border-color:var(--accent)}.mqa-explore:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    ".mqa-links{margin-top:10px;font-size:12.5px}",
+    ".mqa-explore{display:inline-block;padding:5px 11px;border:1px solid var(--accent-line);border-radius:8px;color:var(--ink);text-decoration:none;font-weight:600;background:var(--accent-soft)}",
+    ".mqa-explore:hover{border-color:var(--accent)}.mqa-explore:focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
+    ".mqa-foot{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;border-top:1px solid var(--line)}",
+    ".mqa-ctx{align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 11.5px/20px var(--mono,monospace);padding:0 9px;border-radius:999px;border:1px solid var(--line-2);background:var(--sunk);color:var(--ink-2)}",
+    ".mqa-form{display:flex;align-items:flex-end;gap:6px;padding:4px 4px 4px 12px;border:1px solid var(--line-2);border-radius:20px;background:var(--sunk)}",
+    ".mqa-form:focus-within{border-color:var(--accent-line)}",
+    ".mqa-form textarea{flex:1;min-width:0;max-height:120px;resize:none;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;line-height:1.45;padding:6px 0}",
+    ".mqa-btn{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--ink);font:600 15px/1 inherit;cursor:pointer}",
+    ".mqa-btn:hover{border-color:var(--accent)}.mqa-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
   ].join("\n");
 
   function esc(s) {
@@ -131,21 +141,92 @@
     return clientP;
   }
 
+  // The chip's default text: the setup the next question carries.
+  function defaultLabel(settings) {
+    if (!settings || typeof settings !== "object") return "";
+    var d = settings.devices && typeof settings.devices === "object" ? settings.devices : settings, x = d.ext;
+    if (!x || !x.position) return "No extinguisher";
+    var agent = String(x.agent || "CO2").replace("CO2", "CO₂");
+    return x.position + " · " + agent + " " + (x.flow_l_s != null ? x.flow_l_s : 20) + " L/s · fan " + (d.fan_on === false ? "off" : "on");
+  }
+
   function mount(el, opts) {
     opts = opts || {};
+    var key = opts.storageKey || "mir-qa-thread";
     if (!document.getElementById(STYLE_ID)) {
       var st = document.createElement("style"); st.id = STYLE_ID; st.textContent = CSS; document.head.appendChild(st);
     }
     el.innerHTML =
       '<div class="mqa">' +
-      '<form class="mqa-form">' +
-      '<textarea rows="2" maxlength="1500" aria-label="Question" placeholder="Ask about this fire"></textarea>' +
-      '<button class="mqa-btn" type="submit">Ask</button></form>' +
-      '<div class="mqa-out" aria-live="polite"></div>' +
+      '<div class="mqa-thread" aria-live="polite"></div>' +
+      '<div class="mqa-foot"><span class="mqa-ctx" hidden></span>' +
+      '<form class="mqa-form"><textarea rows="1" maxlength="1500" aria-label="Question" placeholder="Ask a follow-up…"></textarea>' +
+      '<button class="mqa-btn" type="submit" aria-label="Ask">↑</button></form></div>' +
       "</div>";
     var form = el.querySelector("form"), ta = el.querySelector("textarea"),
-        btn = el.querySelector(".mqa-btn"), out = el.querySelector(".mqa-out");
-    var ctrl = null, seq = 0;
+        thread = el.querySelector(".mqa-thread"), chip = el.querySelector(".mqa-ctx");
+    var ctrl = null, seq = 0, saved = [];
+
+    function settings() {
+      try { return opts.getSettings ? opts.getSettings() : null; } catch (e) { return null; }
+    }
+    function refresh() {
+      var label = "";
+      try { label = opts.getContextLabel ? opts.getContextLabel() : defaultLabel(settings()); } catch (e) { label = ""; }
+      chip.textContent = label || ""; chip.hidden = !label;
+    }
+    function store() {
+      try { sessionStorage.setItem(key, JSON.stringify(saved.slice(-MAX_TURNS))); } catch (e) { /* private mode: thread lives on this page only */ }
+    }
+    function explore(a) {
+      var lab = labHref(a.text, a.sources, a.studies);
+      if (opts.exploreHref) { try { return opts.exploreHref({ text: a.text, sources: a.sources, studies: a.studies, lab: lab }) || lab; } catch (e) { return lab; } }
+      return lab;
+    }
+
+    // One turn's DOM: question bubble, status, answer, error, folded sources, Explore data.
+    function turnEl(question) {
+      var t = document.createElement("div"); t.className = "mqa-turn";
+      t.innerHTML = '<div class="mqa-q"></div><div class="mqa-status" hidden></div><div class="mqa-ans"></div>' +
+        '<details class="mqa-src" hidden><summary></summary><ol></ol></details>';
+      t.querySelector(".mqa-q").textContent = question;
+      thread.appendChild(t);
+      return t;
+    }
+    function drawSources(t, sources) {
+      var box = t.querySelector(".mqa-src");
+      box.hidden = !sources.length;
+      box.querySelector("summary").textContent = "Sources (" + sources.length + ")";
+      box.querySelector("ol").innerHTML = sources.map(function (s) {
+        var table = /psi_tables\//.test(s.path || ""), href = sourceHref(s);
+        var label = esc(s.title || "source") + (s.page != null ? (table ? ", part " : ", p. ") + esc(s.page) : "");
+        return '<li value="' + esc(s.n) + '">' + (href ? '<a href="' + href + '" target="_blank" rel="noopener">' + label + "</a>" : label) + "</li>";
+      }).join("");
+    }
+    function drawAnswer(t, text, sources) {
+      var a = t.querySelector(".mqa-ans");
+      a.innerHTML = text ? render(text) : "";
+      linkCitations(a, sources);
+    }
+    function drawError(t, msg, question) {
+      var d = document.createElement("div"); d.className = "mqa-err"; d.textContent = msg;
+      var b = document.createElement("button"); b.type = "button"; b.className = "mqa-retry"; b.textContent = "Retry";
+      b.onclick = function () { ask(question); };
+      d.appendChild(b);
+      t.insertBefore(d, t.querySelector(".mqa-src"));
+    }
+    function drawLink(t, href) {
+      var l = document.createElement("div"); l.className = "mqa-links";
+      l.innerHTML = '<a class="mqa-explore" href="' + esc(href) + '" target="_blank" rel="noopener">Explore data &#9656;</a>';
+      t.appendChild(l);
+    }
+    function redraw(rec) {   // a saved turn, drawn again without asking
+      var t = turnEl(rec.q), sources = Array.isArray(rec.sources) ? rec.sources : [];
+      drawSources(t, sources);
+      drawAnswer(t, rec.text || "", sources);
+      if (rec.error) drawError(t, rec.error, rec.q);
+      if (rec.text && rec.href) drawLink(t, rec.href);
+    }
 
     function ask(question) {
       question = String(question == null ? "" : question).trim();
@@ -153,35 +234,27 @@
       if (ctrl) { try { ctrl.abort(); } catch (e) { /* ignore */ } }
       ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
       var mine = ++seq, live = function () { return mine === seq; };
-      ta.value = question;
+      ta.value = "";
+      refresh();
       try { document.dispatchEvent(new CustomEvent("mir:question", { detail: { question: question } })); } catch (e) { /* ignore */ }
 
-      out.innerHTML = '<p class="mqa-q"></p><div class="mqa-status">Searching…</div>' +
-        '<div class="mqa-ans"></div><div class="mqa-src" hidden></div>';
-      out.querySelector(".mqa-q").textContent = question;
-      var statusEl = out.querySelector(".mqa-status"), ansEl = out.querySelector(".mqa-ans"), srcEl = out.querySelector(".mqa-src");
-      btn.disabled = true;
+      var t = turnEl(question), statusEl = t.querySelector(".mqa-status");
+      statusEl.textContent = "Thinking…"; statusEl.hidden = false;
+      thread.scrollTop += t.getBoundingClientRect().top - thread.getBoundingClientRect().top - 8;   // the new turn at the top, page not scrolled
 
-      var text = "", sources = [], ranked = [], paintQueued = false;
-      function paint() { paintQueued = false; if (!live()) return; ansEl.innerHTML = render(text); linkCitations(ansEl, sources); }
+      var text = "", sources = [], studies = [], paintQueued = false;
+      function paint() { paintQueued = false; if (live()) drawAnswer(t, text, sources); }
       function dropStatus() { if (statusEl.parentNode) statusEl.remove(); }
-      function showSources(list) {
-        sources = Array.isArray(list) ? list : [];
-        srcEl.hidden = !sources.length;
-        srcEl.innerHTML = "<ol>" + sources.map(function (s) {
-          var table = /psi_tables\//.test(s.path || ""), href = sourceHref(s);
-          var label = esc(s.title || "source") + (s.page != null ? (table ? ", part " : ", p. ") + esc(s.page) : "");
-          return '<li value="' + esc(s.n) + '">' + (href ? '<a href="' + href + '" target="_blank" rel="noopener">' + label + "</a>" : label) + "</li>";
-        }).join("") + "</ol>";
-        if (text) paint();
-      }
-      function showError(msg) {
-        dropStatus();
-        var d = document.createElement("div"); d.className = "mqa-err"; d.textContent = msg; out.insertBefore(d, srcEl);
+      function setSources(list) { sources = Array.isArray(list) ? list : []; drawSources(t, sources); if (text) paint(); }
+      var errors = [];
+      function fail(msg) { dropStatus(); errors.push(msg); drawError(t, msg, question); }
+      function save(href) {
+        saved.push({ q: question, text: text, sources: sources, error: errors.join(" "), href: href || "" });
+        store();
       }
       var on = {
-        sources: function (d) { if (!live()) return; showSources(d); statusEl.textContent = "Reading " + sources.length + " excerpts…"; },
-        more_sources: function (d) { if (live()) showSources(d); },
+        sources: function (d) { if (!live()) return; setSources(d); statusEl.textContent = "Reading " + sources.length + " excerpts…"; },
+        more_sources: function (d) { if (live()) setSources(d); },
         delta: function (d) {
           if (!live()) return;
           text += typeof d === "string" ? d : "";
@@ -189,9 +262,9 @@
           if (!paintQueued) { paintQueued = true; requestAnimationFrame(paint); }
         },
         chart: function (d) {
-          if (live() && d && d.type === "answer_path") ranked = (d.studies || []).map(function (u) { return u && u.id; }).filter(Boolean);
+          if (live() && d && d.type === "answer_path") studies = (d.studies || []).map(function (u) { return u && u.id; }).filter(Boolean);
         },
-        error: function (d) { if (live()) showError(typeof d === "string" ? d : "The answer failed."); }
+        error: function (d) { if (live()) fail(typeof d === "string" ? d : "The answer failed."); }
       };
 
       var signal = ctrl ? ctrl.signal : undefined;
@@ -200,36 +273,46 @@
         .then(function () {
           if (!live()) return;
           dropStatus();
+          var href = "";
           if (text) {
             paint();
-            var l = document.createElement("div"); l.className = "mqa-links";
-            l.innerHTML = '<a class="mqa-explore" href="' + labHref(text, sources, ranked) + '" target="_blank" rel="noopener">Explore data &#9656;</a>';
-            out.appendChild(l);
+            href = explore({ text: text, sources: sources, studies: studies });
+            drawLink(t, href);
           }
+          save(href);
         }, function (e) {
-          if (!live() || (e && e.name === "AbortError")) return;
+          if (e && e.name === "AbortError") {   // replaced by a newer question: drop the turn if it showed no answer yet
+            if (!live() && !t.querySelector(".mqa-ans").textContent) t.remove(); else dropStatus();
+            return;
+          }
+          if (!live()) { dropStatus(); return; }
           if (ctrl) { try { ctrl.abort(); } catch (x) { /* ignore */ } }   // stop reading a stream that failed half way
           if (text) paint();
           var missing = !text && e && (e.status === 404 || e.status === 405 || e instanceof TypeError);
-          showError(missing ? "Answers are not available on this server."
+          fail(missing ? "Answers are not available on this server."
             : "The answer could not be loaded: " + (e && e.message ? e.message : "unknown error"));
-        })
-        .then(function () { if (live()) btn.disabled = false; });
+          save("");
+        });
     }
 
-    function settings() {
-      try { return opts.getSettings ? opts.getSettings() : null; } catch (e) { return null; }
-    }
+    try { saved = JSON.parse(sessionStorage.getItem(key) || "[]"); } catch (e) { saved = []; }
+    if (!Array.isArray(saved)) saved = [];
+    saved.forEach(function (rec) { if (rec && rec.q) redraw(rec); });
+    thread.scrollTop = thread.scrollHeight;
+    refresh();
 
     form.addEventListener("submit", function (e) { e.preventDefault(); ask(ta.value); });
     ta.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(ta.value); }
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(ta.value); }
     });
-    if (opts.initialQuestion) {
-      ta.value = opts.initialQuestion;
-      if (opts.autoAsk) setTimeout(function () { ask(opts.initialQuestion); }, 0);
+    ta.addEventListener("focus", refresh);
+    var q0 = String(opts.initialQuestion || "").trim();
+    if (q0) {
+      var seen = saved.some(function (rec) { return rec && rec.q === q0; });   // a reload or a way back does not ask it again
+      if (opts.autoAsk && !seen) setTimeout(function () { ask(q0); }, 0);
+      else if (!opts.autoAsk) ta.value = q0;
     }
-    return { ask: ask };
+    return { ask: ask, refresh: refresh };
   }
 
   window.MirQA = { mount: mount };
