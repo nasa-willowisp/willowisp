@@ -416,6 +416,8 @@ def test_exact_run_mock_header_on_not_simulated(empty_env):
                                                  discharge_start_s=150, fan_on=False, hrr_kw=40))
     assert r.status_code == 200 and r.headers.get("x-sim-mock") == "1"
     assert r.json()["mock"] is True
+    # SA-3 D2: even on the mock, a setting with no run is "not simulated", never the nearest run
+    assert {k: r.json()[k] for k in NOT_SIMULATED} == NOT_SIMULATED
 
 
 @pytest.mark.parametrize("body, needle", [
@@ -1051,9 +1053,22 @@ def test_recommend_rate_limit(rec, monkeypatch):
 
 # ------------------------------------------------------------------ sweep table page assets
 
-def test_sweep_script_exports_the_recommended_popup():
-    js = (sim_routes.STATIC_DIR / "mir_sweep.js").read_text(encoding="utf-8")
-    assert "openRecommended" in js and "/api/sim/recommend" in js and "<dialog" in js and "rememberSweep" in js
+def test_sweep_script_loads_and_exports_the_recommended_popup():
+    """Runs mir_sweep.js in node with a bare window: it must load and give Main's Run button
+    openRecommended, and doeUrl must build a DoE link carrying the sweep."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not on PATH")
+    src = (
+        "const vm = require('vm'), fs = require('fs'); const w = {btoa: (s) => Buffer.from(s, 'binary').toString('base64')};\n"
+        "vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), {window: w, document: {}, btoa: w.btoa});\n"
+        "const m = w.MirSweep; process.stdout.write(JSON.stringify([typeof m.openRecommended, typeof m.doeUrl, m.doeUrl({ext_position: ['P1']}, {})]));\n")
+    out = subprocess.run([node, "-e", src, str(sim_routes.STATIC_DIR / "mir_sweep.js")], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    kinds_a, kinds_b, url = json.loads(out.stdout)
+    assert (kinds_a, kinds_b) == ("function", "function") and url.startswith("/mir/doe?f=")
 
 
 # ------------------------------------------------------------------ pages on the main server

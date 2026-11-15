@@ -237,6 +237,20 @@ def test_uvw_aim_alone_makes_a_point_nearest():
     assert r["match"] == "nearest" and r["run"]["id"] == "ext360_P4" and r["distance"] == 2
 
 
+def test_fluid_mask_must_match_the_hand_written_grid(tmp_path):
+    import zipfile
+    npz = os.path.join(MIR, "geometry_v41", "4_conditions", "fds_grid.npz")
+    assert X.fluid_b64(npz)                                  # the committed grid agrees with GEOMETRY
+    with zipfile.ZipFile(npz) as z:
+        raw = z.read("fluid.npy")
+    assert b"(22, 22, 77)" in raw
+    bad = tmp_path / "regridded.npz"
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr("fluid.npy", raw.replace(b"(22, 22, 77)", b"(22, 22, 78)"))
+    with pytest.raises(ValueError, match="re-gridded"):
+        X.fluid_b64(str(bad))
+
+
 def test_export_reads_a_csv_fds_has_just_created(tmp_path):
     run = tmp_path / "ext360_P1"
     run.mkdir()

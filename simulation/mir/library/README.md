@@ -70,8 +70,10 @@ as `running`, missing ones as `pending`; rerun the command when they finish. `--
 - A **library of precomputed FDS runs** of the 1997 Mir Kvant-1 oxygen-candle fire. Nothing is
   simulated on request. One FDS run takes 5-10 min on Eric's machine, so the app only looks up
   runs that already exist.
-- When the user sets knobs and presses **Run**, the app calls `GET /api/sim/nearest` and shows the
-  **nearest precomputed run**. Label it that way in the UI:
+- When the user sets knobs and presses **Run**, Main calls `POST /api/sim/run` and shows the run
+  only if it is **exactly** that setting; otherwise it says "not simulated yet" and never shows a
+  different run. `GET /api/sim/nearest` still answers the nearest run (for tools and click-to-place);
+  where it is shown, label it that way:
   - `match: "exact"` → "Precomputed run: <label>"
   - `match: "nearest"` → "Nearest precomputed run: <label>. Differs in: <factor> (asked X, shown Y)"
     from `differences`.
