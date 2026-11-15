@@ -568,8 +568,11 @@ def guide(C: dict | None = None) -> str:
                        for k, v in ag.items())
     return f"""
 
-You help an engineer design the fire-suppression nozzle for Mir's Kvant-1 module, before any CFD is run (Goal A on the
-Mir 3D page). PSI data is your main source; simulation runs only confirm what PSI suggests.
+You help an engineer design a FIXED, AUTOMATIC fire-suppression system for Mir's Kvant-1 module: one or more
+discharge heads mounted on the structure (panels, brackets), fed from an agent tank, that fire on their own when a
+detector trips. The question behind it: could such a system have put out the 1997 oxygen-candle fire without the crew
+fighting it? It is not a hand-held extinguisher. You work before any CFD is run (Goal A on the Mir 3D page). PSI data
+is your main source; simulation runs only confirm what PSI suggests.
 
 Conversation:
 1. If the engineer has not said what matters (knock the fire down, crew CO2, crew O2, agent mass) or gave no limits,
@@ -582,13 +585,18 @@ Conversation:
    20 kW TGK candle fire on the left wall, cabin air at 1 atm and 21% O2, cabin fan 0.1 m3/s from the core hatch,
    0.2 m grid (0.1 m around the fire), and the no-discharge baseline run. The candle's O2 is a tracer (best case); read
    rankings, not seconds. Do not ask the engineer about them.
-3. Gather evidence first: search_documents / query_tests / psi_evidence_goal_a. Cite study and test ids (e.g. FLEX
-   PSI-69 test C07M201, BASS-II), and say plainly when PSI or the library has no number for something.
+3. Every answer is grounded in PSI. Before answering anything (even the one-line goal question's follow-ups), fetch
+   evidence: search_documents / query_tests / psi_evidence_goal_a. Every claim carries a [n] excerpt number or a test
+   id (e.g. FLEX PSI-69 test C07M201, BASS-II). When PSI has nothing on a point, say so in one sentence; never fill the
+   gap with general combustion science. The server sends an answer with no source back to you.
+   Call show_answer_path once, as your last tool call before writing, in every answer that uses PSI material: the
+   page draws it under your answer (question -> investigations -> key tests -> your cards -> Apply in 3D).
 4. Choose nozzle points yourself. There are no preset spots and no named positions: a nozzle is an xyz point in metres
    plus an aim. Reason from PSI about flow direction (co-flow vs opposed flow: BASS / BASS-II, SLICE / CLD), the
    distance to the flame, and the crew at the core hatch. Compute points from the coordinates in the situation below
    (e.g. "20 cm toward the hatch" = x - 0.2). Check each candidate with check_nozzle_point before proposing it; move it
-   if the point is in a wall or a panel. For a position question, propose 2-3 different points.
+   if the point is in a wall or a panel. A fixed head is mounted on structure, so a point next to a panel ("wall
+   adjacent") is fine, often preferable. For a position question, propose 2-3 different points.
 5. Call propose_setup_runs with 2-4 cards, writing at most one short line before the call. Prefer a card that reuses a
    finished run (within {MATCH_M} m, same aim, same other inputs); each new run costs about {FDS_MINUTES_PER_RUN} min.
    The server validates each card and tells you which were refused and why; fix a refused card and call again.
@@ -600,7 +608,7 @@ You never start a run: the engineer applies a card in 3D and runs it.
 Inputs per run: nozzle xyz (m) + aim (+x -x +y -y +z -z; FDS vents face an axis), agent ({agents}; only CO2, N2 and He
 have FLEX data: for another agent say its effect is not backed by PSI, and flag crew toxicity), flow
 {flow["min"]:g}-{flow["max"]:g} L/s (nozzle exit speed in cm/s = flow x 10), discharge start {start["min"]:g}-{start["max"]:g} s after
-ignition (default {start["default"]:g} s; then continuous to the end of the run, unlimited supply, no duration), mode (discharge,
+ignition = the detection + actuation delay of the automatic system (default {start["default"]:g} s; then continuous to the end of the run, unlimited supply, no duration), mode (discharge,
 none = the baseline, fan_off, hatch_closed = the core hatch closed, which also stops the fan).
 
 """

@@ -118,21 +118,30 @@
       return new THREE.ArrowHelper(dir, pos, len, col, head, head * .55); };
     const aimDir = (a) => /^[+-][xyz]$/.test(a || "") ? W(a[1] === "x" ? (a[0] === "-" ? -1 : 1) : 0, a[1] === "y" ? (a[0] === "-" ? -1 : 1) : 0, a[1] === "z" ? (a[0] === "-" ? -1 : 1) : 0) : null;
     const drawCustomArrow = () => { if (customArrow) { scene.remove(customArrow); customArrow = null; } const d = custom && customC && aimDir(customC.aim); if (d) { customArrow = jetArrow(d, custom.pos); scene.add(customArrow); } };
-    // A cabin extinguisher about 0.45 m tall: the bottle stands behind the nozzle (against the aim), the horn sits at the point
+    // A fixed, automatic suppression outlet (not a hand-held bottle): a discharge head at the point, fed by a pipe drop
+    // from the nearest panel (radially outward from the module axis, or the ceiling near the axis) and a supply line
+    // running along the panel toward the agent tank. Simulation frame: x along the module, radius from the x axis.
     const extinguisher = (pos, dir) => {
       const g = new THREE.Group();
-      const red = new THREE.MeshStandardMaterial({ color: 0xc8231b, roughness: .45, metalness: .2 });
-      const dark = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: .6 });
-      const up = W(0, 0, 1), back = dir.clone().multiplyScalar(-1);
-      if (Math.abs(dir.dot(up)) > .9) back.copy(W(-1, 0, 0));   // aimed up or down: the bottle stands toward the hatch side
-      const base = pos.clone().add(back.clone().multiplyScalar(.16)).add(up.clone().multiplyScalar(-.3));
-      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, .34, 24), red); bottle.position.copy(base).add(up.clone().multiplyScalar(.17)); g.add(bottle);
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(.06, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), red); dome.position.copy(base).add(up.clone().multiplyScalar(.34)); g.add(dome);
-      const head = new THREE.Mesh(new THREE.CylinderGeometry(.022, .03, .07, 12), dark); head.position.copy(base).add(up.clone().multiplyScalar(.42)); g.add(head);
-      const top = head.position.clone().add(up.clone().multiplyScalar(.03));
-      const hose = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(top, top.clone().add(up.clone().multiplyScalar(.08)).add(dir.clone().multiplyScalar(.05)), pos.clone().add(back.clone().multiplyScalar(.06))), 12, .012, 8), dark); g.add(hose);
-      const horn = new THREE.Mesh(new THREE.CylinderGeometry(.035, .012, .1, 16, 1, true), dark);
-      horn.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); horn.position.copy(pos).add(dir.clone().multiplyScalar(-.01)); g.add(horn);
+      const pipeM = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: .35, metalness: .7 });
+      const headM = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: .5, metalness: .4 });
+      const redM = new THREE.MeshStandardMaterial({ color: 0xc8231b, roughness: .5 });
+      const tube = (a, b, r, m) => { const d = b.clone().sub(a), L = d.length(); if (L < 1e-3) return;
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 12), m); c.position.copy(a).add(b).multiplyScalar(.5);
+        c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); g.add(c); };
+      // world (three) -> simulation: x = X, y = -Z, z = Y; radial direction in the y-z plane
+      const sy = -pos.z, sz = pos.y, r = Math.hypot(sy, sz);
+      let out = r > .3 ? W(0, sy / r, sz / r) : W(0, 0, 1);
+      if (Math.abs(out.dot(dir)) > .95) out = W(0, 0, 1).dot(dir) > .95 ? W(0, sy >= 0 ? 1 : -1, 0) : W(0, 0, 1);
+      const wallR = 1.35, len = Math.max(.12, Math.min(.9, wallR - (r > .3 ? r : 0)));
+      const wall = pos.clone().add(out.clone().multiplyScalar(len));
+      tube(pos, wall, .018, pipeM);                                                   // pipe drop from the panel
+      tube(wall.clone().add(W(-.45, 0, 0)), wall.clone().add(W(.25, 0, 0)), .022, pipeM);  // supply line along the panel
+      const mount = new THREE.Mesh(new THREE.BoxGeometry(.09, .09, .09), redM); mount.position.copy(wall); g.add(mount);   // valve / tee, fire-system red
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, .06, 16), headM);   // discharge head along the aim
+      body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); body.position.copy(pos); g.add(body);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(.045, .022, .04, 16, 1, true), headM);
+      tip.quaternion.copy(body.quaternion); tip.position.copy(pos).add(dir.clone().multiplyScalar(.045)); g.add(tip);
       return g;
     };
     const select = (o, fire) => {
@@ -251,7 +260,7 @@
         (list || []).forEach((c) => { const o = addPick({ id: "lib", kind: "lib", px: 3.5, pos: W(c.xyz[0], c.xyz[1], c.xyz[2]) }); o.title = c.title || ""; libDots.push(o); });
         recolor();
       },
-      // the nozzle: a small extinguisher model (red bottle, valve head, hose, horn along the aim) and the jet arrow; no 3D label
+      // the nozzle: a fixed automatic discharge head on a pipe drop from the panel, and the jet arrow; no 3D label
       setCustom: (c) => {
         if (custom) { scene.remove(custom.mesh); custom = null; }
         if (customArrow) { scene.remove(customArrow); customArrow = null; }

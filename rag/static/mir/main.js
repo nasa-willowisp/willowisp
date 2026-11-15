@@ -570,19 +570,23 @@
     return window.marked && window.DOMPurify ? cites(mark(DOMPurify.sanitize(marked.parse(text)))) : cites(esc(text).replace(/\n/g, "<br>")); };
   function addMsg(role, html, ctx) { const m = document.createElement("div"); m.className = "msg " + (role === "user" ? "q" : "a"); m.innerHTML = role === "user" ? esc(html) + (ctx ? `<span class="ctxl">${esc(ctx)}</span>` : "") : html; $("#msgs").append(m); $("#msgs").scrollTop = 1e9; return m; }
   // New chat: empties the shared conversation only (runs and question history stay)
+  if (window.AnswerViz) { const hd = $(".chat-head"); if (hd) { const h = document.createElement("span"); hd.insertBefore(h, $("#new-chat")); try { window.AnswerViz.replayControl(h); } catch (e) { console.error(e); } } }
   $("#new-chat").onclick = async () => { if (S.busy) return; if (!confirm("Start a new chat? The conversation is cleared for everyone; runs and history stay.")) return;
     try { await api("DELETE", "/api/mir/conversation"); S.store.conversation = []; lastQuestion = ""; renderConversation(); } catch (e) { toast("Could not clear the chat: " + e.message); } };
+  // AnswerViz pieces of one answer (answer_viz.js): badge, path diagram, trace, pin button; one container per message
+  const avBox = (el) => { let b = $(".av", el); if (!b) { b = document.createElement("div"); b.className = "av"; b.innerHTML = '<div class="av-badge-host"></div><div class="av-path-host" hidden></div><div class="av-trace-host" hidden></div><div class="av-bar av-pinbar"></div>'; const c = $(".cards", el); c ? el.insertBefore(b, c) : el.append(b); } return b; };
+  const avDo = (el, fn) => { if (!window.AnswerViz) return; try { fn(window.AnswerViz, avBox(el)); } catch (e) { console.error(e); } };
   function renderConversation() { const box = $("#msgs"); box.innerHTML = ""; const conv = S.store.conversation || [];
     if (!conv.length) { box.innerHTML = `<div class="chat-empty"><b>Ask about what is on screen.</b> Each question goes out with the current setup (the chip below), and the answer cites the PSI tests. State your goals in your own words, e.g. <i>keep crew CO₂ under 2% and cut heat release by a third: where should the nozzle go?</i> The agent proposes runs as cards you can apply in 3D.</div>`; return; }
-    for (const m of conv) { if (m.role === "user") addMsg("user", m.text, m.context); else { const el = addMsg("assistant", `<div class="alab">A</div>${renderMd(m.text)}`); wireCites(el, m.sources || []); if (m.cards && m.cards.length) renderCards(el, m.cards); } } }
+    for (const m of conv) { if (m.role === "user") addMsg("user", m.text, m.context); else { const el = addMsg("assistant", `<div class="alab">A</div>${renderMd(m.text)}`); wireCites(el, m.sources || []); if (m.cards && m.cards.length) renderCards(el, m.cards); if (m.path) avDo(el, (A, b) => A.path($(".av-path-host", b), m.path, m.cards || [])); if (m.trace && m.trace.length) avDo(el, (A, b) => A.trace($(".av-trace-host", b), m.trace)); if (m.noPsi) avDo(el, (A, b) => A.badge($(".av-badge-host", b), "No PSI evidence")); } } }
   function wireCites(el, sources) { el.addEventListener("click", (e) => { const c = e.target.closest("button.cite, .srcs button"); if (!c) return; const s = sources.find((x) => x.n === +c.dataset.n); if (s) openSource(s); }); }
   async function ask(question) {
     if (!question || S.busy) return; S.busy = true; $("#chat-send").disabled = true; $("#chat-q").value = ""; autosize(); lastQuestion = question;
     const ctx = context(); $(".chat-empty")?.remove(); addMsg("user", question, ctx);
     api("POST", "/api/mir/conversation", { role: "user", text: question, context: ctx }).catch(() => {});
     const el = addMsg("assistant", `<div class="alab">A<span class="m" data-meta>searching…</span></div><div class="status"><span class="spin"></span>Thinking…</div>`);
-    const body = $(".status", el), meta = $("[data-meta]", el); let text = "", sources = [], pending = false, charts = 0, cards = [];
-    const paint = () => { pending = false; let b = $(".body", el); if (!b) { body.remove(); b = document.createElement("div"); b.className = "body"; el.insertBefore(b, $(".cards", el)); } b.innerHTML = renderMd(text); $("#msgs").scrollTop = 1e9; };
+    const body = $(".status", el), meta = $("[data-meta]", el); let text = "", sources = [], pending = false, charts = 0, cards = [], turn = null, pathSpec = null, steps = [], noPsi = false;
+    const paint = () => { pending = false; let b = $(".body", el); if (!b) { body.remove(); b = document.createElement("div"); b.className = "body"; el.insertBefore(b, $(".av", el) || $(".cards", el)); } b.innerHTML = renderMd(text); $("#msgs").scrollTop = 1e9; };
     try {
       const res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, context: ctx, include_tests: true, goal: { goal: "A", setup: goalSetup(), history: (S.store.conversation || []).slice(-12).map((m) => ({ role: m.role, text: String(m.text || "").slice(0, 1500) })) } }) });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
@@ -590,9 +594,13 @@
       for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i;
         while ((i = buf.indexOf("\n\n")) >= 0) { const raw = buf.slice(0, i); buf = buf.slice(i + 2); const ev = /^event: (.*)$/m.exec(raw)?.[1], data = JSON.parse(/^data: (.*)$/m.exec(raw)?.[1] ?? "null");
           if (ev === "sources" || ev === "more_sources") { sources = data; meta.textContent = `reading ${sources.length} excerpts`; }
-          else if (ev === "delta") { text += data; meta.textContent = "writing…"; if (!pending) { pending = true; requestAnimationFrame(paint); } }
-          else if (ev === "chart") charts++;
-          else if (ev === "setup_runs") { cards = data; renderCards(el, cards); meta.textContent = `${cards.length} proposed run${cards.length === 1 ? "" : "s"}`; }
+          else if (ev === "delta") { $("[data-sb]", el)?.remove(); text += data; meta.textContent = "writing…"; if (!pending) { pending = true; requestAnimationFrame(paint); } }
+          else if (ev === "chart") { if (data && data.type === "answer_path") { pathSpec = data; avDo(el, (A, b) => A.path($(".av-path-host", b), data, cards)); } else charts++; }
+          else if (ev === "turn") { if (data && data.id) turn = { id: data.id, key: data.key, pinned: !!data.pinned }; }
+          else if (ev === "trace") { if (data) { steps.push(data); avDo(el, (A, b) => A.trace($(".av-trace-host", b), steps)); } }
+          else if (ev === "sendback") { text = ""; const bd = $(".body", el); if (bd) bd.innerHTML = ""; body.remove(); if (!$("[data-sb]", el)) { const n = document.createElement("div"); n.className = "status"; n.dataset.sb = "1"; n.textContent = "checking PSI evidence…"; el.insertBefore(n, avBox(el)); } }
+          else if (ev === "no_psi") { noPsi = true; avDo(el, (A, b) => A.badge($(".av-badge-host", b), "No PSI evidence")); }
+          else if (ev === "setup_runs") { cards = data; renderCards(el, cards); if (pathSpec) avDo(el, (A, b) => A.path($(".av-path-host", b), pathSpec, cards)); meta.textContent = `${cards.length} proposed run${cards.length === 1 ? "" : "s"}`; }
           else if (ev === "error") { paint(); el.insertAdjacentHTML("beforeend", `<div class="error">${esc(data)} <button class="sbtn" type="button" data-retry>Retry</button></div>`); $("[data-retry]", el).onclick = () => { el.remove(); ask(question); }; } } }
       if (text) paint();
       const cited = [...new Set([...text.matchAll(/\[(\d+)/g)].map((m) => +m[1]))].filter((n) => sources.some((s) => s.n === n));
@@ -600,11 +608,12 @@
       const chips = cited.slice(0, 8).map((n) => { const s = sources.find((x) => x.n === n); return `<button type="button" data-n="${n}" title="${esc(s.title)}">[${n}] ${esc((s.acronyms || [])[0] || (s.accessions || [])[0] || "source")}</button>`; }).join("");
       const labs = accs.map((a) => `<a class="chip" href="/lab?d=${encodeURIComponent(a.toLowerCase())}" data-back>${esc(a)} in Lab</a>`).join("");
       el.insertAdjacentHTML("beforeend", `<div class="srcs">${chips}${labs}</div><a class="explore" href="/explore" data-back>▸ Explore Data</a>`);
+      if (turn && text) avDo(el, (A, b) => A.pinButton($(".av-pinbar", b), turn));
       meta.textContent = `${cited.length}/${sources.length} sources cited${charts ? ` · ${charts} chart${charts > 1 ? "s" : ""} (open the Ask page to see them)` : ""}`;
       wireCites(el, sources);
       if (cards.length) el.append($(".cards", el));   // cards after the sources row
       api("POST", "/api/mir/conversation", { role: "assistant", text: text || "(proposed runs)", context: ctx, cards }).catch(() => {});
-      S.store.conversation = [...(S.store.conversation || []), { role: "user", text: question, context: ctx }, { role: "assistant", text, context: ctx, sources, cards }];
+      S.store.conversation = [...(S.store.conversation || []), { role: "user", text: question, context: ctx }, { role: "assistant", text, context: ctx, sources, cards, path: pathSpec, trace: steps, noPsi }];
     } catch (e) { body.remove(); el.insertAdjacentHTML("beforeend", `<div class="error">Request failed: ${esc(e.message)} <button class="sbtn" type="button" data-retry>Retry</button></div>`); $("[data-retry]", el).onclick = () => { el.remove(); ask(question); }; }
     finally { S.busy = false; $("#chat-send").disabled = false; $("#chat-q").focus(); }
   }
