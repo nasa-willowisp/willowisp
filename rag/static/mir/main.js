@@ -18,7 +18,7 @@
     ["temp", "module_center", "temperature · module centre", "module_center_max_temp_c"], ["vis", "core_hatch", "visibility · core hatch", "core_hatch_min_vis_m"], ["co2", "soyuz_hatch", "CO₂ · Soyuz hatch", null]];
   const COLORS = ["var(--accent)", "#58b4e6", "#4cc79a", "#d7b4ff"];
 
-  const S = { lib: null, store: null, setup: { spot: "P2", agent: "CO2", flow: 20, fan: true, fire: 20, discharge: "standard" },
+  const S = { lib: null, store: null, setup: { spot: "P2", agent: "CO2", flow: 20, fan: true, fire: 20, discharge: "standard", nozzle: null }, cands: [], candSrc: "", candNote: "",
     view: { kind: "main", id: null }, scene: null, res: null, map: null, loading: {}, series: [], plot: { y: 0 }, swMode: "charts", sweepMetric: "agent_at_jet",
     cmpPick: null, lastBest: {}, busy: false };
 
@@ -33,8 +33,9 @@
   };
   const nearest = (setup) => { let best = null, bd = Infinity; for (const r of S.lib.runs) { const d = distance(setup, r.setup); if (d < bd) { best = r; bd = d; } } return { run: best, d: bd }; };
   const libRun = (id) => S.lib.runs.find((r) => r.id === id);
+  const xyzTxt = (xyz) => `(${xyz.map((v) => (+v).toFixed(2)).join(", ")})`;
   const describe = (s, short) => !s.spot ? (short ? "no discharge" : `no extinguisher · fan ${s.fan ? "on" : "off"} · ${s.fire} kW`)
-    : `${s.spot} · ${AG[s.agent] || s.agent} · ${s.flow} L/s` + (short ? "" : ` · fan ${s.fan ? "on" : "off"}${s.fire !== 20 ? ` · ${s.fire} kW` : ""}${s.discharge === "late" ? " · late" : ""}`);
+    : `${s.nozzle ? `${xyzTxt(s.nozzle.xyz)} ${s.nozzle.aim && s.nozzle.aim !== "auto" ? s.nozzle.aim + " " : ""}→ ${s.spot}` : s.spot} · ${AG[s.agent] || s.agent} · ${s.flow} L/s` + (short ? "" : ` · fan ${s.fan ? "on" : "off"}${s.fire !== 20 ? ` · ${s.fire} kW` : ""}${s.discharge === "late" ? " · late" : ""}`);
   const diffs = (a, b) => { const out = []; if ((a.spot || null) !== (b.spot || null)) out.push(`spot ${a.spot || "none"} → ${b.spot || "none"}`); if (a.spot && b.spot && a.agent !== b.agent) out.push(`agent ${AG[a.agent]} → ${AG[b.agent]}`);
     if (a.spot && b.spot && a.flow !== b.flow) out.push(`flow ${a.flow} → ${b.flow}`); if (!!a.fan !== !!b.fan) out.push(`fan ${a.fan ? "on" : "off"} → ${b.fan ? "on" : "off"}`); if ((a.fire || 20) !== (b.fire || 20)) out.push(`fire ${a.fire} → ${b.fire} kW`);
     if (a.spot && b.spot && (a.discharge || "standard") !== (b.discharge || "standard")) out.push(`discharge ${a.discharge} → ${b.discharge}`); return out; };
@@ -103,7 +104,7 @@
     if (!name) { $("#run-name").focus(); return; }
     const mode = $("input[name=mode]:checked").value;
     if (mode === "recommended") return openSweepPopup(name);
-    const setup = { ...S.setup }; if (!setup.spot) { setup.agent = null; setup.flow = null; }
+    const setup = { ...S.setup }; if (!setup.spot) { setup.agent = null; setup.flow = null; setup.nozzle = null; }
     $("#run-btn").disabled = true;
     try {
       const res = await api("POST", "/api/sim/runs", { name, kind: "run", setup });
@@ -131,7 +132,8 @@
     if (mode === "recommended") { hint.textContent = "the LLM proposes a sweep from library levels; you edit and tick"; return; }
     const { run: nr, d } = nearest(S.setup);
     if (!nr) { hint.textContent = "no library runs on this server"; return; }
-    if (d === 0) { hint.textContent = "exact library run ✓"; hint.classList.add("ok"); } else { hint.textContent = "nearest: " + diffs(S.setup, nr.setup).join(", "); hint.classList.add("near"); }
+    const pre = S.setup.nozzle ? `coordinate ${xyzTxt(S.setup.nozzle.xyz)} is kept on the run · library match via ${S.setup.spot} · ` : "";
+    if (d === 0) { hint.textContent = pre + "exact library run ✓"; hint.classList.add(S.setup.nozzle ? "near" : "ok"); } else { hint.textContent = pre + "nearest: " + diffs(S.setup, nr.setup).join(", "); hint.classList.add("near"); }
   }
   $("#run-name").addEventListener("input", syncRunButton);
   $("#run-name").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } });
@@ -164,6 +166,28 @@
     row("Extinguisher", "nozzle spot", [lv("none", !s.spot, !exact({ spot: null }), () => set({ spot: null }), "no discharge"), ...LV.spot.map((p) => lv(p, s.spot === p, !exact({ spot: p, agent: s.agent || "CO2", flow: s.flow || 20 }), () => set({ spot: p, agent: s.agent || "CO2", flow: s.flow || 20 }), (S.lib.nozzles[p] || {}).label))],
       s.spot ? `${(S.lib.nozzles[s.spot] || {}).label || ""} · blows ${(S.lib.nozzles[s.spot] || {}).dir || ""}` : "pick a spot in 3D or here");
     if (s.spot) {
+      const pre = (S.lib.nozzles[s.spot] || {}), presetXyz = (S.sceneNoz && S.sceneNoz[s.spot] || {}).p;
+      const cwrap = document.createElement("div"); cwrap.className = "coord";
+      cwrap.innerHTML = s.nozzle ? `<b>✦ ${xyzTxt(s.nozzle.xyz)} m</b><span>blows ${esc(s.nozzle.aim || "auto")} · ${esc(s.nozzle.label || "")}</span><span class="frame">matched to ${esc(s.spot)} for the library</span>`
+        : `<span>${presetXyz ? xyzTxt(presetXyz) + " m" : ""} · preset ${esc(s.spot)}, blows ${esc(pre.dir || "")}</span>`;
+      const ask = document.createElement("button"); ask.type = "button"; ask.className = "ask-llm"; ask.textContent = S.cands.length ? "✦ Ask again" : "✦ Ask the LLM for a coordinate"; ask.onclick = () => placeCandidates(null, ask); cwrap.append(ask);
+      if (s.nozzle) { const cl = document.createElement("button"); cl.type = "button"; cl.className = "copy"; cl.textContent = "copy"; cl.onclick = () => copyText(coordLine(s)); cwrap.append(cl);
+        const x = document.createElement("button"); x.type = "button"; x.className = "copy"; x.textContent = "back to the preset"; x.onclick = () => { set({ nozzle: null }); S.scene && S.scene.setCustom(null); }; cwrap.append(x); }
+      row("coordinate", "x, y, z in metres", [cwrap]);
+      if (S.cands.length) {
+        const box = document.createElement("div"); box.className = "cands";
+        box.innerHTML = `<div class="src">${esc(S.candSrc)}${S.candNote ? " · " + esc(S.candNote) : ""} · frame: x along the module from the core hatch toward Soyuz, z up</div>`;
+        for (const c of S.cands) {
+          const bad = c.in_air === false, on = s.nozzle && s.nozzle.label === c.label && xyzTxt(s.nozzle.xyz) === xyzTxt(c.xyz);
+          const el = document.createElement("div"); el.className = "cand" + (bad ? " bad" : "") + (on ? " on" : "");
+          el.innerHTML = `<span class="cid">${esc(c.id)}</span><span class="ct"><b>${esc(c.label)}</b><span class="xyz">${xyzTxt(c.xyz)} m <small>blows ${esc(c.aim)} · ${c.nearest_spot ? `${(c.nearest_spot_m || 0).toFixed(2)} m from ${esc(c.nearest_spot)}` : ""}</small></span><span class="why">${esc(c.why || "")}</span>
+            <span class="flags">${!c.checked ? `<span class="warn">not checked against the grid</span>` : bad ? `<span class="bad">✕ not in open air · ${esc(c.reason || "")}</span>` : `<span class="ok">✓ open cabin air${c.wall_adjacent ? ", next to a wall" : ""}</span>`}${c.snapped_from ? `<span class="warn">moved from ${xyzTxt(c.snapped_from)} to the nearest open cell</span>` : ""}</span></span>
+            <button class="use" type="button" ${bad ? "disabled" : ""}>${on ? "in use" : "Use"}</button>`;
+          $(".use", el).onclick = () => useCandidate(c); el.onmouseenter = () => S.scene && S.scene.setSelected(c.id); el.onmouseleave = () => S.scene && S.scene.setSelected(s.nozzle ? null : s.spot);
+          box.append(el);
+        }
+        d.append(box);
+      }
       row("agent", null, LV.agent.map((a) => lv(AG[a], s.agent === a, !exact({ agent: a }), () => set({ agent: a }))));
       row("flow", "L/s", LV.flow.map((f) => lv(String(f), s.flow === f, !exact({ flow: f }), () => set({ flow: f }))));
       row("discharge", "20 s burst", [lv("standard", s.discharge !== "late", !exact({ discharge: "standard" }), () => set({ discharge: "standard" }), "30 s after ignition"), lv("late", s.discharge === "late", !exact({ discharge: "late" }), () => set({ discharge: "late" }), "120 s after ignition")],
@@ -171,8 +195,30 @@
     }
     const add = document.createElement("div"); add.className = "add"; add.innerHTML = `<b>+ Add device</b><small>greyed: one extinguisher and a fixed fire in this build</small>`; d.append(add);
   }
-  function set(patch) { Object.assign(S.setup, patch); renderDevices(); syncRunButton(); syncScene(); if (S.view.kind === "main") syncContext(); }
-  function syncScene() { if (!S.scene) return; S.scene.setSelected(S.setup.spot); S.scene.setFan(S.setup.fan); S.scene.setFire(S.setup.fire);
+  function set(patch) { if ("spot" in patch && !("nozzle" in patch)) { patch.nozzle = null; if (S.scene) S.scene.setCustom(null); } Object.assign(S.setup, patch); renderDevices(); syncRunButton(); syncScene(); if (S.view.kind === "main") syncContext(); }
+  const coordLine = (s) => `nozzle xyz ${s.nozzle ? s.nozzle.xyz.map((v) => (+v).toFixed(2)).join(" ") : ""} m, aim ${s.nozzle ? s.nozzle.aim : ""}, ${s.nozzle ? s.nozzle.label : ""} · library match ${s.spot} · ${AG[s.agent] || s.agent} ${s.flow} L/s · frame: x along Kvant-1 from the core hatch toward Soyuz, z up`;
+  const copyText = (t) => { navigator.clipboard?.writeText(t).then(() => toast("copied: " + t.slice(0, 60) + "…")).catch(() => prompt("copy", t)); };
+  // The LLM proposes explicit coordinates; the server checks each against the voxel grid and names the nearest preset.
+  async function placeCandidates(question, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = "✦ Thinking…"; }
+    if (S.view.kind !== "main") showMain();
+    try {
+      const setup = { ...S.setup, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20, spot: S.setup.spot || "P2" };
+      const r = await api("POST", "/api/sim/place", { setup, question: question || lastQuestion || null });
+      S.cands = r.candidates; S.candSrc = r.source; S.candNote = r.note || "";
+      if (S.scene) S.scene.setCandidates(S.cands.map((c) => ({ id: c.id, xyz: c.xyz, aim: c.aim, ok: c.in_air !== false })));
+      renderDevices();
+      toast(`${S.cands.length} coordinate candidate${S.cands.length === 1 ? "" : "s"} in the 3D view · ${r.source.split(" · ")[0]}`);
+    } catch (e) { toast("Could not get coordinates: " + e.message); renderDevices(); }
+  }
+  function useCandidate(c) {
+    const nozzle = { xyz: c.xyz.map((v) => +(+v).toFixed(2)), aim: c.aim || "auto", label: c.label, source: "LLM candidate " + c.id };
+    const spot = c.nearest_spot || S.setup.spot || "P2";
+    Object.assign(S.setup, { spot, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20, nozzle });
+    if (S.scene) { S.scene.setCustom(nozzle); S.scene.setSelected(null); }
+    renderDevices(); syncRunButton(); syncScene(); syncContext();
+  }
+  function syncScene() { if (!S.scene) return; S.scene.setSelected(S.setup.nozzle ? null : S.setup.spot); S.scene.setFan(S.setup.fan); S.scene.setFire(S.setup.fire);
     const av = {}; for (const p of LV.spot) av[p] = S.lib.runs.some((r) => distance({ ...S.setup, spot: p, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }, r.setup) === 0); S.scene.setAvailable(av); tip(S.setup.spot); }
   function tip(id) { const t = $("#spot-tip"); if (!id || !S.lib.nozzles[id]) { t.hidden = true; return; } const n = S.lib.nozzles[id]; t.hidden = false; t.innerHTML = `<b>${esc(id)} · ${esc(n.label)}</b><span class="d">${esc(n.about)}</span><span class="d">blows ${esc(n.dir)}</span>`; }
 
@@ -188,9 +234,11 @@
     const lr = libRun(r.library_run), m = metricsOf(r);
     const card = $("#run-card");
     card.innerHTML = `<div><div class="t">${esc(r.name)} · ${esc(describe(r.setup))}</div><div class="s">${lr ? (r.exact ? `<span>exact library run · precomputed</span>` : `<span class="near">asked ${esc(describe(r.setup, true))} → showing ${esc(describe(lr.setup, true))}</span>`) + `<span>${esc(lr.stage)}</span>` : "<span>no library run</span>"}
-      ${m.crew_co2 != null ? `<span>crew CO₂ ${fmt3(m.crew_co2)}</span>` : ""}${m.crew_min_o2 != null ? `<span>crew O₂ min ${fmt3(m.crew_min_o2)}</span>` : ""}<span>Soyuz ${m.soyuz_ok ? "✓" : "✕"}</span></div></div>${badge(m)}`;
+      ${m.crew_co2 != null ? `<span>crew CO₂ ${fmt3(m.crew_co2)}</span>` : ""}${m.crew_min_o2 != null ? `<span>crew O₂ min ${fmt3(m.crew_min_o2)}</span>` : ""}<span>Soyuz ${m.soyuz_ok ? "✓" : "✕"}</span></div>
+      ${r.setup.nozzle ? `<div class="s"><span>✦ nozzle asked at <b style="color:var(--accent)">${xyzTxt(r.setup.nozzle.xyz)} m</b>, blows ${esc(r.setup.nozzle.aim)} (${esc(r.setup.nozzle.label || "")}) · the library has no run there yet, so ${esc(lr ? lr.id : "none")} stands in</span><button class="copy" type="button" data-copy>copy coordinate</button></div>` : ""}</div>${badge(m)}`;
+    const cp = $("[data-copy]", card); if (cp) cp.onclick = () => copyText(coordLine(r.setup));
     if (!S.res) { S.res = await MirScene.create($("#res-scene"), { labels: true, pickable: false }); $("#cutres").onclick = () => { S.res.setCut(!S.res.getCut()); $("#cutres").textContent = `Cutaway: ${S.res.getCut() ? "on" : "off"}`; }; $("#homeres").onclick = () => S.res.home(); }
-    S.res.setSelected(r.setup.spot); S.res.setFan(r.setup.fan); S.res.setFire(r.setup.fire); S.res.clearFlow(); stopPlay();
+    S.res.setSelected(r.setup.nozzle ? null : r.setup.spot); S.res.setCustom(r.setup.nozzle || null); S.res.setFan(r.setup.fan); S.res.setFire(r.setup.fire); S.res.clearFlow(); stopPlay();
     $("#res-msg").textContent = ""; $("#tslider").max = 0; $("#tlabel").textContent = "–"; $("#play").disabled = true;
     if (lr && lr.has_flow) {
       $("#res-msg").textContent = `Loading ${r.name} results…`;
@@ -397,7 +445,7 @@
   let lastQuestion = "";
   const context = () => { if (S.view.kind === "run") { const r = runOf(S.view.id), m = metricsOf(r); return `${r.name} · ${describe(r.setup, true)}${m.crew_co2 != null ? ` · crew CO₂ ${fmt3(m.crew_co2)}` : ""}${m.agent_at_jet != null ? ` · agent at jet ${fmt3(m.agent_at_jet)}` : ""} · ${PLOT_Y[S.plot.y][2]} on the plot`; }
     if (S.view.kind === "sweep") { const sw = runOf(S.view.id), kids = children(sw); return `${sw.name} · ${kids.filter((k) => k.status === "done").length} of ${kids.length} done · ${S.sweepRows?.best ? "best " + describe(S.sweepRows.best.setup, true) : ""}`; }
-    return `setup ${describe(S.setup)}`; };
+    return `setup ${describe(S.setup)}${S.setup.nozzle ? ` · nozzle at ${xyzTxt(S.setup.nozzle.xyz)} m blowing ${S.setup.nozzle.aim}` : ""}`; };
   const syncContext = () => { $("#ctx").textContent = context(); $("#chat-q").placeholder = S.view.kind === "sweep" ? "Ask about this sweep…" : S.view.kind === "run" ? "Ask about this run…" : "Ask about this setup…"; };
   const renderMd = (text) => { const mark = (h) => h.replace(/==(?=\S)([^=<>\n]{2,160}?)==/g, "<mark>$1</mark>"); const cites = (h) => h.replace(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, (m0, inner) => inner.split(/\s*,\s*/).flatMap((p) => { const r = p.split(/\s*[–-]\s*/).map(Number); return r.length === 2 && r[1] >= r[0] && r[1] - r[0] < 20 ? Array.from({ length: r[1] - r[0] + 1 }, (_, k) => r[0] + k) : r; }).map((n) => `<button class="cite" data-n="${n}" type="button">${n}</button>`).join(""));
     return window.marked && window.DOMPurify ? cites(mark(DOMPurify.sanitize(marked.parse(text)))) : cites(esc(text).replace(/\n/g, "<br>")); };
@@ -428,7 +476,8 @@
       const accs = [...new Set(sources.filter((s) => cited.includes(s.n)).flatMap((s) => s.accessions || []))];
       const chips = cited.slice(0, 8).map((n) => { const s = sources.find((x) => x.n === n); return `<button type="button" data-n="${n}" title="${esc(s.title)}">[${n}] ${esc((s.acronyms || [])[0] || (s.accessions || [])[0] || "source")}</button>`; }).join("");
       const labs = accs.map((a) => `<a class="chip" href="/lab?d=${encodeURIComponent(a.toLowerCase())}" data-back>${esc(a)} in Lab</a>`).join("");
-      el.insertAdjacentHTML("beforeend", `<div class="srcs">${chips}${labs}</div><a class="explore" href="/explore" data-back>▸ Explore Data</a>`);
+      el.insertAdjacentHTML("beforeend", `<div class="srcs">${chips}${labs}</div><button class="explore placebtn" type="button" data-place>✦ Coordinates in 3D</button><a class="explore" href="/explore" data-back>▸ Explore Data</a>`);
+      $("[data-place]", el).onclick = (ev) => placeCandidates(question, ev.target);
       meta.textContent = `${cited.length}/${sources.length} sources cited${charts ? ` · ${charts} chart${charts > 1 ? "s" : ""} (open the Ask page to see them)` : ""}`;
       wireCites(el, sources);
       api("POST", "/api/sim/conversation", { role: "assistant", text, context: ctx }).catch(() => {});
@@ -457,7 +506,8 @@
     catch (e) { $("#dev").innerHTML = `<div class="empty-note">Could not load the run library: ${esc(e.message)}</div>`; return; }
     renderDevices(); syncRunButton(); renderRuns(); renderRail(); renderConversation(); syncContext(); renderSeriesMenu();
     try {
-      S.scene = await MirScene.create($("#scene"), { onPick: (id) => { if (id && S.lib.nozzles[id]) set({ spot: id, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }); } });
+      S.scene = await MirScene.create($("#scene"), { onPick: (id) => { if (id && S.lib.nozzles[id]) set({ spot: id, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }); else { const c = S.cands.find((x) => x.id === id); if (c && c.in_air !== false) useCandidate(c); } } });
+      S.sceneNoz = S.scene.nozzles;
       $("#scene-loading").remove(); syncScene();
       $("#cut3d").onclick = () => { S.scene.setCut(!S.scene.getCut()); $("#cut3d").textContent = `Cutaway: ${S.scene.getCut() ? "on" : "off"}`; }; $("#home3d").onclick = () => S.scene.home();
     } catch (e) { $("#scene-loading").textContent = `No 3D view (${e.message}). The device panel still sets the nozzle.`; }

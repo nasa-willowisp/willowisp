@@ -29,6 +29,9 @@ Shared demo workspace (data/sim/store.json; one workspace for everyone, so judge
   POST /api/sim/history               {q, inv}   a question asked on Start / Ask
   POST /api/sim/conversation          {role, text, context}
   POST /api/sim/recommend             {setup} -> {goal, rows, source}   the LLM's sweep, or a default from the library
+  POST /api/sim/place                 {setup, question?} -> {candidates: [{id, xyz, aim, label, why, in_air, nearest_spot, ...}], note, source}
+                                      explicit nozzle coordinates from the LLM, checked against the voxel grid (simulation/inputs/fds_grid.npz)
+  GET  /api/sim/coordinates           every saved run's nozzle coordinate, for the simulation team
   POST /api/sim/reset                 team-only (this machine): back to the seeded demo workspace
 """
 import json
@@ -283,13 +286,22 @@ def _unique(name: str, runs: list[dict]) -> str:
     return f"{name} ({n})"
 
 
+class Nozzle(BaseModel):
+    """An explicit nozzle position in the simulation frame: metres, x along the module from the core hatch toward Soyuz, z up."""
+    xyz: list[float] = Field(min_length=3, max_length=3)
+    aim: str = Field("auto", pattern=r"^(auto|[+-][xyz])$")
+    label: str | None = Field(None, max_length=80)
+    source: str | None = Field(None, max_length=80)
+
+
 class Setup(BaseModel):
-    spot: str | None = None
+    spot: str | None = None          # the library preset the run is matched to (P1–P6), or None for no discharge
     agent: str | None = None
     flow: int | None = None
     fan: bool = True
     fire: int = 20
     discharge: str = "standard"
+    nozzle: Nozzle | None = None     # the exact coordinate asked for, when one was placed; the library match uses `spot`
 
 
 class NewRun(BaseModel):
@@ -540,3 +552,167 @@ def api_recommend(req: RecommendReq, request: Request):
             fallback["source"] += f" · the LLM call failed: {str(e)[:120]}"
             return fallback
     return _default_sweep(setup, lib)
+
+
+# ---------------------------------------------------------------- explicit nozzle coordinates from the LLM
+
+GRID = SIM / "simulation" / "inputs" / "fds_grid.npz"
+FRAME = "metres; x along Kvant-1 from the core-module hatch (x = 0) aft toward Soyuz (+x), y to the left looking aft, z up (floor is -z)"
+
+
+def _grid():
+    try:
+        import numpy as np
+        z = np.load(GRID)
+        return {"fluid": z["fluid"], "origin": z["origin"], "dx": float(z["dx"])}
+    except Exception:  # noqa: BLE001 - no numpy or no grid: coordinates are returned unchecked, and say so
+        return None
+
+
+def _cell(g, xyz):
+    import numpy as np
+    i = np.floor((np.asarray(xyz, float) - g["origin"]) / g["dx"]).astype(int)   # (ix, iy, iz)
+    nz, ny, nx = g["fluid"].shape
+    if not (0 <= i[0] < nx and 0 <= i[1] < ny and 0 <= i[2] < nz):
+        return None
+    return int(i[0]), int(i[1]), int(i[2])
+
+
+def check_point(xyz: list[float]) -> dict:
+    """Is the point in open cabin air? If not, the nearest open cell centre within 0.5 m. Also whether a wall is next to it."""
+    g = _grid()
+    out = {"xyz": [round(float(v), 2) for v in xyz], "checked": g is not None}
+    if g is None:
+        return out
+    import numpy as np
+    f, o, dx = g["fluid"], g["origin"], g["dx"]
+    c = _cell(g, xyz)
+    in_air = bool(c and f[c[2], c[1], c[0]])
+    out["in_air"] = in_air
+    if not in_air:
+        zz, yy, xx = np.nonzero(f)
+        centres = np.stack([o[0] + (xx + .5) * dx, o[1] + (yy + .5) * dx, o[2] + (zz + .5) * dx], 1)
+        d = np.linalg.norm(centres - np.asarray(xyz, float), axis=1)
+        k = int(d.argmin())
+        if d[k] <= 0.5:
+            out["snapped_from"] = out["xyz"]; out["xyz"] = [round(float(v), 2) for v in centres[k]]; out["in_air"] = True
+            c = _cell(g, out["xyz"])
+        else:
+            out["reason"] = "inside a solid part or outside the cabin, nothing open within 0.5 m"
+            return out
+    nz, ny, nx = f.shape
+    ix, iy, iz = c
+    near_wall = any(not (0 <= ix + a < nx and 0 <= iy + b < ny and 0 <= iz + e < nz) or not f[iz + e, iy + b, ix + a]
+                    for a, b, e in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)))
+    out["wall_adjacent"] = bool(near_wall)
+    return out
+
+
+def _presets() -> dict:
+    """The six preset spots with their coordinates (rag/static/mir/scene.json, the same data the 3D view draws)."""
+    try:
+        return json.loads((MIR / "scene.json").read_text())["nozzles"]
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def nearest_spot(xyz) -> tuple[str | None, float]:
+    best, bd = None, math.inf
+    for k, n in _presets().items():
+        d = math.dist(xyz, n["p"])
+        if d < bd:
+            best, bd = k, d
+    return best, round(bd, 2)
+
+
+PLACE_PROMPT = """You place a fire-extinguisher nozzle in a CFD model (NASA FDS) of Mir's Kvant-1 module during the 1997 oxygen-candle fire.
+Coordinate frame: {frame}.
+Scene (bounding boxes of every part, metres): {scene}
+The fire: a jet from the TGK unit's room-facing end at about (2.8, 1.0, -0.9), blowing toward -y (across the aisle). The cabin fan supplies 0.1 m3/s at x = 0, z 0.5-0.7, blowing +x.
+The free cabin is a body of revolution about the x axis: in the lab compartment (x about 1.5 to 4.5) the inner radius is about 1.9 m before the equipment banks, about 1.3 m inside them; the equipment banks fill the floor (z below about -1.3), the ceiling (z above about 1.2), the left wall (y above about 1.4) and the right wall (y below about -1.45).
+Preset spots already in the run library, with what stage 1 measured (CO2 at 20 L/s; agent fraction reaching the fuel jet / CO2 at the core hatch where the crew was):
+{presets}
+The user's current setup: {setup}. {question}
+Propose 3 candidate nozzle coordinates in open cabin air, each a different idea (for example: upstream of the jet with the fan, a co-flow position, or a crew-protecting position). Each needs the exact xyz in metres (two decimals), the direction it blows (one of +x -x +y -y +z -z; FDS vents face an axis), a short label and one sentence why, using the stage-1 numbers where they apply. Prefer points 0.3-0.8 m from the jet; stay out of the equipment banks.
+Reply with JSON only, no code fence:
+{{"candidates": [{{"id": "C1", "xyz": [2.1, 0.95, -0.95], "aim": "+x", "label": "upstream bracket, lower", "why": "..."}}, ...], "note": "one sentence on the trade-off"}}"""
+
+
+class PlaceReq(BaseModel):
+    setup: Setup
+    question: str | None = Field(None, max_length=600)
+
+
+def _default_candidates(setup: dict) -> list[dict]:
+    pre = _presets()
+    picks = [("P2", "+x"), ("P5", "-x"), ("P1", "-y")]
+    return [{"id": f"C{i}", "xyz": list(pre[k]["p"]), "aim": aim, "label": pre[k]["label"], "why": pre[k]["about"]}
+            for i, (k, aim) in enumerate(picks, 1) if k in pre]
+
+
+@router.post("/api/sim/place")
+def api_place(req: PlaceReq, request: Request):
+    from . import geometry
+    setup = req.setup.model_dump()
+    client = state.get("client")
+    local = not request.headers.get("x-forwarded-for") and request.client and \
+        request.client.host in ("127.0.0.1", "::1", state.get("host"))
+    pre = _presets()
+    stage = {r["setup"].get("spot"): r["metrics"] for r in library()["runs"] if r["setup"].get("spot")}
+    presets = "\n".join(f"- {k} {n['label']}: xyz {n['p']}, blows {n['dir']}; {n['about']}"
+                        + (f"; stage 1: {stage[k]['agent_at_jet']} at the jet, {stage[k]['crew_co2']} CO2 at the crew" if k in stage and stage[k].get("agent_at_jet") is not None else "")
+                        for k, n in pre.items())
+    scene = {}
+    try:
+        sc = geometry.scene(); scene = {p["name"]: {"x": p["x"], "y": p["y"], "z": p["z"], "role": p["role"]} for p in sc["parts_bounding_boxes"] if p["role"] != "gas"}
+    except Exception:  # noqa: BLE001
+        pass
+    cands, note, source = [], "", ""
+    if client and (local or allow_live(client_ip(request)) is None):
+        try:
+            msg = client.messages.create(
+                model=config.LLM_MODEL, max_tokens=4000,
+                messages=[{"role": "user", "content": PLACE_PROMPT.format(
+                    frame=FRAME, scene=json.dumps(scene, separators=(",", ":")), presets=presets, setup=json.dumps(setup),
+                    question=f"They asked: {req.question}" if req.question else "")}])
+            text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+            out = _first_json(text)
+            for i, c in enumerate(out.get("candidates", [])[:5], 1):
+                xyz = [float(v) for v in c.get("xyz", [])][:3]
+                if len(xyz) != 3:
+                    continue
+                aim = str(c.get("aim") or "auto")
+                cands.append({"id": str(c.get("id") or f"C{i}")[:4], "xyz": xyz, "aim": aim if re.fullmatch(r"[+-][xyz]|auto", aim) else "auto",
+                              "label": str(c.get("label") or f"candidate {i}")[:80], "why": str(c.get("why") or "")[:400]})
+            note = str(out.get("note") or "")[:300]
+            source = "proposed by Claude" if cands else "the LLM's reply could not be read as coordinates · showing the three preset spots"
+        except Exception as e:  # noqa: BLE001
+            source = f"the LLM call failed ({str(e)[:100]}) · showing the three preset spots"
+    else:
+        source = "the LLM was not asked · showing the three preset spots"
+    if not cands:
+        cands = _default_candidates(setup)
+    for c in cands:
+        chk = check_point(c["xyz"])
+        c.update(chk)
+        c["nearest_spot"], c["nearest_spot_m"] = nearest_spot(c["xyz"])
+        c["frame"] = FRAME
+    return {"candidates": cands, "note": note, "source": source, "frame": FRAME}
+
+
+@router.get("/api/sim/coordinates")
+def api_coordinates():
+    """Every saved run with its nozzle: the explicit coordinate when one was placed, else the preset's coordinate."""
+    pre = _presets()
+    with _lock:
+        data = _load()
+    rows = []
+    for r in data["runs"]:
+        if r["kind"] != "run" or not r["setup"].get("spot"):
+            continue
+        s = r["setup"]; nz = s.get("nozzle"); p = pre.get(s["spot"], {})
+        rows.append({"run": r["name"], "id": r["id"], "created": r["created"], "agent": s.get("agent"), "flow_l_s": s.get("flow"), "fan": s.get("fan", True),
+                     "fire_kw": s.get("fire", 20), "discharge": s.get("discharge", "standard"), "library_run": r.get("library_run"),
+                     "xyz": (nz or {}).get("xyz") or p.get("p"), "aim": (nz or {}).get("aim") or p.get("dir"), "preset": s["spot"],
+                     "explicit": bool(nz), "label": (nz or {}).get("label") or p.get("label")})
+    return {"frame": FRAME, "runs": rows}

@@ -84,7 +84,8 @@
     if (opts.probes) Object.keys(PRB).forEach((k) => { const p = PRB[k]; addPick({ id: k, kind: "probe", px: 3.5, pos: W(p[0], p[1], p[2]) }); });
     if (opts.labels !== false) [["core module", W(-3.3, 0, 2.2)], ["Kvant-1", W(3.0, 0, 2.1)], ["Soyuz", W(7.9, 0, 1.3)], ["TGK fire", W(2.7, 1.5, -.6)], ["fan", W(.3, 0, .8)]].forEach((a) => mkLab(a[0], "part", a[1]));
 
-    let arrow = null, sel = null, values = {}, avail = null, fanOn = true;
+    let arrow = null, sel = null, values = {}, avail = null, fanOn = true, custom = null, customArrow = null;
+    const dyn = [];   // candidate markers from the LLM, replaced on each call
     const applyTheme = () => { readTokens();
       M.hull.color.copy(T.muted); M.soyuz.color.copy(mix(T.muted, T.o2, .4)); M.panel.color.copy(mix(T.muted, T.paper, .45));
       M.tgk.color.copy(mix(T.ink, T.muted, .3)); M.cart.color.copy(mix(T.ember, T.ink, .35));
@@ -98,6 +99,8 @@
       ks.forEach((k) => { const v = values[k].value; if (typeof v === "number" && isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
       picks.forEach((o) => {
         if (o.kind === "probe") { o.mat.color.copy(T.muted); return; }
+        if (o.kind === "cand") { o.mat.color.copy(o === sel ? T.ember : T.emberSoft); o.mat.opacity = o.ok === false ? .4 : 1; o.lab.d.classList.toggle("sel", o === sel); return; }
+        if (o.kind === "custom") { o.mat.color.copy(T.ember); return; }
         const v = values[o.id]; let c = T.o2Soft.clone();
         if (v && typeof v.value === "number" && isFinite(v.value)) { const t = hi > lo ? (v.value - lo) / (hi - lo) : 1; c = mix(T.o2Soft, T.o2, t); }
         else if (!ks.length) c = T.o2.clone();
@@ -112,7 +115,7 @@
     }
     const select = (o, fire) => {
       sel = o; if (arrow) { scene.remove(arrow); arrow = null; }
-      if (o && o.kind === "noz") { arrow = new THREE.ArrowHelper(o.dir, o.pos, .75, T.ember.getHex(), .18, .1); scene.add(arrow); }
+      if (o && (o.kind === "noz" || (o.kind === "cand" && o.dir))) { arrow = new THREE.ArrowHelper(o.dir, o.pos, .75, T.ember.getHex(), .18, .1); scene.add(arrow); }
       recolor();
       if (fire && opts.onPick) opts.onPick(o ? o.id : null, o && o.n);
     };
@@ -208,6 +211,23 @@
     return {
       setSelected: (id) => select(picks.find((o) => o.id === id) || null, false),
       getSelected: () => (sel ? sel.id : null),
+      // candidates: [{id, xyz, aim, ok}] in the world frame; clicking one calls onPick(id)
+      setCandidates: (list) => {
+        dyn.forEach((o) => { scene.remove(o.mesh); o.lab.d.remove(); picks.splice(picks.indexOf(o), 1); labels.splice(labels.indexOf(o.lab), 1); if (sel === o) sel = null; });
+        dyn.length = 0;
+        (list || []).forEach((c) => { const d = /^[+-][xyz]$/.test(c.aim || "") ? W(...[c.aim[1] === "x" ? (c.aim[0] === "-" ? -1 : 1) : 0, c.aim[1] === "y" ? (c.aim[0] === "-" ? -1 : 1) : 0, c.aim[1] === "z" ? (c.aim[0] === "-" ? -1 : 1) : 0]) : null;
+          const o = addPick({ id: c.id, kind: "cand", px: 7.5, pos: W(c.xyz[0], c.xyz[1], c.xyz[2]), dir: d, ok: c.ok }); o.lab = mkLab(c.id, "cand", null); dyn.push(o); });
+        recolor();
+      },
+      // the chosen explicit coordinate: a diamond-ish marker with its blow arrow
+      setCustom: (c) => {
+        if (custom) { scene.remove(custom.mesh); custom.lab.d.remove(); picks.splice(picks.indexOf(custom), 1); labels.splice(labels.indexOf(custom.lab), 1); custom = null; }
+        if (customArrow) { scene.remove(customArrow); customArrow = null; }
+        if (!c) { need(); return; }
+        custom = addPick({ id: "custom", kind: "custom", px: 9, pos: W(c.xyz[0], c.xyz[1], c.xyz[2]) }); custom.lab = mkLab(`✦ ${c.label || "nozzle"} (${c.xyz.map((v) => v.toFixed(2)).join(", ")})`, "sel", null);
+        if (/^[+-][xyz]$/.test(c.aim || "")) { const d = W(c.aim[1] === "x" ? (c.aim[0] === "-" ? -1 : 1) : 0, c.aim[1] === "y" ? (c.aim[0] === "-" ? -1 : 1) : 0, c.aim[1] === "z" ? (c.aim[0] === "-" ? -1 : 1) : 0); customArrow = new THREE.ArrowHelper(d, custom.pos, .75, T.ember.getHex(), .18, .1); scene.add(customArrow); }
+        recolor();
+      },
       setValues: (vals) => { values = {}; if (vals) Object.keys(vals).forEach((k) => { if (NOZ[k] && vals[k]) values[k] = vals[k]; }); recolor(); },
       setAvailable: (map) => { avail = map || null; recolor(); },
       setFan: (on) => { fanOn = !!on; fanArrow.visible = fanOn; duct.visible = true; need(); },
