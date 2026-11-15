@@ -64,6 +64,14 @@
     jobs.slice().sort((a, b) => (a.created || 0) - (b.created || 0)).forEach((j) => { if (looksAuto(j)) { n += 1; j.name = "run" + n; changed = true; } });
     if (changed) { try { localStorage.setItem(KEY, JSON.stringify(jobs)); } catch (e) { /* memory only */ } }
   })();
+  // once: the library runs a first visit used to list as saved runs (seed, auto: true) are dropped; the runs stay in the
+  // library and the list holds only the runs the user starts (Main no longer seeds)
+  (function dropSeeded() {
+    const FLAG = "sim-jobs-unseeded-v1";
+    try { if (localStorage.getItem(FLAG) === "1") return; localStorage.setItem(FLAG, "1"); } catch (e) { return; }
+    const keep = jobs.filter((j) => !j.auto);
+    if (keep.length !== jobs.length) { jobs = keep; try { localStorage.setItem(KEY, JSON.stringify(jobs)); } catch (e) { /* memory only */ } }
+  })();
   const subs = [], ticks = [];
   const prog = {};   // job id -> 0..1 while this page replays it
 
@@ -392,7 +400,8 @@
       host.classList.add("sj-list");
       host.appendChild(entry(SimState.url(MAIN, Object.assign({}, s, { run: null })), "⌂ Main", "", !act, () => o.onMain()));
       // (the old SWEEPn links to the DoE page are not listed: Main turns them into sweep groups, mir_main.js)
-      const runs = group("runs", "saved runs", jobs.length);
+      // the group appears once the user has a run of their own (no empty "saved runs" box)
+      const runs = jobs.length ? group("runs", "saved runs", jobs.length) : document.createElement("div");
       // a recommended sweep's runs (job.sweep = {id, name}) sit under one parent row where the first of them would be,
       // indented, each named by its row (R1 …); the parent folds them, as sub-sessions in Claude's sidebar
       const done = new Set();
@@ -419,7 +428,6 @@
         kids.forEach((k) => list.appendChild(row(k, k.id === act, k.label || (k.name.indexOf(j.sweep.name + " · ") === 0 ? k.name.slice(j.sweep.name.length + 3) : k.name))));
         runs.appendChild(box);
       });
-      if (!jobs.length) { const e = document.createElement("div"); e.className = "sj-empty"; runs.appendChild(e); }
       const extra = typeof o.extra === "function" ? o.extra() || [] : [];
       if (extra.length) {
         const dash = group("dash", "saved dashboards", extra.length);
