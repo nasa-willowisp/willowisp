@@ -420,6 +420,10 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 200);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+// left drag orbits, a wheel-button (middle) drag or a right drag moves the view (pan); the wheel itself still zooms
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+controls.screenSpacePanning = true;   // pan in the screen plane (up/down on screen), not along the floor
+renderer.domElement.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });   // no browser autoscroll on a wheel click
 // fit the whole scene (x from -4.3 to 9.1 m) to the current aspect
 const HOME = { dir: new THREE.Vector3(0.08, 0.42, 0.9).normalize(), target: new THREE.Vector3(2.45, -0.2, 0), span: 13.8 };
 // Reset view must land exactly: the damping keeps the last drag's spin going for a moment, which turned the camera
