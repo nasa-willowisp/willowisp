@@ -221,16 +221,21 @@ def _page(name: str) -> Response:
     return Response(_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8",
                     headers={"Cache-Control": "no-cache"})
 
-@app.get("/")
-def index():
-    return _page("index.html")
 
-
-# the simulation side: /mir, /mir/flyin, /api/mir/* (rag/mir_routes.py)
+# The Mir pages the demo walks through (/mir Main, /mir/flyin, /api/mir/*: rag/mir_routes.py) register first, so they win
+# the two paths the simulation team's router also defines; its library, viewer and pages (/api/sim/*, /mir/main, /mir/doe,
+# /mir/dashboard, /mir/viewer/) come next.
 mir_routes.state = state
 mir_routes.allow_live = _allow_live
 mir_routes.client_ip = _client_ip
 app.include_router(mir_routes.router)
+from .sim_routes import mount as mount_sim  # noqa: E402  Mir simulation library, viewer and pages (/api/sim, /mir/main)
+mount_sim(app, page=_page)
+
+
+@app.get("/")
+def index():
+    return _page("index.html")
 
 
 @app.get("/api/investigations")

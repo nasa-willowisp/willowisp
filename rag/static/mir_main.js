@@ -1,0 +1,294 @@
+// Main page of the Mir simulation: the sim frame (sim_shell.js), then the centre. The left column is the case
+// tree (sim_jobs.js): a run name, the parameters the library offers, Run, and the named jobs. Run starts a job that
+// replays the run's cached FDS solve (queued, solving N%, done; "not simulated yet" for a setting the library
+// lacks, SA-3). A job opens in the centre as the solver monitor, then, once done, as the result: 3D | Fields,
+// the run card and its plot, with a "Solve log" tab to watch the solve again. Main (pinned) is the 3D setup view.
+// Built on SimState, SimLibrary, SimJobs, SimRunCard, SimViewer and SimFields. The open job is in the URL (job=),
+// the open run in s.run.
+(function () {
+  "use strict";
+  const esc = SimState.esc, FIXED = SimState.FIXED;
+  let seq = 0;               // bumped on every render; a late result of an older one is dropped
+  let viewing = null;        // {id, label, ext, flow, run} of the run on screen
+  let viewer = null;
+  let stage = "3d";          // "3d" | "fields"
+  let fields = null;         // SimFields handle while the Fields view is open
+  let active = null;         // id of the job open in the centre; null = Main (setup)
+  let tab = "result";        // "result" | "solve": which view of a done job
+  let mon = null, live = false;   // the solver monitor on screen; live = it follows a job that is not done yet
+  let clock = null;          // run time (s) shared by the 3D playback and the Fields slider; null until one moves
+
+  // ---- frame and centre
+  const sh = SimShell.mount(document.body, {
+    onRun: () => runCurrent(),
+    getContextLabel: contextLabel,
+    // exploreHref: (a) => url for an answer's "Explore data" (a = {text, sources, studies, lab}); DoE passes
+    // its dashboard link here later. Unset, the answer links to the Lab on its main study (a.lab).
+    getSettings: () => {
+      const s = SimState.get(), j = openJob(), d = j ? j.devices : s.devices, ext = d.ext;
+      return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: FIXED.hrr_kw };
+    },
+  });
+  const centre = sh.centre;
+  centre.innerHTML = `<div class="sim-tabs" id="jobTabs" role="group" aria-label="Job view" hidden>
+      <button type="button" class="mir-chip" data-t="result">Result</button><button type="button" class="mir-chip" data-t="solve">Solve log</button>
+    </div>
+    <section class="sim-head panel" id="runHead" aria-label="Run"></section>
+    <div class="sim-stage">
+      <div class="sim-vtoggle" id="vtoggle" role="group" aria-label="View" hidden>
+        <button type="button" class="mir-chip" data-v="3d">3D</button><button type="button" class="mir-chip" data-v="fields">Fields</button>
+      </div>
+      <div class="mir-viewer" id="viewer"></div>
+      <div class="sf-host" id="fieldsHost" hidden></div>
+    </div>
+    <section class="sim-plot panel" id="runPlot" aria-label="Plot"></section>
+    <section class="sim-solve panel" id="solveHost" aria-label="Solve" hidden></section>`;
+  const $ = (id) => document.getElementById(id);
+  const head = $("runHead"), plot = $("runPlot"), solveHost = $("solveHost"), tabsEl = $("jobTabs");
+  const settingText = (s) => (s.devices.ext ? s.devices.ext.position : "No extinguisher");
+  const showError = (msg) => { head.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; plot.innerHTML = ""; };
+  const titleOf = (j) => (SimJobs.paramText(j.devices) === j.name ? j.name : j.name + " \u00b7 " + SimJobs.paramText(j.devices));
+  const openJob = () => (active ? SimJobs.get(active) : null);
+
+  // ---- 3D view
+  viewer = SimViewer.mount($("viewer"), { q: "both" });
+  viewer.on("pick", (pos) => {
+    const s = SimState.get();
+    if (s.run) { syncViewer(); return; }                       // a run is open: the picked tag snaps back
+    if (pos !== null && !SimLibrary.positions().some((p) => p.id === pos)) { syncViewer(); return; }
+    SimState.set({ devices: { fan_on: s.devices.fan_on, ext: SimState.extAt(pos) } });
+  });
+  // 3D and Fields follow each other's time; setTime on either side does not echo back.
+  viewer.on("time", (t) => { clock = t; if (fields) fields.setTime(t); });
+  function syncViewer() {
+    const s = SimState.get();
+    if (s.run) {
+      viewer.highlight(viewing && viewing.id === s.run && viewing.ext ? viewing.ext.position : null);
+      viewer.setScenario(viewing && viewing.id === s.run && viewing.flow ? s.run : null);
+    } else {
+      viewer.setScenario(null);
+      viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
+    }
+  }
+
+  // The library's cached copy of a run (the index) has no "fields"; the run endpoint adds it.
+  const fieldsOf = {};
+  function withFields(run) {
+    if (run.fields) return Promise.resolve(run);
+    if (!fieldsOf[run.id]) fieldsOf[run.id] = fetch("/api/sim/run/" + encodeURIComponent(run.id)).then((r) => (r.ok ? r.json() : {})).then((j) => j.fields || null, () => null);
+    return fieldsOf[run.id].then((f) => (f ? Object.assign({}, run, { fields: f }) : run));
+  }
+
+  // ---- 3D | Fields: the toggle shows only for a run that carries field data
+  const vtoggle = $("vtoggle"), fieldsHost = $("fieldsHost"), viewerEl = $("viewer");
+  function renderStage(run) {
+    const has = !!(run && run.fields && run.fields.data);
+    if (!has) stage = "3d";
+    vtoggle.hidden = !has;
+    [...vtoggle.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === stage)));
+    viewerEl.hidden = stage === "fields"; fieldsHost.hidden = stage !== "fields";
+    if (stage === "fields" && has) {
+      if (fields) fields.setRun(run);
+      else { fields = SimFields.mount(fieldsHost, { run, time: clock }); fields.onTime((t) => { clock = t; viewer.setTime(t); }); }
+    } else if (fields) { fields.destroy(); fields = null; }
+  }
+  [...vtoggle.children].forEach((b) => { b.onclick = () => { stage = b.dataset.v; renderStage(viewing && viewing.run); }; });
+
+  // ---- left column: the form and the jobs
+  // A setting is cached when the index holds a done run with exactly its factors (fixed values included).
+  function isCached(devices) {
+    const idx = SimLibrary.index;
+    if (!idx) return null;
+    const ext = devices.ext;
+    return (idx.runs || []).some((r) => {
+      const p = r.params || {};
+      if (r.status !== "done" || p.atmosphere !== FIXED.atmosphere || p.fan_on !== devices.fan_on || p.hrr_kw !== FIXED.hrr_kw) return false;
+      if (!ext) return !p.ext;
+      return !!p.ext && p.ext.position === ext.position && p.ext.agent === ext.agent && p.ext.flow_l_s === ext.flow_l_s && p.ext.start_s === FIXED.discharge_start_s;
+    });
+  }
+  const fixedText = () => {
+    const parts = [];
+    if (SimJobs.knobs().indexOf("fan_on") < 0) parts.push("fan " + (SimState.get().devices.fan_on ? "on" : "off"));
+    return parts.concat(["CO₂ " + FIXED.ext_flow_l_s + " L/s", FIXED.hrr_kw + " kW", FIXED.discharge_start_s + " s"]).join(" · ");
+  };
+  const form = SimJobs.mountForm(document.createElement("div"), {
+    getDevices: () => SimState.get().devices,
+    setDevices: (d) => SimState.set({ devices: d }),
+    isCached, fixedText,
+  });
+  const formEl = form.input.parentNode;
+  sh.runBtn.before(formEl);
+  const jobList = SimJobs.mountList(sh.list, {
+    active: () => active,
+    onOpen: (j) => { active = j.id; tab = j.status === "done" ? "result" : "solve"; render(); },
+    onMain: () => { active = null; render(); },
+    onRemove: (j) => SimJobs.remove(j.id),
+  });
+
+  // "P2 · cached ✓" / "P3 not simulated yet", from the index, for the setting in the form.
+  function renderStatus() {
+    const s = SimState.get(), c = isCached(s.devices);
+    if (c === null) { sh.setStatus(""); return; }
+    if (c) sh.setStatus(settingText(s) + " · cached ✓", "ok");
+    else sh.setStatus(settingText(s) + " not simulated yet", "");
+  }
+
+  function contextLabel() {
+    const j = openJob();
+    if (j) return titleOf(j);
+    const x = SimState.get().devices.ext;
+    return x ? `${x.position} · CO₂ ${x.flow_l_s} L/s · fan ${SimState.get().devices.fan_on ? "on" : "off"}` : "No extinguisher";
+  }
+  const renderContext = () => sh.refreshContext();
+
+  // ---- the centre: setup, solver monitor, result
+  function stopMon() { if (mon) { mon.destroy(); mon = null; } live = false; }
+  function clearResult() { viewing = null; head.innerHTML = ""; plot.innerHTML = ""; renderStage(null); }
+  const setRun = (id) => { if (SimState.get().run !== id) SimState.set({ run: id }); };
+  function setJobParam(id) {
+    try {
+      const u = new URL(location.href);
+      if (id) u.searchParams.set("job", id); else u.searchParams.delete("job");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    } catch (e) { /* the page still works */ }
+  }
+
+  function render() {
+    const my = ++seq, j = openJob();
+    if (active && !j) active = null;
+    stopMon();
+    tabsEl.hidden = !(j && j.status === "done");
+    [...tabsEl.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === tab)));
+    if (!j) {
+      setRun(null); clearResult(); solveHost.hidden = true; sh.setView("setup"); syncViewer();
+    } else if (j.status === "done" && tab === "result") {
+      solveHost.hidden = true; setRun(j.run); showRun(j, my);
+    } else {
+      setRun(null); clearResult(); solveHost.hidden = false; sh.setView("solve"); showSolve(j, my);
+    }
+    setJobParam(active);
+    jobList.render(); renderStatus(); renderContext();
+  }
+
+  function showSolve(j, my) {
+    if (j.status === "missing" || !j.run) { SimRunCard.notSimulated(solveHost, SimJobs.paramText(j.devices)); return; }
+    live = j.status !== "done";
+    const m = mon = SimJobs.monitor(solveHost, { title: titleOf(j) });
+    m.jobId = j.id;
+    paintMon(j);
+    Promise.all([SimLibrary.run(j.run).catch(() => null), SimJobs.loadSolve(j.run)]).then(([run, solve]) => {
+      if (my === seq && mon === m) m.setData(run, solve);
+    });
+  }
+  function paintMon(j) {
+    if (!mon) return;
+    if (j.status === "done") { mon.draw(1, "Done"); mon.showReplay(true); }
+    else if (j.status === "solving") { const f = SimJobs.progress(j.id); mon.draw(f, "Solving " + Math.round(f * 100) + "%"); }
+    else mon.draw(0, "Queued");
+  }
+
+  async function showRun(j, my) {
+    const id = j.run;
+    sh.setView("run");
+    try {
+      let run = await SimLibrary.run(id);
+      if (run.status !== "done") throw new Error("404 unknown run id");
+      let control = await SimLibrary.control(run.params && run.params.atmosphere).catch(() => null);
+      run = await withFields(run);
+      if (control) control = await withFields(control);
+      if (my !== seq || SimState.get().run !== id) return;
+      viewing = { id, label: run.label || id, ext: run.params && run.params.ext, flow: !!run.flow, run };
+      SimRunCard.renderHead(head, { run, mock: SimLibrary.mock, title: (SimJobs.paramText(j.devices) === j.name ? "" : j.name + " \u00b7 ") + (run.label || id) });
+      SimRunCard.renderChart(plot, { run, control });
+      renderStage(run); syncViewer(); renderContext();
+    } catch (e) {
+      if (my !== seq) return;
+      if (/^404\b|unknown run id/.test(e.message)) { SimJobs.patch(j.id, { status: "missing", run: null }); render(); return; }   // a run the library lacks
+      showError(e.message);
+    }
+  }
+
+  tabsEl.onclick = (e) => {
+    const b = e.target.closest("button[data-t]");
+    if (b && b.dataset.t !== tab) { tab = b.dataset.t; render(); }
+  };
+
+  // ---- Run: a new named job
+  async function runCurrent() {
+    const s = SimState.get(), name = form.name() || SimJobs.nextName();
+    if (SimJobs.nameTaken(name)) { sh.setStatus(name + " is taken", "warn"); form.input.focus(); return; }
+    sh.runBtn.disabled = true;
+    try {
+      const r = await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
+      const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok ? "queued" : "missing" });
+      form.reset();
+      active = j.id; tab = "solve"; render();
+    } catch (e) {
+      sh.setStatus(e.message, "warn");
+    } finally {
+      sh.runBtn.disabled = false;
+    }
+  }
+
+  // ---- reactions
+  SimJobs.on(() => {
+    const j = openJob();
+    if (active && !j) { active = null; render(); return; }
+    jobList.render();
+    if (!j || !mon || !live) return;
+    paintMon(j);
+    if (j.status === "done") {
+      const id = j.id, m = mon;
+      setTimeout(() => { if (active === id && mon === m && live) { tab = "result"; render(); } }, 700);   // the solve ends in the result
+    }
+  });
+  SimJobs.onTick((id, f) => {
+    jobList.tick(id, f);
+    if (mon && live && active === id) mon.draw(f, "Solving " + Math.round(f * 100) + "%");
+  });
+  SimState.on((s, old) => {
+    if (JSON.stringify(s.devices) !== JSON.stringify(old.devices)) {
+      form.render(); renderStatus();
+      if (!s.run) syncViewer();
+    }
+    renderContext();
+  });
+
+  SimLibrary.load().then(() => {
+    sh.setMock(SimLibrary.mock);
+    const s = SimState.get();
+    if (s.devices.ext && !SimLibrary.positions().some((p) => p.id === s.devices.ext.position)) {
+      SimState.set({ devices: { fan_on: s.devices.fan_on, ext: null } });   // a position the index lacks
+    }
+    form.render(); renderStatus(); jobList.render(); renderContext();
+  }, (e) => {
+    formEl.insertAdjacentHTML("beforeend", `<div class="mir-note warn">${esc(e.message)}</div>`);
+  });
+
+  // ---- first view: the job in the URL, else the job of the run in the URL (a link from DoE), else Main
+  (function start() {
+    let id = null;
+    try { id = new URLSearchParams(location.search).get("job"); } catch (e) { /* none */ }
+    const s = SimState.get();
+    if (!(id && SimJobs.get(id))) {
+      id = null;
+      if (s.run) {
+        let j = SimJobs.list().find((x) => x.run === s.run);
+        if (!j) {
+          j = SimJobs.add({ name: SimJobs.nextName(), devices: s.devices, run: s.run, status: "done" });
+          SimLibrary.load().then((idx) => {   // name the job's setting after the run itself
+            const r = (idx.runs || []).find((x) => x.id === s.run), p = r && r.params;
+            if (p) SimJobs.patch(j.id, { devices: { fan_on: p.fan_on, ext: p.ext ? SimState.extAt(p.ext.position) : null } });
+          }, () => {});
+        }
+        id = j.id;
+      }
+    }
+    active = id;
+    const j = openJob();
+    tab = j && j.status === "done" ? "result" : "solve";
+    form.render();
+    render();
+  })();
+})();

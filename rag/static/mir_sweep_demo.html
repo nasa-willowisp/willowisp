@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- DEV HARNESS ONLY: throwaway test page for mir_sweep.js; not linked from the app. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MirSweep demo</title>
+<link rel="stylesheet" href="/static/ww.css"><link rel="stylesheet" href="/static/mir.css">
+</head><body>
+<button class="mir-btn" id="go">Recommended sweep</button>
+<script src="/static/sim_state.js"></script><script src="/static/sim_library.js"></script>
+<script src="/static/mir_sweep.js"></script>
+<script>
+document.getElementById("go").onclick = () => MirSweep.openRecommended({ question: "Where should the nozzle go?", devices: { fan_on: true, ext: { position: "P2", agent: "CO2", flow_l_s: 20 } } });
+</script></body></html>
