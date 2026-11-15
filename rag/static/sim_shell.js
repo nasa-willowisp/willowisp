@@ -8,6 +8,7 @@
 //   sh.runbox      the Run box section (a page may add fields above #runBtn: sh.runBtn.before(el))
 //   sh.list        #exp, the left list; a page that draws its own entries (Main's jobs, sim_jobs.js) fills it itself
 //   sh.mode()      "current" | "recommended" ("recommended" exists only when window.MirSweep is loaded)
+//   sh.folded() / sh.setFolded(bool)   the left column folded to a rail (« / », Ctrl+B; kept in localStorage "sim-left-folded")
 //   sh.setView(v)  sets the centre's data-view
 //   sh.renderSaved({main: bool, run: id|null, sweep: encoded f|null})   SWEEPn entries come from SimState.sweeps()   redraws the left list
 //   sh.refreshContext()   redraws the chat's context chip (its text comes from opts.getContextLabel)
@@ -43,11 +44,18 @@
       </header>
       <aside class="sim-left" aria-label="Run">
         <section class="panel sim-runbox">
+          <button class="sim-fold" id="simFold" type="button" aria-label="Collapse the left column" aria-expanded="true" title="Collapse (Ctrl+B)">&laquo;</button>
           <div class="sim-mode" id="simMode" role="radiogroup" aria-label="Mode" hidden></div>
           <button class="mir-btn fire" id="runBtn" type="button">&#9654; Run</button>
           <div class="sim-status" id="runStatus" aria-live="polite"></div>
         </section>
         <nav class="sim-saved" id="exp" aria-label="Saved runs"></nav>
+        <nav class="panel sim-rail" id="simRail" aria-label="Run (collapsed)">
+          <button class="sim-rail-btn run" type="button" data-act="run" title="Run" aria-label="Run">&#9654;</button>
+          <button class="sim-rail-btn" type="button" data-act="main" title="Main" aria-label="Main">&#8962;</button>
+          <div class="sim-rail-dots" id="simRailDots"></div>
+          <button class="sim-rail-btn sim-unfold" type="button" data-act="unfold" title="Expand (Ctrl+B)" aria-label="Expand the left column">&raquo;</button>
+        </nav>
       </aside>
       <main class="sim-centre" id="simCentre" data-view="setup"></main>
       <section class="panel sim-chat" id="qa" aria-label="Questions">
@@ -69,6 +77,47 @@
     runBtn.addEventListener("click", () => {
       if (mode === "recommended" && window.MirSweep) { window.MirSweep.openRecommended(SimState.get()); return; }
       if (typeof opts.onRun === "function") opts.onRun();
+    });
+
+    // ---- « folds the left column to a thin rail (▶ Run, ⌂ Main, a dot per run still going, » to open it again);
+    // the centre widens into the space. Ctrl+B (⌘B) toggles it too. Remembered in localStorage (App Plan, app-wide rules).
+    const FOLD_KEY = "sim-left-folded", rail = $("simRail"), dots = $("simRailDots"), foldBtn = $("simFold");
+    function setFolded(on, keep) {
+      shell.classList.toggle("left-folded", !!on);
+      foldBtn.setAttribute("aria-expanded", String(!on));
+      if (keep !== false) { try { localStorage.setItem(FOLD_KEY, on ? "1" : "0"); } catch (e) { /* this page only */ } }
+      window.dispatchEvent(new Event("resize"));
+    }
+    const isFolded = () => shell.classList.contains("left-folded");
+    let startFolded = false;
+    try { startFolded = localStorage.getItem(FOLD_KEY) === "1"; } catch (e) { /* open */ }
+    shell.classList.toggle("left-folded", startFolded);
+    foldBtn.setAttribute("aria-expanded", String(!startFolded));
+    foldBtn.onclick = () => { setFolded(true); const u = rail.querySelector(".sim-unfold"); if (u) u.focus(); };
+    rail.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act], .sim-rail-dot");
+      if (!b) return;
+      if (b.classList.contains("sim-rail-dot")) { const a = list.querySelector(`.sj-row[data-id="${b.dataset.id}"] .sj-job`); if (a) a.click(); return; }
+      if (b.dataset.act === "unfold") { setFolded(false); foldBtn.focus(); }
+      else if (b.dataset.act === "run") runBtn.click();
+      else if (b.dataset.act === "main") { const m = list.querySelector("a.sim-entry"); if (m) m.click(); }
+    });
+    // the rail mirrors the list: ⌂ lights up when Main is open, one dot per run still going (queued or solving)
+    function paintRail() {
+      const m = list.querySelector("a.sim-entry");
+      rail.querySelector('[data-act="main"]').classList.toggle("on", !!(m && m.classList.contains("on")));
+      const going = [...list.querySelectorAll(".sj-row.solving, .sj-row.queued")];
+      dots.innerHTML = going.map((r) => {
+        const nm = r.querySelector(".nm"), st = r.classList.contains("solving") ? "solving" : "queued";
+        const name = nm ? nm.textContent : "run";
+        return `<button type="button" class="sim-rail-dot ${st}" data-id="${esc(r.dataset.id || "")}" title="${esc(name + " · " + st)}" aria-label="${esc(name + ", " + st)}"></button>`;
+      }).join("");
+    }
+    if (window.MutationObserver) new MutationObserver(paintRail).observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    document.addEventListener("keydown", (e) => {
+      if ((e.key === "b" || e.key === "B") && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+        e.preventDefault(); setFolded(!isFolded());
+      }
     });
 
     // ---- Present (same key and storage as ww.js)
@@ -132,6 +181,7 @@
     return {
       root: shell, centre, runBtn, status, chat, qa, renderSaved, setMock, list, runbox: shell.querySelector(".sim-runbox"),
       mode: () => mode,
+      folded: isFolded, setFolded: (on) => setFolded(on),
       setView: (v) => { centre.dataset.view = v; },
       setStatus(text, kind) { status.textContent = text || ""; status.className = "sim-status" + (kind ? " " + kind : ""); },
       refreshContext: () => { if (qa) qa.refresh(); },

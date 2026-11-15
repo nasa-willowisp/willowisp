@@ -133,6 +133,15 @@ def test_saved_sizes_become_css_variables():
     assert out["gutters"] == 1
 
 
+@needs_node
+def test_chart_zoom_reads_a_line_between_its_points():
+    out = _node("""
+      const at = SimChartZoom.at, p = [[0, 0], [10, 20], [20, 20], [30, -10]];
+      return [at(p, 0), at(p, 5), at(p, 15), at(p, 25), at(p, 30), at(p, -1), at(p, 31), at([[0, 1]], 0)];""",
+                files=("sim_chartzoom.js",))
+    assert out == [0, 10, 20, 5, -10, None, None, None]
+
+
 def test_main_page_loads_tabs_and_layout():
     html = (STATIC / "mir_main.html").read_text(encoding="utf-8")
     scripts = re.findall(r'<script src="/static/([\w.]+)"', html)

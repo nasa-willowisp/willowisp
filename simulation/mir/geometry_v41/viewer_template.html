@@ -115,31 +115,49 @@ p { margin: 0 0 10px; }
   background: color-mix(in srgb, var(--panel) 80%, transparent); border: 1px solid var(--rule); padding: 0 5px; border-radius: 3px; line-height: 16px;
   white-space: nowrap; transform: translate(-50%, -130%); }
 .ptag[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-.ptag:focus-visible, .qsw button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.qsw { display: flex; gap: 0; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
-.qsw button { flex: 1; font: 500 12px var(--f-body); background: transparent; color: var(--muted); border: 0; border-right: 1px solid var(--rule); padding: 3px 6px; cursor: pointer; }
-.qsw button:last-child { border-right: 0; }
-.qsw button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.ptag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* HUD controls in the style of the sim screens' field map (rag/static/sim_fields.js): a quantity select, pill chips that
+   are dark when on (Cutaway, Labels), an icon button for Reset view, and ▶ / ❚❚ for play */
+.qsel { font: 400 12px var(--f-body); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
+.chip { font: 500 11px/1.5 var(--f-mono); padding: 1px 7px; border: 1px solid var(--rule); border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); }
+.chip:hover { border-color: var(--muted); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.iconbtn { width: 24px; height: 21px; padding: 0; display: inline-grid; place-items: center; border: 1px solid var(--rule); border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); font: 14px/1 var(--f-body); cursor: pointer; }
+.iconbtn:hover, .qsel:hover { border-color: var(--muted); }
+.chip:focus-visible, .iconbtn:focus-visible, .qsel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hud .row.ctl { gap: 3px; align-items: center; justify-content: flex-end; }
+.playbtn { min-width: 34px; font: 12px/1 var(--f-body); }
 /* embed=1: the site's dark colours, 3D view only (side panel collapsed by CSS: the extinguisher model needs its DOM) */
 html.embed:root { --bg: #0b0c10; --canvas: #0b0c10; --panel: #111319; --rule: #20232c; --ink: #eceef2; --muted: #868a96; --accent: #ff9a4d; color-scheme: dark; }
 /* embed with a light bg= (the sim screens): dark ink on light panels, the plan's light palette */
 html.embed.light:root { --panel: #ffffff; --rule: #c9d2d8; --ink: #18222b; --muted: #5a6873; --accent: #c8501e; color-scheme: light; }
 html.embed.light .hud { background: none; border: 0; padding: 0; }   /* the buttons alone, no box around them */
-html.embed.light .qsw button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
 html.embed .wrap { grid-template-columns: 1fr; grid-template-rows: 100%; height: 100%; }
 html.embed main { grid-row: 1; height: 100%; }
 html.embed aside, html.embed .sidetoggle, html.embed #toggles, html.embed #fsc, html.embed #ftog, html.embed #fmsg,
 html.embed .flowbox .fh, html.embed #hint, html.embed #detail-credit br, html.embed #flowbox[hidden] { display: none !important; }
 html.embed .hud { z-index: 2; }
-/* embed: Play, slider and time sit along the bottom edge of the 3D pane (ui-contract), the HUD keeps Temp|Smoke|Both, Cutaway, Reset view */
+/* embed: Play, slider and time sit along the bottom edge of the 3D pane (ui-contract), the HUD keeps the quantity select, Cutaway, Labels, Reset view */
 html.embed .playbar { position: absolute; z-index: 2; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
   bottom: max(12px, env(safe-area-inset-bottom, 0px)); padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px;
   background: color-mix(in srgb, var(--panel) 92%, transparent); }
 html.embed .playbar[hidden] { display: none !important; }
-html.embed main:has(#detail-credit:not([hidden])) .playbar { bottom: 62px; }   /* keep the CC-BY credit readable under it */
 html.embed .flowbox { border-top: 0; margin: 0 0 8px; padding-top: 0; }
 html.embed .legend { display: none; }
 html.embed .legend:has(#detail-credit:not([hidden])) { display: block; }
+/* embed: the quantity select and the Cutaway / Labels / Reset view controls in one row at the top left, like the field map's
+   bar beside the 3D pane on the sim screens */
+html.embed .hud { left: max(12px, env(safe-area-inset-left, 0px)); right: auto; max-width: calc(100% - 24px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+html.embed .hud .flowbox { margin: 0; }
+html.embed .hud .row.ctl { margin-top: 0; justify-content: flex-start; }
+/* embed: the CC-BY credit is a plain centred line along the bottom, just above the play bar when one shows */
+html.embed .legend { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 2;
+  text-align: center; background: none; border: 0; padding: 0; pointer-events: none; }
+html.embed .legend a { pointer-events: auto; }
+html.embed main:has(.playbar:not([hidden])) .legend { bottom: calc(max(12px, env(safe-area-inset-bottom, 0px)) + 46px); }
 </style>
 
 <div class="wrap">
@@ -168,16 +186,17 @@ html.embed .legend:has(#detail-credit:not([hidden])) { display: block; }
         <div class="fh">3D results</div>
         <select id="fsc" aria-label="Scenario for 3D results"></select>
         <div class="playbar" id="playbar">
-          <button class="btn" id="fplay" type="button">Play</button>
+          <button class="btn playbtn" id="fplay" type="button" aria-label="Play" title="Play">&#9654;</button>
           <input type="range" id="fslider" min="0" max="0" value="0" aria-label="Time">
           <span class="num" id="ftime">–</span>
         </div>
         <div class="toggles" id="ftog"></div>
         <div class="src" id="fmsg"></div>
       </div>
-      <div class="row">
-        <button class="btn" id="cut" type="button">Cutaway: on</button>
-        <button class="btn" id="home" type="button">Reset view</button>
+      <div class="row ctl">
+        <button class="chip" id="cut" type="button" aria-pressed="true" title="Cut away the near half of the hulls">Cutaway</button>
+        <button class="chip" id="lbl" type="button" aria-pressed="true" title="Show or hide the text labels and nozzle tags (L)">Labels</button>
+        <button class="iconbtn" id="home" type="button" aria-label="Reset view" title="Reset view">&#10226;</button>
       </div>
     </div>
     <div class="legend"><span id="hint">drag to orbit · scroll to zoom · 1 grid = 1 m</span><span id="detail-credit" hidden><br>Soyuz descent-module detail (display only): <a href="https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4" target="_blank" rel="noopener">Ulysse Cambier, Sketchfab</a>, CC-BY 4.0</span></div>
@@ -805,9 +824,25 @@ TOG.forEach(([name, what, col, on], i) => {
 if (GYROS.length) setGyroView(true);
 document.getElementById('cut').addEventListener('click', e => {
   cutaway = !cutaway; clip.constant = cutaway ? 0.0 : 100;
-  e.target.textContent = 'Cutaway: ' + (cutaway ? 'on' : 'off');
+  e.currentTarget.setAttribute('aria-pressed', String(cutaway));
 });
 document.getElementById('home').addEventListener('click', home);
+// labels on/off (vent duct, TGK candle, module names, nozzle tags). One setting for every viewer on the site
+// (localStorage "kv1-labels"): Main's setup view and a run's workbench view follow each other, also live (storage event).
+const lblBtn = document.getElementById('lbl');
+let labelsOn = true;
+try { labelsOn = localStorage.getItem('kv1-labels') !== '0'; } catch (e) {}
+function setLabels(on, keep) {
+  labelsOn = !!on;
+  lblBtn.setAttribute('aria-pressed', String(labelsOn));
+  if (keep !== false) try { localStorage.setItem('kv1-labels', labelsOn ? '1' : '0'); } catch (e) {}
+}
+setLabels(labelsOn, false);
+lblBtn.addEventListener('click', () => setLabels(!labelsOn));
+window.addEventListener('storage', e => { if (e.key === 'kv1-labels') setLabels(e.newValue !== '0', false); });
+window.addEventListener('keydown', e => {
+  if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) setLabels(!labelsOn);
+});
 // collapsible side panel, remembered per viewer
 const wrapEl = document.querySelector('.wrap'), sideBtn = document.getElementById('sidetoggle');
 function setSide(open) {
@@ -847,7 +882,7 @@ function drawFrame(t) {
   renderer.render(scene, camera);
   const w = el.clientWidth, h = el.clientHeight;
   labels.forEach(l => {
-    const vis = !l.grp || l.grp.visible;
+    const vis = labelsOn && (!l.grp || l.grp.visible);
     v3.copy(l.pos).project(camera);
     l.d.style.display = vis && v3.z < 1 ? 'block' : 'none';
     l.d.style.left = ((v3.x + 1) / 2 * w) + 'px'; l.d.style.top = ((1 - v3.y) / 2 * h) + 'px';
@@ -881,14 +916,20 @@ function showFlow(on) { if (EMBED) { flowbox.hidden = !on; playbar.hidden = !on;
 showFlow(false);
 // q=temp|smoke|both (URL or mir:setQuantity) drives the iso layers; tracers are left alone
 const Q_ISOS = { temp: ['warm_60c', 'hot_200c'], smoke: ['smoke_dense', 'smoke_haze'] };
-const QBTN = {};
+// embed: the quantity is a select, like the field map's quantity next to it on the sim screens
+let QSEL = null;
 if (EMBED) {
-  const box = document.createElement('div'); box.className = 'qsw'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Quantity');
-  [['temp', 'Temp'], ['smoke', 'Smoke'], ['both', 'Both']].forEach(([q, t]) => {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-pressed', 'false');
-    b.addEventListener('click', () => setQuantity(q)); box.appendChild(b); QBTN[q] = b;
+  QSEL = document.createElement('select'); QSEL.className = 'qsel'; QSEL.setAttribute('aria-label', 'Quantity');
+  [['temp', 'Temperature'], ['smoke', 'Smoke'], ['both', 'Temperature + smoke']].forEach(([q, t]) => {
+    const op = document.createElement('option'); op.value = q; op.textContent = t; QSEL.appendChild(op);
   });
-  flowbox.insertBefore(box, document.getElementById('ftog'));
+  QSEL.addEventListener('change', () => setQuantity(QSEL.value));
+  flowbox.insertBefore(QSEL, document.getElementById('ftog'));
+}
+// play / pause as symbols (the label stays for screen readers)
+function setPlayIcon(playing) {
+  fplay.innerHTML = playing ? '&#10074;&#10074;' : '&#9654;';
+  fplay.setAttribute('aria-label', playing ? 'Pause' : 'Play'); fplay.title = playing ? 'Pause' : 'Play';
 }
 function setQuantity(q) {
   if (!['temp', 'smoke', 'both'].includes(q)) return false;
@@ -898,7 +939,7 @@ function setQuantity(q) {
     ISO_STYLE[k].on = on.includes(k);
     const cb = document.getElementById('ft' + i); if (cb) cb.checked = ISO_STYLE[k].on;
   });
-  Object.entries(QBTN).forEach(([k, b]) => b.setAttribute('aria-pressed', String(k === q)));
+  if (QSEL) QSEL.value = q;
   showFrame(FLOW.frame);
   return true;
 }
@@ -943,7 +984,7 @@ function applyScenario(id) {
 }
 function clearFlow() {
   ++loadToken;   // a load still in flight must not land after this
-  FLOW.playing = false; fplay.textContent = 'Play';
+  FLOW.playing = false; setPlayIcon(false);
   Object.values(FLOW.meshes).forEach(m => { flowGroup.remove(m); m.geometry.dispose(); });
   FLOW.meshes = {}; FLOW.cache = {}; FLOW.data = null;
   trail.visible = false;
@@ -982,7 +1023,7 @@ async function loadScenario(name) {
   Object.values(FLOW.meshes).forEach(m => { flowGroup.remove(m); m.geometry.dispose(); });
   FLOW.meshes = {}; FLOW.cache = {};
   FLOW.data = data;
-  if (FLOW.id !== name) { FLOW.frame = 0; FLOW.playing = false; fplay.textContent = 'Play'; }   // a different run: back to t = 0
+  if (FLOW.id !== name) { FLOW.frame = 0; FLOW.playing = false; setPlayIcon(false); }   // a different run: back to t = 0
   FLOW.id = name;
   const H = data.H;
   fsl.max = H.frames.length - 1;
@@ -1128,6 +1169,6 @@ function flowTick(now) {
 }
 requestAnimationFrame(flowTick);
 fsl.addEventListener('input', () => showFrame(+fsl.value, true));
-fplay.addEventListener('click', e => { FLOW.playing = !FLOW.playing; e.target.textContent = FLOW.playing ? 'Pause' : 'Play'; });
+fplay.addEventListener('click', () => { FLOW.playing = !FLOW.playing; setPlayIcon(FLOW.playing); });
 loadIndex();
 </script>

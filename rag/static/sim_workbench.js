@@ -12,7 +12,9 @@
 //   SimWorkbench.chartSpecs({run, control, series, controlSeries, others})   the chart grid as data: [{id, title, legend?, charts:
 //                   [{title, unit, series, band, zero, legend?, wide?}]}] (series.json objects in, SimRunCard.miniChart's options out)
 //
-// One clock: the 3D playback, the field slider/play and a click on any chart all move the same time; none echoes back.
+// One clock: the 3D playback, the field slider/play and a click in an enlarged chart all move the same time; none echoes back.
+// A click (or Enter) on a small chart opens it enlarged in a popup (SimChartZoom, sim_chartzoom.js): hover readout of
+// every named line, ‹ › / arrow keys to the other charts, Esc to close.
 (function () {
   "use strict";
 
@@ -141,10 +143,31 @@
       fieldsHost.appendChild(el("div", "sw-msg", "No field data for this run."));
     }
 
-    // ---- charts
+    // ---- charts: a click on a small chart opens it enlarged (sim_chartzoom.js); a click in the enlarged chart moves the clock
+    let zoom = null, zoomItems = [], keyHtml = "";
+    // a line's name for the popup's readout: its legend entry (by colour), else what its style says it is
+    const nameOf = (c, sec, s) => {
+      const hit = (c.legend || sec.legend || []).find(([, col]) => col === s.color);
+      if (hit) return words(hit[0]);
+      if (s.op != null) return null;                               // the faint other runs: drawn, not listed
+      if (s.dash) return "no discharge";
+      return s.color === ACCENT ? "this run" : null;
+    };
+    function openZoom(k) {
+      if (!window.SimChartZoom || !alive) return;
+      // the series palette is set on .sw; the popup sits outside it, so hand it the resolved colours
+      const cs = getComputedStyle(root), vars = {};
+      for (let n = 1; n <= 8; n++) vars["--sw-s" + n] = cs.getPropertyValue("--sw-s" + n).trim();
+      const z = SimChartZoom.open({ items: zoomItems, index: k, time: clock, key: keyHtml, vars,
+        onSeek: (t) => moved(t, "chart"), onClose: () => { const j = cursors.indexOf(proxy); if (j >= 0) cursors.splice(j, 1); if (zoom === z) zoom = null; } });
+      const proxy = { setCursor: (t) => z.setCursor(t) };
+      cursors.push(proxy); zoom = z;
+    }
     function paintCharts(specs) {
       charts.replaceChildren();
       cursors.length = 0;
+      if (zoom) zoom.close();
+      zoomItems = [];
       specs.forEach((sec) => {
         const s = el("div", "sw-sec"), h = el("div", "sw-sech");
         h.appendChild(el("h4", null, sec.title));
@@ -152,8 +175,17 @@
         s.appendChild(h);
         const grid = el("div", "sw-grid");
         sec.charts.forEach((c) => {
-          const fig = SimRunCard.miniChart(Object.assign({}, c, { cursor: clock, onSeek: (t) => moved(t, "chart") }));
+          const k = zoomItems.push(Object.assign({}, c, { section: sec.title, legend: c.legend || sec.legend,
+            series: c.series.map((x) => Object.assign({}, x, { name: nameOf(c, sec, x) })) })) - 1;
+          const fig = SimRunCard.miniChart(Object.assign({}, c, { cursor: clock }));
           if (c.legend) { const l = el("div", "sw-legend"); l.innerHTML = legendHtml(c.legend); fig.appendChild(l); }
+          fig.classList.add("zoomable");
+          fig.tabIndex = 0;
+          fig.setAttribute("role", "button");
+          fig.setAttribute("aria-label", `Enlarge ${c.title}`);
+          fig.title = "Click to enlarge";
+          fig.addEventListener("click", () => openZoom(k));
+          fig.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openZoom(k); } });
           cursors.push(fig); grid.appendChild(fig);
         });
         s.appendChild(grid);
@@ -161,10 +193,13 @@
         charts.appendChild(s);
       });
       const key = el("div", "sw-key"), ext = run.params && run.params.ext, other = control && control.id !== run.id;
+      keyHtml = `<span class="sw-key in-zoom"><span><i class="run"></i>this run</span>` +
+        (other ? `<span><i class="ctrl"></i>no discharge</span><span><i class="oth"></i>other runs</span>` : "") +
+        (ext ? `<span><i class="band"></i>discharge</span>` : "") + `</span>`;
       key.innerHTML = `<span><i class="run"></i>this run</span>` +
         (other ? `<span><i class="ctrl"></i>no discharge</span><span><i class="oth"></i>other runs</span>` : "") +
         (ext ? `<span><i class="band"></i>discharge</span>` : "") +
-        `<span class="sw-hint">Click a chart to move the clock</span>`;
+        `<span class="sw-hint">Click a chart to enlarge it</span>`;
       charts.prepend(key);
     }
     const url = run.fields && run.fields.series, plain = () => { if (alive) SimRunCard.renderChart(charts, { run, control }); };
@@ -184,6 +219,7 @@
       destroy() {
         if (!alive) return;
         alive = false;
+        if (zoom) zoom.close();
         if (offField) offField();
         if (fields) fields.destroy();
         if (viewer) viewer.destroy();

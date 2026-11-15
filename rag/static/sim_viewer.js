@@ -29,7 +29,8 @@
     const defaultQ = opts.q || null;
 
     const box = el("div", "position:relative;width:100%;height:100%;min-height:inherit;background:var(--bg,#0b0c10);overflow:hidden");
-    const note = el("div", "position:absolute;left:12px;top:12px;z-index:2;font:500 12px/1.4 var(--mono,ui-monospace,monospace);" +
+    // top right: the viewer's own controls sit at the top left
+    const note = el("div", "position:absolute;right:12px;top:12px;z-index:2;font:500 12px/1.4 var(--mono,ui-monospace,monospace);" +
       "color:var(--muted,#868a96);background:color-mix(in srgb,var(--bg,#0b0c10) 85%,transparent);padding:4px 8px;border-radius:4px;pointer-events:none");
     note.hidden = true;
     box.appendChild(note);

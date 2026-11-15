@@ -12,7 +12,10 @@
 //   SimRunCard.notSimulated(host, settingText)      "<settingText> not simulated yet", nothing else
 //   SimRunCard.miniChart({title, unit, series, zero, tmax, band, cursor, onSeek})   a small multiple: <figure class="sw-chart"> with a title, the
 //                                                   lines (series = [{pts: [[t, y]], color, w, dash, op}], later ones on top), the discharge
-//                                                   band [t0, t1] and a time cursor; fig.setCursor(t) moves it, onSeek(t) is called on a click
+//                                                   band [t0, t1] and a time cursor; fig.setCursor(t) moves it, onSeek(t) is called on a click.
+//                                                   big: true draws the enlarged chart (900 x 380, more ticks, "time (s)", ylabel on
+//                                                   the y axis, a hover line):
+//                                                   fig.timeAt(clientX) -> t, fig.setHover(t | null)
 //   SimRunCard.loadSeries(url) / seriesDoc(json, run)   the series.json of a run (fetched once) and the object of that run in it
 //   SimRunCard.TRACER                                the candle O₂ tracer note (text)
 //   SimRunCard.outcomeOf(run)                       "reached" | "partial" | "missed" | null (control, or no agent-at-flame metric)
@@ -200,7 +203,8 @@
   // ---- small multiples (the run workbench): one quantity, a few lines, a shared time cursor
   const tick = (v) => { const a = Math.abs(v); return a >= 100 ? v.toFixed(0) : a >= 1 ? String(+v.toFixed(1)) : a === 0 ? "0" : String(+v.toPrecision(2)); };
   function miniChart(o) {
-    const W = 260, H = 112, L = 34, R = 6, T = 5, B = 16;
+    const big = !!o.big;
+    const W = big ? 900 : 260, H = big ? 380 : 112, L = big ? (o.ylabel ? 76 : 58) : 34, R = big ? 16 : 6, T = big ? 10 : 5, B = big ? 36 : 16;
     const lines = (o.series || []).filter((s) => s && s.pts && s.pts.length > 1);
     let lo = Infinity, hi = -Infinity, tmax = o.tmax || 0;
     lines.forEach((s) => s.pts.forEach((p) => { if (fin(p[1])) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); } if (!o.tmax) tmax = Math.max(tmax, p[0]); }));
@@ -213,14 +217,23 @@
     const path = (a) => a.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join("");
     let g = "";
     if (o.band && fin(o.band[0])) g += `<rect x="${x(o.band[0]).toFixed(1)}" y="${T}" width="${Math.max(2, x(o.band[1]) - x(o.band[0])).toFixed(1)}" height="${H - T - B}" fill="var(--agent-soft)" stroke="var(--agent-line)" stroke-width=".6"/>`;
-    const step = nice((hi - lo) / 2.5);
-    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 4}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${tick(v)}</text>`;
-    const tstep = tmax > 400 ? 120 : 60;
-    for (let t = 0; t <= tmax; t += tstep) g += `<text x="${x(t).toFixed(1)}" y="${H - 4}" text-anchor="middle">${t}</text>`;
+    const step = nice((hi - lo) / (big ? 6 : 2.5));
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - (big ? 8 : 4)}" y="${(y(v) + (big ? 4 : 3)).toFixed(1)}" text-anchor="end">${tick(v)}</text>`;
+    const tstep = big ? (tmax > 400 ? 60 : 30) : tmax > 400 ? 120 : 60;
+    for (let t = 0; t <= tmax; t += tstep) {
+      if (big) g += `<line x1="${x(t).toFixed(1)}" x2="${x(t).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--line)" opacity=".5"/>`;
+      g += `<text x="${x(t).toFixed(1)}" y="${H - (big ? 18 : 4)}" text-anchor="middle">${t}</text>`;
+    }
+    if (big) g += `<text class="ax" x="${((L + W - R) / 2).toFixed(1)}" y="${H - 3}" text-anchor="middle">time (s)</text>`;
+    if (big && o.ylabel) {
+      const cy = ((T + H - B) / 2).toFixed(1);
+      g += `<text class="ax" x="14" y="${cy}" text-anchor="middle" transform="rotate(-90 14 ${cy})">${esc(o.ylabel)}</text>`;
+    }
     lines.forEach((s) => { g += `<path d="${path(s.pts)}" fill="none" stroke="${s.color || "var(--accent)"}" stroke-width="${s.w || 1.5}"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}${s.op != null ? ` opacity="${s.op}"` : ""} stroke-linejoin="round"/>`; });
     g += `<line class="cur" x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${H - B}" stroke="var(--ink)" stroke-width="1.2" opacity=".8" visibility="hidden"/>`;
+    if (big) g += `<line class="hov" x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>`;
     const fig = document.createElement("figure");
-    fig.className = "sw-chart";
+    fig.className = "sw-chart" + (big ? " big" : "");
     fig.innerHTML = `<figcaption><b>${esc(o.title)}</b><span>${esc(o.unit || "")}</span></figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title)} over time">${g}</svg>`;
     const svg = fig.querySelector("svg"), cur = fig.querySelector(".cur");
     fig.setCursor = (t) => {
@@ -229,12 +242,20 @@
       cur.setAttribute("x1", cx); cur.setAttribute("x2", cx); cur.setAttribute("visibility", "visible");
     };
     if (fin(o.cursor)) fig.setCursor(o.cursor);
+    fig.timeAt = (clientX) => {
+      const r = svg.getBoundingClientRect(), px = (clientX - r.left) / r.width * W;
+      return Math.max(0, Math.min(tmax, (px - L) / (W - L - R) * tmax));
+    };
+    const hov = fig.querySelector(".hov");
+    fig.setHover = (t) => {
+      if (!hov) return;
+      if (!fin(t)) { hov.setAttribute("visibility", "hidden"); return; }
+      const hx = x(Math.max(0, Math.min(tmax, t))).toFixed(1);
+      hov.setAttribute("x1", hx); hov.setAttribute("x2", hx); hov.setAttribute("visibility", "visible");
+    };
     if (typeof o.onSeek === "function") {
       svg.style.cursor = "crosshair";
-      svg.addEventListener("click", (e) => {
-        const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
-        o.onSeek(Math.max(0, Math.min(tmax, (px - L) / (W - L - R) * tmax)));
-      });
+      svg.addEventListener("click", (e) => o.onSeek(fig.timeAt(e.clientX)));
     }
     return fig;
   }

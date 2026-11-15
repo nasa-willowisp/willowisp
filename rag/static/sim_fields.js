@@ -199,7 +199,7 @@
       </div>
       <div class="sf-cbar"><span></span><div class="sf-cmid"><canvas width="256" height="8"></canvas><div class="sf-ticks"></div></div><span></span></div>
       <div class="sf-time">
-        <button class="mir-btn sf-play" type="button">Play</button>
+        <button class="mir-btn sf-play" type="button" aria-label="Play" title="Play">▶</button>
         <input class="sf-t" type="range" min="0" max="0" step="1" value="0" aria-label="Time">
         <span class="sf-clock"></span>
       </div>
@@ -629,7 +629,9 @@
       if (emit) subs.slice().forEach((fn) => { try { fn(time()); } catch (e) { setTimeout(() => { throw e; }); } });
     }
     function changed() { hover = null; views.forEach((V) => { V.base = null; }); drawBar(); drawAll(); }
-    function stop() { if (timer) { clearInterval(timer); timer = null; } play.textContent = "Play"; }
+    // play / pause as symbols; the label stays for screen readers
+    function playIcon(on) { play.textContent = on ? "❚❚" : "▶"; play.setAttribute("aria-label", on ? "Pause" : "Play"); play.title = on ? "Pause" : "Play"; }
+    function stop() { if (timer) { clearInterval(timer); timer = null; } playIcon(false); }
 
     unpin.onclick = () => { pin = null; if (meta) drawAll(); };
     qSel.onchange = () => { key = qSel.value; changed(); };
@@ -637,7 +639,7 @@
     slider.oninput = () => setIndex(+slider.value, true);
     play.onclick = () => {
       if (timer) { stop(); return; }
-      play.textContent = "Pause";
+      playIcon(true);
       timer = setInterval(() => setIndex((ti + 1) % meta.times.length, true), STEP_MS);
     };
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (multi) relayout(); else if (views[0]) fit(views[0]); }) : null;
