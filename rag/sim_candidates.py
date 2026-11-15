@@ -96,7 +96,8 @@ def place(index: dict, u: float, v: float, w: float, aim: str) -> dict:
         sides = mount_sides(g, r["cell"]) if masked else []
         if masked and not sides:
             raise ValueError("ext_position: the nozzle hovers in open air; a fixed head needs a wall, panel or equipment beside it")
-        side = sides[0] if sides else None
+        back = ("-" if r["aim"][0] == "+" else "+") + r["aim"][1]   # the surface behind the head, when it faces away from one
+        side = (back if back in sides else sides[0]) if sides else None
         return {"u": p[0], "v": p[1], "w": p[2], "aim_asked": a, "aim": r["aim"], "xyz": r["xyz"], "cell": list(r["cell"]),
                 "moved_m": round(math.dist(p, (u, v, w)), 2), "mount": side, "mount_label": MOUNT_LABEL.get(side, "")}
     try:
