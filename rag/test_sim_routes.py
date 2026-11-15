@@ -1124,3 +1124,82 @@ def test_start_tile_opens_main_and_tour_follows_it():
     html = (sim_routes.STATIC_DIR / "index.html").read_text(encoding="utf-8")
     assert '<a class="tile" href="/mir/flyin?autoplay=1&clean=1&next=/mir/main">' in html and 'href="/simulation"' not in html
     assert html.count('.tile[href^="/mir/flyin"]') == 1 and '.tile:not([href^="/mir/flyin"])' in html
+
+
+# ------------------------------------------------------------------ solver fields (/mir/fields)
+
+@pytest.fixture
+def fields_bundle(bundle):
+    """The bundle fixture plus a tiny fields/ folder for run 'baseline' (not for the other runs)."""
+    f = bundle.bundle / "fields"
+    f.mkdir()
+    (f / "meta.json").write_text('{"times":[0,10],"fields":[]}')
+    (f / "baseline.bin").write_bytes(bytes(range(16)))
+    (f / "baseline.series.json").write_text('{"hrr":{"cols":["Time"],"units":["s"],"data":[[0.0]]}}')
+    (f / "ext_P3_CO2_q20.bin").write_bytes(b"\x01\x02")   # data but no series file
+    (f / "notes.txt").write_text("not served")
+    (f / "sub").mkdir()
+    (f / "sub" / "x.json").write_text("{}")
+    (bundle.bundle / "secret.json").write_text('{"secret": 3}')
+    return bundle
+
+
+def test_fields_files_are_served(fields_bundle):
+    r = fields_bundle.get("/mir/fields/meta.json")
+    assert r.status_code == 200 and r.json()["times"] == [0, 10]
+    assert r.headers["content-type"].startswith("application/json")
+    r = fields_bundle.get("/mir/fields/baseline.bin")
+    assert r.status_code == 200 and r.content == bytes(range(16))
+    assert r.headers["content-type"] == "application/octet-stream"
+    r = fields_bundle.get("/mir/fields/baseline.series.json")
+    assert r.status_code == 200 and r.json()["hrr"]["cols"] == ["Time"]
+    assert fields_bundle.get("/mir/fields/baseline.bin", headers={"Range": "bytes=2-4"}).content == bytes([2, 3, 4])
+
+
+@pytest.mark.parametrize("name", ["missing.bin", "notes.txt", "sub", "sub/x.json", "..%2Fsecret.json",
+                                  "../secret.json", "%2e%2e/secret.json", "a%5Cb.json", ".json", "x y.bin"])
+def test_fields_bad_or_missing_is_404(fields_bundle, name):
+    assert fields_bundle.get("/mir/fields/" + name).status_code == 404
+
+
+def test_fields_missing_folder_is_404(bundle):
+    assert bundle.get("/mir/fields/meta.json").status_code == 404
+
+
+def test_fields_symlink_out_of_folder_is_404(fields_bundle, tmp_path):
+    outside = tmp_path / "outside.json"
+    outside.write_text('{"secret": 4}')
+    try:
+        (fields_bundle.bundle / "fields" / "link.json").symlink_to(outside)
+    except OSError:
+        pytest.skip("no symlinks")
+    assert fields_bundle.get("/mir/fields/link.json").status_code == 404
+
+
+def test_run_json_has_fields_only_when_data_exists(fields_bundle):
+    r = fields_bundle.get("/api/sim/run/baseline").json()
+    assert r["fields"] == {"meta": "/mir/fields/meta.json", "data": "/mir/fields/baseline.bin",
+                           "series": "/mir/fields/baseline.series.json"}
+    r = fields_bundle.get("/api/sim/run/ext_P3_CO2_q20").json()
+    assert r["fields"] == {"meta": "/mir/fields/meta.json", "data": "/mir/fields/ext_P3_CO2_q20.bin"}
+    assert "fields" not in fields_bundle.get("/api/sim/run/moon_base").json()
+    assert "fields" not in fields_bundle.get("/api/sim/library").json()["runs"][0]
+
+
+def test_run_json_no_fields_without_meta(fields_bundle):
+    (fields_bundle.bundle / "fields" / "meta.json").unlink()
+    assert "fields" not in fields_bundle.get("/api/sim/run/baseline").json()
+
+
+@need_lib
+def test_exact_run_has_fields(fields_bundle):
+    r = fields_bundle.post("/api/sim/run", json={"atmosphere": "cabin", "ext_position": "P3"})
+    d = r.json()
+    assert r.status_code == 200 and d["status"] == "done"
+    assert d["run"]["fields"]["data"] == "/mir/fields/ext_P3_CO2_q20.bin"
+    assert "fields" not in fields_bundle.get("/api/sim/library").json()["runs"][2]
+
+
+def test_fields_are_not_added_to_a_mock_run(empty_env):
+    rid = empty_env.get("/api/sim/library").json()["runs"][0]["id"]
+    assert "fields" not in empty_env.get(f"/api/sim/run/{rid}").json()

@@ -21,7 +21,9 @@ Data
 
 Routes
   GET  /api/sim/library            the whole index.json
-  GET  /api/sim/run/{id}           one run including "series" (404 if unknown)
+  GET  /api/sim/run/{id}           one run including "series" (404 if unknown); with "fields"
+                                   {"meta","data","series"} (URLs under /mir/fields/) when <dir>/fields/
+                                   holds meta.json and <id>.bin (the same for the run of POST /api/sim/run)
                                    ids: letters, digits, '_', '.', '+', '-', 1-128 characters
   GET  /api/sim/nearest            ?atmosphere=cabin|moon &fan_on=true|false &hrr_kw=<kW>
                                    &ext_position=none|<preset id, e.g. P1..P7>|<JSON {"u","v","w","aim"}>
@@ -56,6 +58,9 @@ Routes
   GET  /mir/viewer/flow/{name}     a flow file in that viewer's flow/; name must match
                                    ^[A-Za-z0-9_.+-]+\\.(b64\\.txt|json)$. A missing index.json
                                    answers 200 {} (no-cache) when a viewer is built
+  GET  /mir/fields/{name}          a file of <dir>/fields/ (meta.json, <run id>.bin, <run id>.series.json:
+                                   solver fields and probe series, format in agent_notes/sim-app/design/
+                                   fields-contract.md); one plain file name, 404 otherwise
   GET  /mir/viewer/detail/{name}   soyuz_dm.json | soyuz_dm.b64.txt | soyuz_dm.bin from that
                                    viewer's detail/, else simulation/mir/geometry_v41/viewer/detail/
   GET  /mir/flyin                  the fly-in page (URL param next=<url>, its exit); with no fly-in
@@ -106,6 +111,8 @@ PAGES = {"": "mir_start.html", "main": "mir_main.html", "doe": "mir_doe.html"}
 # The fly-in page lives outside git: $WILLOWISP_FLYIN, else this built page beside the checkout.
 DEFAULT_FLYIN = ROOT.parent / "local_dev" / "modeling" / "mir_exterior" / "viewer" / "mir_fire_flyin.html"
 
+FIELD_NAME = re.compile(r"^[A-Za-z0-9_.+-]{1,160}$")
+FIELD_MEDIA = {".json": "application/json", ".bin": "application/octet-stream"}
 FLOW_NAME = re.compile(r"^[A-Za-z0-9_.+-]+\.(b64\.txt|json)$")
 RUN_ID = re.compile(r"^[A-Za-z0-9_.+-]{1,128}$")
 AGENTS = ("CO2", "N2", "He")
@@ -325,6 +332,31 @@ def _parse_point(v, index: dict) -> dict:
 
 # ---------------------------------------------------------------- API routes
 
+def _with_fields(run):
+    """A copy of the run with "fields" URLs when its solver-field files are in <bundle>/fields/ (else as is)."""
+    if not isinstance(run, dict) or not RUN_ID.match(str(run.get("id", ""))):
+        return run
+    rid = run["id"]
+    d = bundle_dir() / "fields"
+    if _inside(d, "meta.json") is None or _inside(d, f"{rid}.bin") is None:
+        return run
+    fields = {"meta": "/mir/fields/meta.json", "data": f"/mir/fields/{rid}.bin"}
+    if _inside(d, f"{rid}.series.json") is not None:
+        fields["series"] = f"/mir/fields/{rid}.series.json"
+    return {**run, "fields": fields}
+
+
+@router.get("/mir/fields/{name}")
+def mir_fields(name: str):
+    ext = os.path.splitext(name)[1]
+    if not FIELD_NAME.match(name) or ext not in FIELD_MEDIA:
+        return _not_found("not a fields file name")
+    path = _inside(bundle_dir() / "fields", name)
+    if path is None:
+        return _not_found(f"no fields file {name}")
+    return FileResponse(path, media_type=FIELD_MEDIA[ext], headers=NO_CACHE)
+
+
 @router.get("/api/sim/library")
 def sim_library():
     index, mock = load_index()
@@ -343,7 +375,7 @@ def sim_run(run_id: str):
         run = next((r for r in index.get("runs", []) if r.get("id") == run_id), None)
     if run is None:
         raise HTTPException(404, f"unknown run id {run_id!r}")
-    return SimJSON(run, headers=_mock_headers(mock))
+    return SimJSON(run if mock else _with_fields(run), headers=_mock_headers(mock))
 
 
 def _library_or_none():
@@ -395,7 +427,7 @@ def sim_exact_run(body=Body(...)):
         _bad(f"query rejected by the library: {e}")
     run = found.get("run")
     if found.get("match") == "exact" and run and run.get("status") == "done":
-        result = {"status": "done", "match": "exact", "run": run, "mock": mock}
+        result = {"status": "done", "match": "exact", "run": run if mock else _with_fields(run), "mock": mock}
     else:
         result = {"status": "not_simulated", "match": None, "run": None, "mock": mock}
     return SimJSON(result, headers=_mock_headers(mock))
