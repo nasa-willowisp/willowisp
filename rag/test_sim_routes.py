@@ -595,3 +595,48 @@ def test_recommend_rate_limit(rec, monkeypatch):
     # CF-Connecting-IP wins over X-Forwarded-For
     assert sim_routes._client_ip(type("R", (), {"headers": {"cf-connecting-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2"},
                                                 "client": None})()) == "1.1.1.1"
+
+
+# ------------------------------------------------------------------ pages on the main server
+
+MIR_PAGES = {"/mir": "mir_start.html", "/mir/main": "mir_main.html", "/mir/doe": "mir_doe.html"}
+
+
+def _mounted_app(calls):
+    from fastapi import FastAPI
+    from fastapi.responses import Response
+
+    def page(name):
+        calls.append(name)
+        return Response(f"stamped {name}", media_type="text/html; charset=utf-8")
+
+    app = FastAPI()
+    sim_routes.mount(app, page=page)
+    return app
+
+
+@pytest.mark.parametrize("url", list(MIR_PAGES))
+def test_mounted_pages_go_through_page_helper(url):
+    calls = []
+    r = TestClient(_mounted_app(calls)).get(url, follow_redirects=False)
+    assert r.status_code == 200 and calls == [MIR_PAGES[url]] and r.text == f"stamped {MIR_PAGES[url]}"
+
+
+def test_mount_keeps_api_routes():
+    r = TestClient(_mounted_app([])).get("/api/sim/library")
+    assert r.status_code in (200, 503)
+
+
+@pytest.mark.parametrize("name", sorted(set(MIR_PAGES.values())))
+def test_mir_pages_load_the_rail(name):
+    html = (sim_routes.STATIC_DIR / name).read_text(encoding="utf-8")
+    assert '<script src="/static/rail.js" defer></script>' in html
+
+
+def test_no_mir_tab_in_top_bar():
+    assert "Mir fire" not in (sim_routes.STATIC_DIR / "ww.js").read_text(encoding="utf-8")
+
+
+def test_server_mounts_sim_routes_with_page_helper():
+    src = (ROOT / "rag" / "server.py").read_text(encoding="utf-8")
+    assert "mount_sim(app, page=_page)" in src

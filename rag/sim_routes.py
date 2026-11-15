@@ -1,6 +1,6 @@
 """HTTP routes for the Mir Kvant-1 fire simulation library (FDS runs, viewer, fly-in page).
 
-Mounted into the main app by rag/server.py (`app.include_router(sim_router)`), or run alone:
+Mounted into the main app by rag/server.py (`mount(app, page=_page)`), or run alone:
 
     python -m rag.sim_routes [--host 127.0.0.1] [--port 8010]   # only these routes, no RAG stack
 
@@ -37,7 +37,10 @@ Routes
   GET  /mir/viewer/flow/{name}     a flow file next to that viewer; name must match
                                    ^[A-Za-z0-9_.-]+\\.(b64\\.txt|json)$
   GET  /mir/flyin                  <dir>/flyin.html (404 if absent; URL param next=<url>)
-  GET  /mir/main                   rag/static/mir/main.html if present, else 307 -> /mir/viewer/?embed=1
+  GET  /mir/main                   rag/static/mir_main.html if present, else 307 -> /mir/viewer/?embed=1
+  GET  /mir, /mir/doe              rag/static/mir_start.html, mir_doe.html (404 if absent)
+  Mir pages go through the page helper given to mount() (the main server's, which stamps
+  /static/ asset URLs with ?v=<mtime>); standalone they are sent as plain files.
 
   Bad query values give 400 with a message saying what is allowed. HTML is sent with
   Cache-Control: no-cache, flow files with max-age=3600.
@@ -682,28 +685,44 @@ def mir_flyin():
     return _html(p)
 
 
+def _serve_page(request: Request, path: Path):
+    """A Mir page: through the main server's page helper (asset URLs stamped with ?v=) when mount()
+    gave one and the page lives in rag/static, else the plain file."""
+    page = getattr(request.app.state, "sim_page", None)
+    if page is not None and path.parent == STATIC_DIR:
+        return page(path.name)
+    return _html(path)
+
+
 @router.get("/mir/main")
-def mir_main():
+def mir_main(request: Request):
     if MAIN_HTML.is_file():
-        return _html(MAIN_HTML)
+        return _serve_page(request, MAIN_HTML)
     return RedirectResponse("/mir/viewer/?embed=1", status_code=307)
 
 
 @router.get("/mir")
-def mir_start():
-    return _page_or_404(PAGES[""])
+def mir_start(request: Request):
+    return _page_or_404(request, PAGES[""])
 
 
 @router.get("/mir/doe")
-def mir_doe():
-    return _page_or_404(PAGES["doe"])
+def mir_doe(request: Request):
+    return _page_or_404(request, PAGES["doe"])
 
 
-def _page_or_404(name):
+def _page_or_404(request: Request, name):
     path = STATIC_DIR / name
     if path.is_file():
-        return _html(path)
+        return _serve_page(request, path)
     raise HTTPException(404, f"rag/static/{name} is not built yet")
+
+
+def mount(app, page=None):
+    """Add these routes to app. page(name) -> Response serves rag/static/<name>; the main server passes
+    its page helper so Mir pages get the same cache-busting asset stamps as the other pages."""
+    app.state.sim_page = page
+    app.include_router(router)
 
 
 # ---------------------------------------------------------------- standalone
@@ -711,7 +730,7 @@ def _page_or_404(name):
 def make_app():
     from fastapi import FastAPI
     app = FastAPI(title="Willowisp Mir simulation library")
-    app.include_router(router)
+    mount(app)
 
     # Standalone only (the main app already has these): the shared static files and a stub for the
     # corpus stats that ww.js shows in the top bar.

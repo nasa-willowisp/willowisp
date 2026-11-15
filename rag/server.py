@@ -220,6 +220,10 @@ def _page(name: str) -> Response:
     return Response(_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8",
                     headers={"Cache-Control": "no-cache"})
 
+
+from .sim_routes import mount as mount_sim  # noqa: E402  Mir simulation library, viewer and pages (/api/sim, /mir)
+mount_sim(app, page=_page)
+
 @app.get("/")
 def index():
     return _page("index.html")
