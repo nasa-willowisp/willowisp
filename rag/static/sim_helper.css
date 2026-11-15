@@ -84,3 +84,33 @@
 .sh-cached { font: 500 11.5px/1.4 var(--mono); color: var(--muted); }
 .sh-place .sh-3d { height: 280px; }
 @container (max-width: 720px) { .sh-place { grid-template-columns: 1fr; } }
+
+/* candidates first: the table, then the geometry, the answer, the answer path and the charts */
+.sh-thinking { padding: 12px 16px; }
+.sh-steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 4px; font: 500 12.5px/1.5 var(--mono); color: var(--faint); }
+.sh-steps li.done { color: var(--ok); }
+.sh-steps li.done::marker { content: "✓  "; }
+.sh-steps li.now { color: var(--ink); }
+.sh-cands { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.sh-cands .sh-sech, .sh-geo .sh-sech, .sh-pathbox .sh-sech { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sh-hint { margin-left: auto; font: 500 11px/1.4 var(--mono); color: var(--muted); }
+.sh-ctab td { vertical-align: top; }
+.sh-ctab tbody tr { cursor: pointer; }
+.sh-ctab td.sh-whycell { min-width: 220px; max-width: 360px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.sh-ctab .sh-role { font: 500 10.5px/1.4 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.sh-ctab .sh-btns { white-space: nowrap; }
+.sh-ctab .sh-btns .mir-btn { padding: 3px 10px; margin-right: 4px; }
+.sh-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.sh-dim { color: var(--faint); }
+.sh-geo { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
+.sh-geo .sh-3d { height: 440px; }
+.sh-3dinfo { font: 500 12px/1.4 var(--mono); color: var(--ink-2); }
+.sh-pathbox { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.sh-path { min-width: 0; }
+.sh-evmap-h { font: 500 11px/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.sh-evmap { width: 100%; height: 340px; }
+.sh-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sim-gap, 12px); }
+.sh-chartbox { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; min-width: 0; }
+.sh-chartbox h4 { margin: 0; font: 600 13px/1.4 var(--sans); }
+.sh-chartbox .sh-chart { height: 260px; }
+@container (max-width: 760px) { .sh-charts { grid-template-columns: 1fr; } }
