@@ -84,7 +84,21 @@
     if (j) { Object.assign(j, p); change(); }
   }
   const progress = (id) => { const j = jobs.find((x) => x.id === id); return !j ? 0 : j.status === "done" ? 1 : j.status === "solving" ? prog[id] || 0 : 0; };
-  const paramText = (d) => ((d && d.ext) ? d.ext.position : "none") + (d && d.fan_on === false ? " · fan off" : "");
+  // "P5" | "none", then what differs from the cached family: " · fan off · 40 kW · short burn · hatch closed · N₂ · 6 L/s · 120 s"
+  function paramText(d) {
+    const F = SimState.FIXED, x = d && d.ext, t = [x ? x.position : "none"];
+    if (!d) return t[0];
+    if (d.fan_on === false) t.push("fan off");
+    if (d.hrr_kw != null && d.hrr_kw !== F.hrr_kw) t.push(d.hrr_kw + " kW");
+    if (d.burn_s != null && d.burn_s !== F.burn_s) t.push(SimState.levelText("burn_s", d.burn_s).toLowerCase() + " burn");
+    if (d.dm_hatch === "closed") t.push("hatch closed");
+    if (x) {
+      if (x.agent && x.agent !== F.ext_agent) t.push(SimState.levelText("ext_agent", x.agent));
+      if (x.flow_l_s != null && x.flow_l_s !== F.ext_flow_l_s) t.push(x.flow_l_s + " L/s");
+      if (x.start_s != null && x.start_s !== F.discharge_start_s) t.push(x.start_s + " s");
+    }
+    return t.join(" · ");
+  }
 
   // other tabs: take their list, replay what is pending
   window.addEventListener("storage", (e) => { if (e.key === KEY) { jobs = readStore(); emit(); runner(); } });
@@ -124,15 +138,16 @@
   // ---------------------------------------------------------------- left column: form
   // The knobs the library offers (a factor with more than one level) that a setup can carry.
   const KNOBS = {
-    ext_position: { label: "Nozzle", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => ({ fan_on: d.fan_on, ext: SimState.extAt(v) }) },
-    fan_on: { label: "Fan", get: (d) => d.fan_on, set: (d, v) => ({ fan_on: !!v, ext: d.ext }) },
+    ext_position: { label: "Nozzle", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => Object.assign({}, d, { ext: SimState.extAt(v) }) },
+    fan_on: { label: "Fan", get: (d) => d.fan_on, set: (d, v) => Object.assign({}, d, { fan_on: !!v }) },
   };
   function knobsOf() {
     const idx = SimLibrary.index, f = (idx && idx.factors) || {};
     return Object.keys(KNOBS).filter((k) => Array.isArray(f[k]) && f[k].length > 1);
   }
 
-  // o: {getDevices(), setDevices(devices), isCached(devices) -> true|false|null, fixedText() -> string}
+  // o: {getDevices(), setDevices(devices), isCached(devices) -> true|false|null, fixedText() -> string, knobs?: false}
+  // knobs: false leaves the setting to another control (Main's configuration bar): the form is the name field only.
   // Returns {render(), name(), setName(text), reset()}; call render() when the devices or the library change.
   function mountForm(host, o) {
     host.classList.add("sj-form");
@@ -144,7 +159,7 @@
     function render() {
       const d = o.getDevices();
       box.innerHTML = "";
-      knobsOf().forEach((k) => {
+      (o.knobs === false ? [] : knobsOf()).forEach((k) => {
         const K = KNOBS[k], cur = K.get(d);
         const row = document.createElement("div"); row.className = "sj-knob";
         row.innerHTML = `<span class="lab">${esc(K.label)}</span><span class="mm-chips" role="group" aria-label="${esc(K.label)}"></span>`;
