@@ -1400,3 +1400,18 @@ def test_nearest_accepts_new_factors(empty_env):
 def test_exact_run_bad_new_factors(empty_env, body, needle):
     r = empty_env.post("/api/sim/run", json=body)
     assert r.status_code == 400 and needle in r.text
+
+
+def test_sim_ask_replays_a_cached_demo_question(main_app, tmp_path, monkeypatch):
+    srv = sys.modules["rag.server"]
+    monkeypatch.setattr(srv, "SIM_CACHE_DIR", tmp_path / "sim")
+    monkeypatch.setattr(srv.time, "sleep", lambda s: None)
+    q = "How should I design my fire extinguisher?"
+    f = srv._sim_cache_file("  how should I DESIGN my fire extinguisher ")   # case, spaces and punctuation do not matter
+    assert f is not None and f == srv._sim_cache_file(q) and srv._sim_cache_file("Where is the fire?") is None
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps({"events": [["status", "Searching PSI datasets… 12 excerpts found"], ["final", {"summary": "s", "answer": "a"}]]}))
+    r = TestClient(main_app).post("/api/sim/ask", json={"question": q})
+    assert r.status_code == 200
+    evs = re.findall(r"event: (\w+)\ndata: (.*)", r.text)
+    assert [e for e, _ in evs] == ["status", "final", "done"] and json.loads(evs[1][1])["summary"] == "s"

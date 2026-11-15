@@ -13,6 +13,7 @@
      pipeline           true: ask /api/sim/ask (rag/sim_pipeline.py) instead; only its "status" lines show while it works,
                         then its "final" response: summary, renderFinal(host, final) (Main: candidates, graph, DAG), the long
                         answer, the citations
+     welcome, examples  an empty chat shows the welcome line and the example questions (a click asks one)
      renderFinal(host, final)  with pipeline: draws the final response's candidates, graph and DAG into host
      afterAnswer(t, {question, text, cards})  optional: called once an answer is complete; may return (a promise of)
                         {text?, extra?}: text replaces the answer (Main: the formatted answer), extra is saved with the turn
@@ -37,6 +38,11 @@
     ".mqa-cite{display:inline-block;min-width:17px;margin:0 1px;padding:0 4px;border-radius:5px;border:1px solid var(--line-2);background:var(--sunk);color:var(--ink-2);font:500 11px/16px var(--mono,monospace);text-align:center;text-decoration:none;vertical-align:1px}",
     "a.mqa-cite{color:var(--accent);border-color:var(--accent-line)}a.mqa-cite:hover{border-color:var(--accent)}",
     ".mqa-status{color:var(--muted);font-size:13px}",
+    ".mqa-hi{margin:auto 0 0;padding:14px 4px;color:var(--ink-2)}",
+    ".mqa-hi-t{margin:0 0 10px;font-size:14px;line-height:1.5}",
+    ".mqa-ex{display:flex;flex-direction:column;gap:6px;align-items:flex-start}",
+    ".mqa-ex button{text-align:left;border:1px solid var(--line-2);background:var(--sunk);color:var(--ink);border-radius:10px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}",
+    ".mqa-ex button:hover{border-color:var(--accent-line);color:var(--accent)}",
     ".mqa-log{display:grid;gap:3px;margin:0 0 10px;padding:8px 10px;border-radius:8px;background:var(--sunk);font:12px/1.45 var(--mono,monospace);color:var(--ink-2)}",
     ".mqa-step{padding-left:18px;position:relative}",
     ".mqa-step::before{content:'•';position:absolute;left:4px;color:var(--muted)}",
@@ -283,6 +289,7 @@
       refresh();
       try { document.dispatchEvent(new CustomEvent("mir:question", { detail: { question: question } })); } catch (e) { /* ignore */ }
 
+      var hello = thread.querySelector(".mqa-hi"); if (hello) hello.remove();   // the greeting goes once a question is asked
       var t = turnEl(question), statusEl = t.querySelector(".mqa-status");
       statusEl.textContent = "Searching PSI datasets…"; statusEl.hidden = false;
       thread.scrollTop += t.getBoundingClientRect().top - thread.getBoundingClientRect().top - 8;   // the new turn at the top, page not scrolled
@@ -434,6 +441,18 @@
     if (!Array.isArray(saved)) saved = [];
     saved.forEach(function (rec) { if (rec && rec.q) redraw(rec); });
     thread.scrollTop = thread.scrollHeight;
+    // an empty chat greets the user: a line and a few questions to click (opts.welcome, opts.examples)
+    if (!thread.children.length && (opts.welcome || (opts.examples || []).length)) {
+      var hi = document.createElement("div"); hi.className = "mqa-hi";
+      hi.innerHTML = '<p class="mqa-hi-t"></p><div class="mqa-ex"></div>';
+      hi.querySelector(".mqa-hi-t").textContent = opts.welcome || "Ask anything.";
+      (opts.examples || []).forEach(function (q) {
+        var b = document.createElement("button"); b.type = "button"; b.textContent = q;
+        b.onclick = function () { ask(q); };
+        hi.querySelector(".mqa-ex").appendChild(b);
+      });
+      thread.appendChild(hi);
+    }
     refresh();
 
     form.addEventListener("submit", function (e) { e.preventDefault(); ask(ta.value); });
