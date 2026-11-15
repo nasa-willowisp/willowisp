@@ -122,6 +122,10 @@ p { margin: 0 0 10px; }
 .qsw button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
 /* embed=1: the site's dark colours, 3D view only (side panel collapsed by CSS: the extinguisher model needs its DOM) */
 html.embed:root { --bg: #0b0c10; --canvas: #0b0c10; --panel: #111319; --rule: #20232c; --ink: #eceef2; --muted: #868a96; --accent: #ff9a4d; color-scheme: dark; }
+/* embed with a light bg= (the sim screens): dark ink on light panels, the plan's light palette */
+html.embed.light:root { --panel: #ffffff; --rule: #c9d2d8; --ink: #18222b; --muted: #5a6873; --accent: #c8501e; color-scheme: light; }
+html.embed.light .hud { background: none; border: 0; padding: 0; }   /* the buttons alone, no box around them */
+html.embed.light .qsw button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
 html.embed .wrap { grid-template-columns: 1fr; grid-template-rows: 100%; height: 100%; }
 html.embed main { grid-row: 1; height: 100%; }
 html.embed aside, html.embed .sidetoggle, html.embed #toggles, html.embed #fsc, html.embed #ftog, html.embed #fmsg,
@@ -199,6 +203,13 @@ const EMBED = URLP.get('embed') === '1';
 const FRAMED = window.parent !== window;
 const ID_RE = /^[A-Za-z0-9_.+-]{1,128}$/;
 if (EMBED) { document.documentElement.classList.add('embed'); document.documentElement.dataset.theme = 'dark'; }
+// bg=<hex> (embed only): the 3D pane's background, default the site dark; a light one switches labels and HUD to dark ink
+const BG = EMBED && /^#?([0-9a-f]{6})$/i.exec(URLP.get('bg') || '');
+if (BG) {
+  const rs = document.documentElement.style, [r, g, b] = [0, 2, 4].map(i => parseInt(BG[1].slice(i, i + 2), 16));
+  rs.setProperty('--bg', '#' + BG[1]); rs.setProperty('--canvas', '#' + BG[1]);
+  if (0.2126 * r + 0.7152 * g + 0.0722 * b > 150) { document.documentElement.classList.add('light'); document.documentElement.dataset.theme = 'light'; }
+}
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const tag = t => `<span class="tag ${t}">${t[0]}${t.slice(1,3).toLowerCase()}</span>`;

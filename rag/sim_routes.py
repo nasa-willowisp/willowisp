@@ -22,7 +22,7 @@ Data
 Routes
   GET  /api/sim/library            the whole index.json, each run with "fields" URLs as /api/sim/run/{id} gives them
   GET  /api/sim/run/{id}           one run including "series" (404 if unknown); with "fields"
-                                   {"meta","data","series"} (URLs under /mir/fields/) when <dir>/fields/
+                                   {"meta","data","vel","series"} (URLs under /mir/fields/; vel, series only if the file exists) when <dir>/fields/
                                    holds meta.json and <id>.bin (the same for the run of POST /api/sim/run)
                                    ids: letters, digits, '_', '.', '+', '-', 1-128 characters
   GET  /api/sim/nearest            ?atmosphere=cabin|moon &fan_on=true|false &hrr_kw=<kW>
@@ -58,7 +58,7 @@ Routes
   GET  /mir/viewer/flow/{name}     a flow file in that viewer's flow/; name must match
                                    ^[A-Za-z0-9_.+-]+\\.(b64\\.txt|json)$. A missing index.json
                                    answers 200 {} (no-cache) when a viewer is built
-  GET  /mir/fields/{name}          a file of <dir>/fields/ (meta.json, <run id>.bin, <run id>.series.json:
+  GET  /mir/fields/{name}          a file of <dir>/fields/ (meta.json, <run id>.bin, <run id>.v.bin, <run id>.series.json:
                                    solver fields and probe series, format in agent_notes/sim-app/design/
                                    fields-contract.md); one plain file name, 404 otherwise
   GET  /mir/solve/{run id}.json    <dir>/solve/<run id>.json: the run's parsed FDS .out time-step log (written by
@@ -122,7 +122,7 @@ RUN_ID = re.compile(r"^[A-Za-z0-9_.+-]{1,128}$")
 AGENTS = ("CO2", "N2", "He")
 ATMOSPHERES = ("cabin", "moon")
 QUERY_KEYS = ("atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent",
-              "ext_flow_l_s", "discharge_start_s")
+              "ext_flow_l_s", "discharge_start_s", "burn_s", "dm_hatch")
 MAX_LEVELS = 32
 MAX_SWEEP_COMBOS = 2048     # product of level counts accepted by /api/sim/sweep
 MAX_MISSING = 200           # entries of "missing" returned (the full count is "missing_count")
@@ -296,6 +296,13 @@ def _parse_level(factor: str, v, index: dict):
         return _parse_number(factor, v, 0, strict=True)
     if factor == "discharge_start_s":
         return _parse_number(factor, v, 0, strict=False)
+    if factor == "burn_s":
+        return _parse_number(factor, v, 0, strict=True)
+    if factor == "dm_hatch":
+        s = str(v).strip().lower()
+        if s not in ("open", "closed"):
+            _bad(f"dm_hatch must be open or closed; got {v!r}")
+        return s
     if factor == "ext_position":
         if v is None or (not isinstance(v, dict) and str(v).strip().lower() in NONE_WORDS):
             return None
@@ -347,6 +354,8 @@ def _with_fields(run):
     fields = {"meta": "/mir/fields/meta.json", "data": f"/mir/fields/{rid}.bin"}
     if _inside(d, f"{rid}.series.json") is not None:
         fields["series"] = f"/mir/fields/{rid}.series.json"
+    if _inside(d, f"{rid}.v.bin") is not None:
+        fields["vel"] = f"/mir/fields/{rid}.v.bin"
     return {**run, "fields": fields}
 
 

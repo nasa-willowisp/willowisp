@@ -93,6 +93,9 @@
       status = "loading";
       const p = new URLSearchParams({ embed: "1" });
       if (want.q) p.set("q", want.q);
+      // the host page's --viewer-bg (the light sim screens) becomes the scene background; without it the viewer keeps its dark
+      const bg = getComputedStyle(host).getPropertyValue("--viewer-bg").trim();
+      if (/^#[0-9a-f]{6}$/i.test(bg)) p.set("bg", bg.slice(1));
       frame = el("iframe", "position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--bg,#0b0c10)");
       frame.title = "Kvant-1 3D view";
       frame.src = "/mir/viewer/?" + p.toString();

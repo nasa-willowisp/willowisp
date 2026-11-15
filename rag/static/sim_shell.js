@@ -18,6 +18,7 @@
 // entry; return true when the page handled it without a reload (the click's default is prevented).
 // Without a handler the entry is an ordinary link carrying the setup in ?s=, so it works from any sim page.
 // onRun(): the Run button in "current setup" mode ("recommended" opens MirSweep.openRecommended). extra(): more list entries [{label, href, on, mark}].
+// title: the screen name in the top bar (default from the path: Main, Sweep, Dashboard).
 // getSettings(): what the chat sends with a question (see mir_qa.js). mock: show the badge at once.
 // getContextLabel(): text of the context chip, which MirQA draws above the chat input (mir_qa.js).
 // exploreHref(a): the "Explore data" target of an answer; default is the Lab (mir_qa.js). DoE passes its own.
@@ -25,6 +26,7 @@
   "use strict";
   const esc = SimState.esc;
   const MAIN = "/mir/main";
+  const TITLES = { "/mir/main": "Main", "/mir/doe": "Sweep", "/mir/dashboard": "Dashboard" };
 
   const posText = (e) => (e.devices && e.devices.ext ? e.devices.ext.position : "none");
 
@@ -32,9 +34,10 @@
     opts = opts || {};
     const shell = document.createElement("div");
     shell.className = "sim-shell";
+    const title = opts.title || TITLES[location.pathname.replace(/\/+$/, "")] || "Main";
     shell.innerHTML =
       `<header class="sim-top">
-        <a class="back" href="/">&larr; Start</a><span class="env">Mir 1997 &middot; Kvant-1</span>
+        <a class="back" href="/">&larr; Start</a><span class="sim-title">${esc(title)}</span><span class="env">Mir 1997 &middot; Kvant-1</span>
         <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span>
         <button class="btn present-btn" type="button" title="Presentation mode (P)">Present</button></span>
       </header>

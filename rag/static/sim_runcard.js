@@ -10,6 +10,11 @@
 //                                                   (HRR and energy, mass flows, probes, domain mass).
 //   SimRunCard.ySeries(run)                         [{id, label, unit, key, scale}] for the series the run carries
 //   SimRunCard.notSimulated(host, settingText)      "<settingText> not simulated yet", nothing else
+//   SimRunCard.miniChart({title, unit, series, zero, tmax, band, cursor, onSeek})   a small multiple: <figure class="sw-chart"> with a title, the
+//                                                   lines (series = [{pts: [[t, y]], color, w, dash, op}], later ones on top), the discharge
+//                                                   band [t0, t1] and a time cursor; fig.setCursor(t) moves it, onSeek(t) is called on a click
+//   SimRunCard.loadSeries(url) / seriesDoc(json, run)   the series.json of a run (fetched once) and the object of that run in it
+//   SimRunCard.TRACER                                the candle O₂ tracer note (text)
 //   SimRunCard.outcomeOf(run)                       "reached" | "partial" | "missed" | null (control, or no agent-at-flame metric)
 (function () {
   "use strict";
@@ -192,9 +197,51 @@
     }).catch(() => {});
   }
 
+  // ---- small multiples (the run workbench): one quantity, a few lines, a shared time cursor
+  const tick = (v) => { const a = Math.abs(v); return a >= 100 ? v.toFixed(0) : a >= 1 ? String(+v.toFixed(1)) : a === 0 ? "0" : String(+v.toPrecision(2)); };
+  function miniChart(o) {
+    const W = 260, H = 112, L = 34, R = 6, T = 5, B = 16;
+    const lines = (o.series || []).filter((s) => s && s.pts && s.pts.length > 1);
+    let lo = Infinity, hi = -Infinity, tmax = o.tmax || 0;
+    lines.forEach((s) => s.pts.forEach((p) => { if (fin(p[1])) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); } if (!o.tmax) tmax = Math.max(tmax, p[0]); }));
+    if (!fin(lo)) { lo = 0; hi = 1; }
+    if (o.zero && lo > 0) lo = 0;
+    if (hi - lo < 1e-12) { hi += 1; lo -= o.zero ? 0 : 1; }
+    const pad = (hi - lo) * 0.06; hi += pad; if (!(o.zero && lo === 0)) lo -= pad;
+    tmax = tmax || 1;
+    const x = (t) => L + (t / tmax) * (W - L - R), y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    const path = (a) => a.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join("");
+    let g = "";
+    if (o.band && fin(o.band[0])) g += `<rect x="${x(o.band[0]).toFixed(1)}" y="${T}" width="${Math.max(2, x(o.band[1]) - x(o.band[0])).toFixed(1)}" height="${H - T - B}" fill="var(--agent-soft)" stroke="var(--agent-line)" stroke-width=".6"/>`;
+    const step = nice((hi - lo) / 2.5);
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 4}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${tick(v)}</text>`;
+    const tstep = tmax > 400 ? 120 : 60;
+    for (let t = 0; t <= tmax; t += tstep) g += `<text x="${x(t).toFixed(1)}" y="${H - 4}" text-anchor="middle">${t}</text>`;
+    lines.forEach((s) => { g += `<path d="${path(s.pts)}" fill="none" stroke="${s.color || "var(--accent)"}" stroke-width="${s.w || 1.5}"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}${s.op != null ? ` opacity="${s.op}"` : ""} stroke-linejoin="round"/>`; });
+    g += `<line class="cur" x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${H - B}" stroke="var(--ink)" stroke-width="1.2" opacity=".8" visibility="hidden"/>`;
+    const fig = document.createElement("figure");
+    fig.className = "sw-chart";
+    fig.innerHTML = `<figcaption><b>${esc(o.title)}</b><span>${esc(o.unit || "")}</span></figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title)} over time">${g}</svg>`;
+    const svg = fig.querySelector("svg"), cur = fig.querySelector(".cur");
+    fig.setCursor = (t) => {
+      if (!fin(t)) return;
+      const cx = x(Math.max(0, Math.min(tmax, t))).toFixed(1);
+      cur.setAttribute("x1", cx); cur.setAttribute("x2", cx); cur.setAttribute("visibility", "visible");
+    };
+    if (fin(o.cursor)) fig.setCursor(o.cursor);
+    if (typeof o.onSeek === "function") {
+      svg.style.cursor = "crosshair";
+      svg.addEventListener("click", (e) => {
+        const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
+        o.onSeek(Math.max(0, Math.min(tmax, (px - L) / (W - L - R) * tmax)));
+      });
+    }
+    return fig;
+  }
+
   function notSimulated(host, settingText) {
     host.innerHTML = `<div class="sim-empty">${esc(settingText)} not simulated yet</div>`;
   }
 
-  window.SimRunCard = { render, renderHead, renderChart, notSimulated, outcomeOf, ySeries };
+  window.SimRunCard = { render, renderHead, renderChart, miniChart, loadSeries, seriesDoc, notSimulated, outcomeOf, ySeries, TRACER };
 })();
