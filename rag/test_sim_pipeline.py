@@ -157,3 +157,14 @@ def test_graph_agent_falls_back_to_the_bass_ii_map(monkeypatch):
     msgs2 = iter([types.SimpleNamespace(stop_reason="end_turn", content=[])] * 2)
     monkeypatch.setattr(P, "_call", lambda *a, **k: next(msgs2))
     assert P.graph_agent(None, "m", testdb.connect, "banana bread?", []) is None
+
+
+def test_a_one_test_chart_is_replaced(monkeypatch):
+    import types
+    from rag import testdb
+    use = types.SimpleNamespace(type="tool_use", name="show_flammability_map", id="u1",
+                                input={"title": "wax candle", "filters": {"sample_group": "Wax candle"}})
+    msgs = iter([types.SimpleNamespace(stop_reason="tool_use", content=[use])] + [types.SimpleNamespace(stop_reason="end_turn", content=[])] * 3)
+    monkeypatch.setattr(P, "_call", lambda *a, **k: next(msgs))
+    spec = P.graph_agent(None, "m", testdb.connect, "Which gas should the extinguisher use?", [])
+    assert spec and len(spec["points"]) >= P.MIN_ITEMS

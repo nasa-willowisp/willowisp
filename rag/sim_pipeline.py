@@ -139,7 +139,7 @@ def graph_agent(client, model, connect, question, hits, say=lambda m: None):
             msg = _call(client, model, GRAPH_SYSTEM, tools, messages, max_tokens=3000, effort="low")
             uses = [b for b in msg.content if getattr(b, "type", None) == "tool_use"]
             if msg.stop_reason != "tool_use" or not uses:
-                if spec is None and not nudged:   # it stopped without a chart: one more turn, told to draw
+                if not _full(spec) and not nudged:   # it stopped without a usable chart: one more turn, told to draw
                     nudged = True
                     messages += [{"role": "assistant", "content": msg.content or [{"type": "text", "text": "(no chart)"}]},
                                  {"role": "user", "content": "Draw the chart now: call exactly one chart tool with the best data you found."}]
@@ -167,7 +167,7 @@ def graph_agent(client, model, connect, question, hits, say=lambda m: None):
             messages.append({"role": "user", "content": results})
             if spec is not None and len(spec.get("points") or spec.get("tests") or spec.get("rows") or []) >= MIN_ITEMS:
                 break
-        if spec is None and question_is_on_fire(question):   # still nothing: the BASS-II air-speed map, PSI flight tests on flows
+        if not _full(spec) and question_is_on_fire(question):   # still nothing usable: the BASS-II air-speed map, PSI flight tests on flows
             _, events = chat.run_tool(con, "show_flammability_map", {"title": "BASS-II: flame survival by air speed and O2"}, question)
             spec = next((d for e, d in events if e == "chart"), None)
             if spec:
@@ -175,6 +175,11 @@ def graph_agent(client, model, connect, question, hits, say=lambda m: None):
     finally:
         con.close()
     return spec
+
+
+def _full(spec) -> bool:
+    """A chart with enough tests to show something (MIN_ITEMS or more)."""
+    return bool(spec) and len(spec.get("points") or spec.get("tests") or spec.get("rows") or []) >= MIN_ITEMS
 
 
 FIRE_WORDS = re.compile(r"fire|flame|burn|combust|extingu|suppress|oxygen|o2|smoke|ignit|nozzle|co2|nitrogen|helium|candle|fan|flow", re.I)
