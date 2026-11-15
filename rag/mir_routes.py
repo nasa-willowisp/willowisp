@@ -108,7 +108,8 @@ def flyin_page(request: Request):
             nxt = "/mir/main" + ("?q=" + quote(q["q"], safe="") if q.get("q") else "")
             return RedirectResponse("/mir/flyin?" + urlencode({"autoplay": "1", "clean": "1", "next": nxt}), status_code=307,
                                     headers={"Cache-Control": "no-cache"})
-        return FileResponse(real, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+        from .sim_routes import flyin_response
+        return flyin_response(request, real)
     return _page("flyin.html")
 
 
