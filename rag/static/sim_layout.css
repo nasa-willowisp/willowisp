@@ -74,6 +74,19 @@
   .sim-shell .sw-top > .st-g-wb { display: block; grid-row: 1; grid-column: 2; justify-self: start; width: 8px; margin-left: -8px; }
 }
 
+/* ---- Main's setup bar (sim_config.js): three equal-height cards side by side (Fire, Cabin, Extinguisher), one factor per
+   row with the labels in one column; they wrap to rows on a narrow centre. The disabled "+ Add device" placeholder is hidden. */
+.cfg-bar .cfg-add { display: none; }
+.cfg-bar .cfg-cards { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.cfg-bar .cfg-cards > .cfg-card { flex: 1 1 auto; display: grid; grid-template-columns: max-content minmax(0, 1fr); align-content: start;
+  column-gap: 10px; row-gap: 6px; padding: 8px 10px; }
+.cfg-bar .cfg-cards > .cfg-card.wide { flex: 2 1 auto; }
+.cfg-bar .cfg-card > .cfg-ch { grid-column: 1 / -1; margin-bottom: 2px; gap: 5px; font-weight: 600; color: var(--ink); }
+.cfg-bar .cfg-card > .cfg-ch b + b { margin-left: -2px; }
+.cfg-bar .cfg-card > .cfg-row, .cfg-bar .cfg-card .cfg-pair { display: contents; }
+.cfg-bar .cfg-card .cfg-lab { align-self: center; min-width: 0; }
+.cfg-bar .cfg-card .cfg-chips { align-self: center; gap: 3px; }
+
 /* ---- run tabs (Result, Solve log): no setup bar at the foot; the setup lives on Main, the run's own settings are in
    the Solve log's table */
 .sim-shell .sim-centre[data-view="run"] > .cfg-bar, .sim-shell .sim-centre[data-view="solve"] > .cfg-bar { display: none; }
@@ -97,6 +110,19 @@
 /* ---- one time control on the result: when the 3D view has its play bar (a run with 3D results), the field map's own
    play button and slider are hidden; the field map still follows the shared clock (sim_workbench.js moved()) */
 .sw.has-3d-time .sw-fields .sf-time { display: none; }
+
+/* ---- field map options (sim_fields.js): Flame / Flow / CO₂ lines as chips, the rest in the "Show ▾" menu, Bands at the colour bar */
+.sf-show { position: relative; display: inline-flex; }
+.sf-showbtn[aria-expanded="true"] { border-color: var(--muted); background: var(--sunk); }
+.sf-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 190px; display: flex; flex-direction: column; gap: 1px; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(10, 16, 22, .16); }
+.sf-menu[hidden] { display: none; }
+.sf-mi { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; font: 500 12px/1.4 var(--mono); color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.sf-mi:hover { background: var(--sunk); color: var(--ink); }
+.sf-mi input { margin: 0; accent-color: var(--ink); cursor: pointer; }
+.sf-mi.off { opacity: .45; cursor: default; }
+.sf-cbar { grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; }
+.sf-cbar > .sf-tg { align-self: center; }
 
 /* ---- workbench charts: a small chart opens enlarged in a popup (sim_chartzoom.js) */
 .sw-chart.zoomable { cursor: zoom-in; transition: border-color .12s, box-shadow .12s; }

@@ -40,9 +40,14 @@
   // boundary-condition colours: tokens in sim_workbench.css, then the theme's own
   const BC_TOK = { CANDLE: ["--sf-bc-candle", "--fire"], FAN_SUPPLY: ["--sf-bc-supply", "--o2"], OPEN: ["--sf-bc-open", "--ok"], EXTINGUISHER: ["--sf-bc-nozzle", "--agent"] };
   const BC_NAME = { CANDLE: "Candle", FAN_SUPPLY: "Supply", OPEN: "Open", EXTINGUISHER: "Nozzle" };
-  const TOGGLES = [["bands", "Bands"], ["flame", "Flame"], ["flow", "Flow"], ["co2", "CO₂ lines"], ["bcs", "BCs"], ["probes", "Probes"], ["mesh", "Mesh"], ["labels", "Labels"]];
+  // Overlay options, grouped: the physics overlays as chips in the tool row; the reference and display aids in the
+  // "Show" menu; Bands beside the colour bar (it changes the colour scale, it adds nothing to the map).
+  const TOGGLES = [["bands", "Bands"], ["flame", "Flame"], ["flow", "Flow"], ["co2", "CO₂ lines"], ["bcs", "Boundary conditions"], ["probes", "Probes"],
+    ["labels", "Labels"], ["axes", "Axes"], ["mesh", "Mesh grid"]];
+  const CHIPS = ["flame", "flow", "co2"], MENU = ["bcs", "probes", "labels", "axes", "mesh"];
   // labels: the text chips on the map (BC names, probe names, the other cuts' letters); the markers stay
-  const TOG = { bands: true, flame: true, flow: true, co2: false, bcs: true, probes: false, mesh: false, labels: true };   // kept across mounts
+  // axes: the other cuts drawn as dashed lines with their letter (multi view); the hover crosshair stays
+  const TOG = { bands: true, flame: true, flow: true, co2: false, bcs: true, probes: false, mesh: false, labels: true, axes: true };   // kept across mounts
   const AXI = { x: 0, y: 1, z: 2 };
   const VIEW = { z: "Plan", y: "Side", x: "Section" };
   const GAP = 8, READ_MIN = 84, READ_W = 176, READ_C = 172, LABEL_H = 17;   // multi layout (px): gaps, inspector below / beside / in the corner, view titles
@@ -256,16 +261,38 @@
     const shown = () => views.filter((V) => !multi || !solo || V.plane === solo);
     const same = (p, q) => p && q && p.pl === q.pl && p.at[0] === q.at[0] && p.at[1] === q.at[1];
 
-    // ---- toggles
-    const togBtn = {};
-    TOGGLES.forEach(([k, label]) => {
-      const b = el("button", "mir-chip sf-tg", label); b.type = "button"; b.dataset.k = k;
-      b.onclick = () => { TOG[k] = !TOG[k]; syncTog(); if (k === "flow") syncFlow(); if (k === "bands") views.forEach((V) => { V.base = null; }); drawAll(); if (k === "bands" && meta) drawBar(); };
-      togBtn[k] = b; tog.appendChild(b);
+    // ---- toggles: chips (Flame, Flow, CO₂ lines), the Show menu (checkboxes), Bands at the colour bar
+    const togBtn = {}, togBox = {}, LABEL = Object.fromEntries(TOGGLES);
+    function flip(k) {
+      TOG[k] = !TOG[k]; syncTog();
+      if (k === "flow") syncFlow();
+      if (k === "bands") views.forEach((V) => { V.base = null; });
+      drawAll();
+      if (k === "bands" && meta) drawBar();
+    }
+    const chipBtn = (k) => { const b = el("button", "mir-chip sf-tg", LABEL[k]); b.type = "button"; b.dataset.k = k; b.onclick = () => flip(k); togBtn[k] = b; return b; };
+    CHIPS.forEach((k) => tog.appendChild(chipBtn(k)));
+    const showWrap = el("div", "sf-show"), showBtn = el("button", "mir-chip sf-showbtn", "Show ▾"), menu = el("div", "sf-menu");
+    showBtn.type = "button"; showBtn.setAttribute("aria-haspopup", "true"); showBtn.setAttribute("aria-expanded", "false");
+    menu.hidden = true; menu.setAttribute("role", "group"); menu.setAttribute("aria-label", "Show on the map");
+    MENU.forEach((k) => {
+      const lab = el("label", "sf-mi"), box = document.createElement("input");
+      box.type = "checkbox"; box.dataset.k = k; box.onchange = () => flip(k);
+      lab.append(box, document.createTextNode(LABEL[k])); menu.appendChild(lab); togBox[k] = box;
     });
+    showWrap.append(showBtn, menu); tog.appendChild(showWrap);
+    const openMenu = (on) => { menu.hidden = !on; showBtn.setAttribute("aria-expanded", String(on)); };
+    showBtn.onclick = (e) => { e.stopPropagation(); openMenu(menu.hidden); };
+    const offMenu = (e) => { if (!menu.hidden && !showWrap.contains(e.target)) openMenu(false); };
+    const escMenu = (e) => { if (e.key === "Escape" && !menu.hidden) { openMenu(false); showBtn.focus(); } };
+    document.addEventListener("click", offMenu, true);
+    document.addEventListener("keydown", escMenu);
+    cbar.appendChild(chipBtn("bands"));
+    togBtn.bands.title = "Banded colours (fixed temperature bands) or a smooth scale";
     function syncTog() {
-      const dead = { flow: !hasVel(), bcs: !geo() || !hasLayers(), probes: !geo() || !hasLayers() };
-      TOGGLES.forEach(([k]) => { togBtn[k].disabled = !!dead[k]; togBtn[k].setAttribute("aria-pressed", String(TOG[k] && !dead[k])); });
+      const dead = { flow: !hasVel(), bcs: !geo() || !hasLayers(), probes: !geo() || !hasLayers(), axes: !multi };
+      Object.entries(togBtn).forEach(([k, b]) => { b.disabled = !!dead[k]; b.setAttribute("aria-pressed", String(TOG[k] && !dead[k])); });
+      Object.entries(togBox).forEach(([k, b]) => { b.disabled = !!dead[k]; b.checked = !!(TOG[k] && !dead[k]); b.parentNode.classList.toggle("off", !!dead[k]); });
     }
 
     // ---- geometry of the canvases
@@ -495,7 +522,7 @@
       const inU = (u) => u >= e[0] && u <= e[1], inV = (v) => v >= e[2] && v <= e[3];
       const src = hover || pin, L = links(meta, src, V.plane);
       ctx.font = "500 10px ui-monospace, monospace"; ctx.textBaseline = "bottom"; ctx.textAlign = "left";
-      L.planes.forEach(({ p, axis, at }) => {                 // dashed, with the cut's axis letter at its start
+      if (TOG.axes) L.planes.forEach(({ p, axis, at }) => {     // dashed, with the cut's axis letter at its start (Axes)
         if (axis === 0 ? !inU(at) : !inV(at)) return;
         const x = axis === 0 ? px(at) : 0, y = axis === 1 ? py(at) : 0;
         if (axis === 0) mapLine(ctx, P, x, 0, x, H, [4, 3]); else mapLine(ctx, P, 0, y, W, y, [4, 3]);
@@ -769,6 +796,7 @@
         alive = false; stop(); if (raf) cancelAnimationFrame(raf); raf = 0; if (queued) cancelAnimationFrame(queued); queued = 0;
         if (ro) ro.disconnect(); if (mq.removeEventListener) mq.removeEventListener("change", onMotion);
         subs.length = 0; cellSubs.length = 0; if (root.parentNode) root.parentNode.removeChild(root);
+        document.removeEventListener("click", offMenu, true); document.removeEventListener("keydown", escMenu);
       },
     };
     syncTog();
