@@ -927,7 +927,9 @@ def mir_viewer_flow(name: str):
             return JSONResponse({}, headers=NO_CACHE)  # built without 3-D results: empty index
         return _not_found(f"no flow file {name}")
     media = "application/json" if name.endswith(".json") else "text/plain; charset=utf-8"
-    return FileResponse(path, media_type=media, headers=FLOW_CACHE)
+    # the index changes whenever runs are added to the bundle: revalidate it, so a browser that cached an older list
+    # still finds the new runs' 3-D results (the flow files themselves keep FLOW_CACHE)
+    return FileResponse(path, media_type=media, headers=NO_CACHE if name == "index.json" else FLOW_CACHE)
 
 
 def _inside(folder: Path, name: str) -> Path | None:
