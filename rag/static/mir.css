@@ -228,15 +228,24 @@ body:has(> .sim-shell) { margin: 0; }
 .sf select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 6px; }
 .sf-cell { margin-left: auto; font: 500 11.5px/1.4 var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .sf-body { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.sf-tog { flex: none; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.sf-tog .mir-chip { padding: 2px 9px; font-size: 12px; }
+.sf-tog .mir-chip:disabled { opacity: .4; cursor: default; }
 .sf-map { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.sf-cv { image-rendering: pixelated; cursor: crosshair; border-radius: 3px; display: block; }
+.sf-stage { position: relative; flex: none; }
+.sf-cv, .sf-parts { display: block; width: 100%; height: 100%; border-radius: 3px; }
+.sf-cv { cursor: crosshair; }
+.sf-parts { position: absolute; inset: 0; pointer-events: none; }
 .sf-read { flex: none; width: clamp(150px, 22%, 210px); margin: 0; overflow-y: auto; font: 11.5px/1.5 var(--mono); }
 .sf-row { display: flex; justify-content: space-between; gap: 8px; padding: 0 6px; border-radius: 4px; cursor: pointer; }
 .sf-row dt { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sf-row dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sf-row.on { background: var(--accent-soft); }
-.sf-cbar { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; font: 11px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.sf-cbar { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: start; font: 11px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
 .sf-cbar canvas { width: 100%; height: 8px; border-radius: 2px; display: block; }
+.sf-cmid { min-width: 0; }
+.sf-ticks { position: relative; height: 12px; }
+.sf-ticks span { position: absolute; top: 2px; transform: translateX(-50%); font-size: 10.5px; }
 .sf-time { flex: none; display: flex; align-items: center; gap: 10px; }
 .sf-time .mir-btn { padding: 3px 12px; min-width: 64px; justify-content: center; }
 .sf-t { flex: 1; min-width: 0; accent-color: var(--accent); }
