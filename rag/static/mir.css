@@ -9,22 +9,24 @@
   --reduced: #ffc65c;                                             /* outcome: reduced */
 }
 
-/* Sim screens (pages that mount SimShell): the plan artifact's light palette and type (design/visual-spec.md).
+/* Sim screens (pages that mount SimShell): the colours of the team's /mir Main (ww.css dark tokens plus
+   rag/static/mir/main.css: ember accent, O2 blue, amber for "nearest / not simulated"), with the plan's type.
    Scoped to the page, so dialogs and bars added inside or beside the shell inherit it; other pages keep ww.css.
-   Plan names: --bg, --paper (= --panel), --ink, --muted, --line, --soft, --ember (= --accent, --fire), --o2 (= --agent). */
+   Plan names: --bg, --paper (= --panel), --ink, --muted, --line, --soft, --ember (= --accent, --fire), --o2 (= --agent).
+   --ink-hover is the hover of an ink-filled control (Run, the chat's send). */
 html:has(> body > .sim-shell) {   /* on the root, so scripts reading documentElement's tokens (Plotly in mir_doe.js) get them too */
-  color-scheme: light;
-  --bg: #f3f5f6; --paper: #ffffff; --panel: #ffffff; --soft: #e6ebee; --sunk: #f3f5f6;
-  --ink: #18222b; --ink-2: #3a4651; --muted: #5a6873; --faint: #8b98a2;
-  --line: #c9d2d8; --line-2: #c9d2d8; --grid: #e6ebee;
-  --ember: #c8501e; --ember-soft: #f6e1d6;
-  --accent: #c8501e; --accent-soft: #f6e1d6; --accent-line: #e2a98f;
-  --fire: #c8501e; --fire-soft: #f6e1d6; --fire-line: #e2a98f;
-  --o2: #2a64a0; --o2-soft: #dce8f4;
-  --agent: #2a64a0; --agent-soft: #dce8f4; --agent-line: #9fbcdc;
-  --ok: #2e7d5b; --ok-soft: #ddefe6; --warn: #a66a00; --warn-soft: #f5e9cf; --reduced: #a66a00;
-  --series-1: #2a64a0; --series-2: #c8501e; --series-3: #2e7d5b; --neutral: #5a6873;
-  --viewer-bg: #e6ebee;                                            /* the 3D scene (sim_viewer.js passes it as ?bg=) */
+  color-scheme: dark;
+  --bg: #0b0c10; --paper: #111319; --panel: #111319; --soft: #1d2029; --sunk: #171a22;
+  --ink: #eceef2; --ink-2: #b9bcc6; --muted: #868a96; --faint: #5d616d; --ink-hover: #ffffff;
+  --line: #20232c; --line-2: #2c303b; --grid: #262932;
+  --ember: #ff9a4d; --ember-soft: #2a170c;
+  --accent: #ff9a4d; --accent-soft: #2a170c; --accent-line: #6b3a1c;
+  --fire: #ff7a3d; --fire-soft: #3a1d10; --fire-line: #6b3218;
+  --o2: #58b4e6; --o2-soft: #234a63;
+  --agent: #58b4e6; --agent-soft: #10283a; --agent-line: #1f4a66;
+  --ok: #4cc79a; --ok-soft: #10261d; --warn: #e3b04f; --warn-soft: #2a2110; --reduced: #e3b04f;
+  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --neutral: #8f8e88;
+  --viewer-bg: #0f1116;                                            /* the 3D scene (sim_viewer.js passes it as ?bg=) */
   --shadow: none;
   --radius: 8px; --r-ctl: 6px;
   --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
@@ -36,11 +38,11 @@ body:has(> .sim-shell) { background: var(--bg); color: var(--ink); font-family: 
 body:has(> .sim-shell) .panel { border-radius: var(--radius); border-color: var(--line); background: var(--panel); box-shadow: none; }
 body:has(> .sim-shell) .btn { font: 500 12px/1.4 var(--mono); border-radius: var(--r-ctl); background: transparent; }
 body:has(> .sim-shell) :focus-visible { outline: 2px solid var(--o2); outline-offset: 2px; }
-/* controls on the light frame: no glow, ink for the primary action, ink fill for a chosen chip */
+/* controls: no glow, ink for the primary action, ink fill for a chosen chip (as /mir's .run-btn and .lv.on) */
 body:has(> .sim-shell) .mir-btn { background: var(--paper); border-color: var(--line); }
 body:has(> .sim-shell) .mir-btn:hover:not([disabled]) { border-color: var(--muted); }
 body:has(> .sim-shell) .mir-btn.primary, body:has(> .sim-shell) .mir-btn.fire { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-body:has(> .sim-shell) .mir-btn.primary:hover:not([disabled]), body:has(> .sim-shell) .mir-btn.fire:hover:not([disabled]) { background: #2c3a46; border-color: #2c3a46; }
+body:has(> .sim-shell) .mir-btn.primary:hover:not([disabled]), body:has(> .sim-shell) .mir-btn.fire:hover:not([disabled]) { background: var(--ink-hover); border-color: var(--ink-hover); }
 body:has(> .sim-shell) .mir-chip { border-color: var(--line); color: var(--ink-2); }
 body:has(> .sim-shell) .mir-chip[aria-pressed="true"], body:has(> .sim-shell) .mir-chip.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 body:has(> .sim-shell) .mir-chip.agent[aria-pressed="true"] { background: var(--o2); border-color: var(--o2); color: var(--paper); }
@@ -178,7 +180,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-runbox { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .sim-runbox .mir-btn.fire { height: 34px; padding: 0 12px; justify-content: center; width: 100%; border-radius: var(--r-ctl, 6px);
   background: var(--ink); border-color: var(--ink); color: var(--paper); font: 600 13px/1 var(--mono); letter-spacing: .02em; }
-.sim-runbox .mir-btn.fire:hover:not([disabled]) { background: #2c3a46; border-color: #2c3a46; }
+.sim-runbox .mir-btn.fire:hover:not([disabled]) { background: var(--ink-hover); border-color: var(--ink-hover); }
 .sim-runbox .mir-btn.fire:active:not([disabled]) { transform: translateY(1px); }
 .sim-mode { display: flex; flex-direction: column; gap: 4px; font: 500 11.5px/1.4 var(--mono); color: var(--ink-2); }
 .sim-mode label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
@@ -216,7 +218,7 @@ body:has(> .sim-shell) { margin: 0; }
   background: var(--paper); color: var(--ink-2); font: 500 14px/1 var(--mono); cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
 .sim-rail-btn:hover { border-color: var(--muted); color: var(--ink); }
 .sim-rail-btn.run { background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 11px; }
-.sim-rail-btn.run:hover { background: #2c3a46; border-color: #2c3a46; color: var(--paper); }
+.sim-rail-btn.run:hover { background: var(--ink-hover); border-color: var(--ink-hover); color: var(--paper); }
 .sim-rail-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 .sim-rail-btn.sim-unfold { height: 22px; margin-bottom: 2px; border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
 .sim-rail-btn.sim-unfold:hover { background: var(--sunk); color: var(--ink); }
@@ -343,7 +345,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-chat .mqa-ans strong { font-weight: 600; }
 .sim-chat .mqa-cite { border-radius: 999px; padding: 0 6px; }
 .sim-chat .mqa-explore { border-radius: var(--r-ctl, 6px); border-color: var(--ink); background: var(--ink); color: var(--paper); font: 600 12px/1.5 var(--mono); padding: 5px 12px; }
-.sim-chat .mqa-explore:hover { background: #2c3a46; border-color: #2c3a46; }
+.sim-chat .mqa-explore:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
 .sim-chat .mqa-err { border-left: 2px solid var(--warn); padding: 2px 0 2px 10px; font-size: 13px; }
 .sim-chat .mqa-foot { padding: 10px 14px 14px; gap: 8px; }
 .sim-chat .mqa-ctx { font-size: 11px; color: var(--ink-2); }
@@ -353,7 +355,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-chat .mqa-form textarea { font: 400 13px/1.45 var(--mono); }
 .sim-chat .mqa-form textarea::placeholder { color: var(--faint); }
 .sim-chat .mqa-btn { background: var(--ink); border-color: var(--ink); color: var(--paper); width: 30px; height: 30px; }
-.sim-chat .mqa-btn:hover { background: #2c3a46; border-color: #2c3a46; }
+.sim-chat .mqa-btn:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
 .sim-chat .mqa-btn:disabled { opacity: .4; }
 
 @media (max-width: 960px) {   /* chat drops under the centre; the page scrolls */
