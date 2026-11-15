@@ -1,7 +1,9 @@
 // Run card (global SimRunCard): one run's outcome, label, metric tiles, heat release against the
 // no-discharge control and the tracer note. Classic script; load after sim_state.js.
-//   SimRunCard.render(host, {run, control, mock})   run and control carry "series"
-//   SimRunCard.notSimulated(host, settingText)
+//   SimRunCard.render(host, {run, control, mock})   replaces host's content; run and control carry "series"
+//                                                   (control may be null); mock adds the Synthetic data badge
+//   SimRunCard.notSimulated(host, settingText)      "<settingText> not simulated yet", nothing else
+//   SimRunCard.outcomeOf(run)                       "out" | "relit" | "reduced" | "none" | null
 (function () {
   "use strict";
   const esc = SimState.esc;

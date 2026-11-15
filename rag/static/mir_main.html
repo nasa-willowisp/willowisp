@@ -11,14 +11,19 @@
 <link rel="stylesheet" href="/static/ww.css">
 <link rel="stylesheet" href="/static/mir.css">
 <style>
+/* Main layout, all of it: a left Run column (Run, saved runs) and the centre (3D, devices, run result).
+   mir_main.js finds its elements by id only, so this block and the markup below can be rearranged. */
 [hidden] { display: none !important; }
-.mm-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+.mm { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px; align-items: start; }
+.mm-side { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 16px; }
+.mm-side .mir-btn.fire { font-size: 15px; padding: 9px 22px; justify-content: center; }
+.mm-exp { display: flex; flex-wrap: wrap; gap: 6px; }
+.mm-centre { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .mm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.mm-runrow .mir-btn.fire { font-size: 15px; padding: 9px 22px; }
-#runOut:not(:empty) { margin-top: 14px; }
-@media (max-width: 520px) {
+@media (max-width: 700px) {
   .mir-wrap { padding: 12px 12px 32px; }
-  .mm-pair { grid-template-columns: 1fr; }
+  .mm { grid-template-columns: 1fr; }
+  .mm-side { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; }
   .mir-viewer { min-height: 220px; }
 }
 </style>
@@ -26,19 +31,19 @@
 <body>
 <header class="top" data-page="mir"></header>
 <main class="mir-wrap">
-  <div class="mir-viewer"><iframe id="viewer" title="Kvant-1 3D view" src="/mir/viewer/?embed=1&q=both"></iframe></div>
-  <div class="mm-pair">
-    <section class="panel" aria-labelledby="devH">
-      <div class="panel-h"><h2 id="devH">Devices</h2></div>
-      <div class="panel-b"><div class="mm-chips" id="devices" role="group" aria-label="Extinguisher position"></div></div>
-    </section>
-    <section class="panel" aria-labelledby="runH">
-      <div class="panel-h"><h2 id="runH">Run</h2></div>
-      <div class="panel-b">
-        <div class="mm-runrow"><button class="mir-btn fire" id="runBtn" type="button">&#9654; Run</button></div>
-        <div id="runOut"></div>
-      </div>
-    </section>
+  <div class="mm">
+    <aside class="mm-side" aria-label="Run">
+      <button class="mir-btn fire" id="runBtn" type="button">&#9654; Run</button>
+      <div class="mm-exp" id="exp" role="group" aria-label="Saved runs"></div>
+    </aside>
+    <div class="mm-centre">
+      <div class="mir-viewer"><iframe id="viewer" title="Kvant-1 3D view" src="/mir/viewer/?embed=1&q=both"></iframe></div>
+      <section class="panel" aria-labelledby="devH">
+        <div class="panel-h"><h2 id="devH">Devices</h2></div>
+        <div class="panel-b"><div class="mm-chips" id="devices" role="group" aria-label="Extinguisher position"></div></div>
+      </section>
+      <div id="runOut"></div>
+    </div>
   </div>
 </main>
 <script src="/static/ww.js"></script>
