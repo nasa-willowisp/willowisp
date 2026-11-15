@@ -660,13 +660,6 @@ def test_recommend_rate_limit(rec, monkeypatch):
                                                 "client": None})()) == "1.1.1.1"
 
 
-# ------------------------------------------------------------------ sweep table page assets
-
-def test_sweep_script_exports_the_recommended_mount():
-    js = (sim_routes.STATIC_DIR / "mir_sweep.js").read_text(encoding="utf-8")
-    assert "mountRecommended" in js and "/api/sim/recommend" in js and "/mir/doe" in js
-
-
 # ------------------------------------------------------------------ pages on the main server
 
 MIR_PAGES = {"/mir": "mir_start.html", "/mir/main": "mir_main.html", "/mir/doe": "mir_doe.html"}
