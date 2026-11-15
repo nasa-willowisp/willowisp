@@ -197,7 +197,8 @@ def test_done_job_opens_as_a_run_with_series(env, monkeypatch, tmp_path):
     assert p["status"] == "done" and p["pct"] == 100.0 and p["run"] == f"job_{j['id']}" and len(p["series"]["hrr"]) == 37
     run = env.get(f"/api/mir/jobs/{j['id']}/run").json()
     assert run["id"] == f"job_{j['id']}" and run["status"] == "done"
-    assert run["params"]["ext"]["agent"] == "CO2" and run["params"]["ext"]["start_s"] == 60.0
+    assert run["params"]["ext"]["agent"] == "CO2" and run["params"]["ext"]["start_t_s"] == 60.0
+    assert run["params"]["ext"]["start_s"] == j["setup"]["start_s"]   # as set in the Setup panel (after ignition)
     assert run["series"]["hrr"][-1][0] == run["params"]["t_end_s"] and run["metrics"]["peak_hrr"] == 20.0
     doc = env.get(run["fields"]["series"]).json()
     assert doc["hrr"]["cols"] == ["Time", "HRR"] and doc["devc"]["cols"][0] == "Time" and len(doc["devc"]["data"]) == 37

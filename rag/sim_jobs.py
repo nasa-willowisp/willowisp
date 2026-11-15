@@ -529,9 +529,10 @@ def job_run(jid: str) -> dict:
     fire = _ramp(text, "FIRE")
     t_ign = fire[0][0] if fire else 30.0
     if setup.get("nozzle") and setup.get("mode") != "none":
-        start = t_ign + float(setup.get("start_s") or 0)
-        ext = {"position": "pt", "agent": setup.get("agent"), "flow_l_s": setup.get("flow_l_s"), "start_s": start,
-               "duration_s": round(t_end - start, 1), "xyz": list(setup["nozzle"]["xyz"]), "aim": setup["nozzle"]["aim"]}
+        start = t_ign + float(setup.get("start_s") or 0)   # simulation time of the discharge
+        # start_s as the Setup panel and the library runs give it (the value the user set); the simulation time beside it
+        ext = {"position": "pt", "agent": setup.get("agent"), "flow_l_s": setup.get("flow_l_s"), "start_s": setup.get("start_s"),
+               "start_t_s": start, "duration_s": round(t_end - start, 1), "xyz": list(setup["nozzle"]["xyz"]), "aim": setup["nozzle"]["aim"]}
     live = live_series(d, chid)
     series = {"hrr": live.get("hrr", [])}
     for k, src in (("core_hatch_co2", "core_hatch_carbon_dioxide"), ("core_hatch_o2", "core_hatch_oxygen"),
