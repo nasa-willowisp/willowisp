@@ -858,6 +858,20 @@ def test_recommend_evidence_chips_are_psi_studies(rec):
     assert all(e["href"].startswith("/") for e in ev)
 
 
+def test_recommend_bass_evidence_uses_the_psi_26_counts(rec):
+    bass = next(e for e in _post(rec, "where?").json()["evidence"] if e["psi"] == "PSI-26")
+    assert "18 burns" in bass["text"] and "6 partly" in bass["text"]
+
+
+@pytest.mark.parametrize("psi,href", [
+    ("PSI-26", "/lab?d=psi-26"), ("PSI-98", "/lab?d=saffire"), ("PSI-100", "/lab?d=saffire"),
+    ("PSI-5", ""), ("not a study", ""),
+])
+def test_evidence_href_only_links_studies_the_lab_has(psi, href):
+    # the Lab silently shows PSI-159 for a key it does not know, so such a chip must not link
+    assert sim_routes._evidence_href(psi) == href
+
+
 @pytest.mark.parametrize("settings", [
     SETTINGS,
     {"devices": {"fan_on": True, "ext": None}},
