@@ -154,6 +154,72 @@ def test_sweep_mock(empty_env):
     assert "t_out_after_discharge_s" in d["columns"] and "outcome" in d["columns"]
 
 
+# ------------------------------------------------------------------ v4.1 positions (mock)
+
+P4_UVW = {"u": 0.0, "v": 2.6, "w": 0.0, "aim": "+y"}
+
+
+@need_mock
+@need_lib
+def test_nearest_uvw_point_round_trips(empty_env):
+    r = empty_env.get("/api/sim/nearest", params={"ext_position": json.dumps(P4_UVW)})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["match"] == "exact" and d["run"]["id"] == "ext360_P4" and d["differences"] == []
+    ext = d["run"]["params"]["ext"]
+    assert ext["position"] == "P4" and ext["xyz"] == [2.7, -1.5, -0.7] and ext["aim"] == "+y"
+    run = empty_env.get(f"/api/sim/run/{d['run']['id']}").json()
+    assert run["params"]["ext"] == ext
+
+
+@need_mock
+@need_lib
+def test_nearest_uvw_point_not_cached(empty_env):
+    q = {"u": 0.42, "v": 2.6, "w": 0.0, "aim": "+y"}
+    r = empty_env.get("/api/sim/nearest", params={"ext_position": json.dumps(q)})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["match"] == "nearest" and d["run"]["id"] == "ext360_P4"
+    assert d["differences"] == [{"factor": "ext_position", "asked": q, "got": "P4", "distance_m": 0.6}]
+
+
+@need_mock
+@need_lib
+@pytest.mark.parametrize("pos,needle", [
+    ({"u": 0, "v": 0, "w": 0}, "open air"),
+    ({"u": 50, "v": 0, "w": 0}, "outside"),
+    ({"u": 0, "v": 1, "w": 0, "aim": "sideways"}, "aim"),
+    ({"u": 0, "v": 1}, "w"),
+])
+def test_nearest_bad_uvw_point(empty_env, pos, needle):
+    r = empty_env.get("/api/sim/nearest", params={"ext_position": json.dumps(pos)})
+    assert r.status_code == 400 and needle in r.json()["detail"], r.text
+    r = empty_env.post("/api/sim/sweep", json={"factors": {"ext_position": [pos]}})
+    assert r.status_code == 400 and needle in r.json()["detail"], r.text
+
+
+@need_mock
+@need_lib
+def test_mock_has_v41_presets_and_single_levels(empty_env):
+    d = empty_env.get("/api/sim/library").json()
+    assert list(d["positions"]) == [f"P{i}" for i in range(1, 8)]
+    assert d["factors"]["ext_position"] == [None] + [f"P{i}" for i in range(1, 8)]
+    assert all(len(d["factors"][f]) == 1 for f in ("atmosphere", "fan_on", "hrr_kw", "ext_agent",
+                                                    "ext_flow_l_s", "discharge_start_s"))
+    assert d["control"] == "ext360_control" and d["geometry"]["version"] == "v4.1"
+    assert empty_env.get("/api/sim/nearest", params={"ext_position": "P7"}).json()["run"]["id"] == "ext360_P7"
+    assert empty_env.get("/api/sim/nearest", params={"ext_position": "P8"}).status_code == 400
+
+
+@need_mock
+@need_lib
+def test_sweep_with_point_levels(empty_env):
+    r = empty_env.post("/api/sim/sweep", json={"factors": {"ext_position": ["P1", P4_UVW, {"u": 0.42, "v": 2.6, "w": 0}]}})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert [row["id"] for row in d["rows"]] == ["ext360_P1", "ext360_P4"] and d["missing_count"] == 1
+
+
 @pytest.mark.parametrize("params,needle", [
     ({"atmosphere": "mars"}, "atmosphere"),
     ({"fan_on": "maybe"}, "fan_on"),
@@ -286,7 +352,7 @@ def test_exact_run_mock_hit(empty_env):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["status"] == "done" and d["match"] == "exact" and d["mock"] is True
-    assert d["run"]["id"] == "ext_P3_CO2_q20" and "series" not in d["run"]
+    assert d["run"]["id"] == "ext360_P3" and "series" not in d["run"]
     assert r.headers.get("x-sim-mock") == "1"
 
 
@@ -294,7 +360,7 @@ def test_exact_run_mock_hit(empty_env):
 @need_lib
 def test_exact_run_mock_control(empty_env):
     d = empty_env.post("/api/sim/run", json=NONE_PINNED).json()
-    assert d["status"] == "done" and d["run"]["id"] == "ext_control"
+    assert d["status"] == "done" and d["run"]["id"] == "ext360_control"
 
 
 @need_lib

@@ -7,6 +7,57 @@ This describes what is in the code on branch `mir-flow` (uncommitted at the time
 the plan. Code: `library.py` (lookups), `export.py` (bundle builder), `rag/sim_routes.py` (HTTP),
 `viewer/template.html` (3-D viewer), fly-in page (`local_dev/modeling/mir_exterior/viewer/flyin_template.html`).
 
+## 0. v4.1 update (SA-18, 15 Nov): read this first
+
+The library now follows the locked Kvant-1 geometry **v4.1** and the **ext360** run family
+(`local_dev/agent_notes/app_plan/sim_contract_changes.md`). Where the sections below say v2
+(P1-P6, `ext_P*_*_q*`, Moon Base, agent/flow sweeps), this section wins.
+
+- **Runs**: `ext360_control` (group `control`, no discharge) and `ext360_P1` ... `ext360_P7`
+  (group `extinguisher`). All: cabin air, fan on (0.065 m3/s), 20 kW, ignition 30 s, burn 300 s,
+  CO2 20 L/s from 60 s for 20 s, T_END 360 s, EXTINCTION 2.
+- **Factors** keep every key, each with one level (SA-4); only `ext_position` varies:
+  `[null, "P1", ..., "P7"]`. Adding levels later is a data change.
+- **New top-level keys**: `family` (`"ext360"`), `control` (the control run id), `caveat`
+  (show on the run card: the candle O2 is a tracer, results are a best case; read out / not out
+  and the ranking, not the seconds), `geometry`:
+  `{"version": "v4.1", "origin": [-4.2, -2.2, -2.2], "dx": 0.2, "shape": [77, 22, 22],
+  "candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y", "candle_cell": [34, 15, 7], "fluid_b64": ...}`
+  (`fluid_b64` = the open-air mask of `fds_grid.npz`, one bit per cell, (k, j, i) order, MSB first).
+- **`positions[Pn]`**: `label`, `about`, `uvw` and `aim_spec` (what to send for the preset),
+  `aim` (resolved axis; `dir` is the same, kept for old pages), `xyz` (nozzle cell centre FDS
+  uses) and `xyz_m` (the point asked for, the contract table's numbers; P3, P4, P7 sit on a cell
+  face, so `xyz` differs from `xyz_m` by 0.1 m there).
+- **`params.ext`** of a run: `position` (preset id), `agent`, `flow_l_s`, `start_s`,
+  `duration_s`, plus `uvw`, `xyz` (nozzle cell centre) and `aim`, so the viewer can place the
+  marker without the resolver.
+- **A position in a query or sweep** is a preset id or `{"u", "v", "w", "aim"}` (m from the
+  candle face centre; u +x aft, v along the jet (-y), w up; aim `auto` | `jet` | `+x` ... `-z`,
+  default `auto`). On HTTP send the object as JSON text: `?ext_position={"u":0,"v":2.6,"w":0,"aim":"+y"}`.
+  `library.resolve_position(index, pos)` places it on its 0.2 m nozzle cell with build.py's own
+  arithmetic (it reproduces all 89 `kvant1_ext_u*` sweep inputs) and checks build.py's rules
+  (nozzle cell and the cell it blows into are open air, not the candle cell); the routes answer
+  400 otherwise. A preset and a point in the same cell with the same aim are the same run
+  (`match: "exact"`). Otherwise the position difference carries `distance_m` and weighs
+  10 per metre (+2 if the aim differs). Click-to-place: snap the click to the nearest cached
+  run's `params.ext.xyz` and send that run's preset id.
+- **Metrics** of the real runs are read from the run folders by `export.py` (no CO2 probe in
+  ext360: crew `*_max_co2` is the agent CO2 fraction, 0 in the control, so `crew_co2_excess` is
+  the agent CO2 that reached the crew). Outcome rules are unchanged (section 9).
+
+Build the real bundle (outside git; `data/` is ignored):
+
+```bash
+cd <repo>   # this checkout
+<venv>/bin/python simulation/mir/library/export.py --geo ~/ws/0_misc/school/nasa_apps/local_dev/modeling/mir_geometry --out data/sim
+# serve it: the app reads <repo>/data/sim by default, or WILLOWISP_SIM_DIR=<dir>
+```
+
+It reads `runs/ext360_*/` (`kvant1_<id>_hrr.csv`, `_devc.csv`, `.out`), copies flow files listed
+in `<geo>/viewer/flow/index.json` for these ids (run `postprocess_flow.py` first to get 3-D flow)
+and the fly-in page. Runs still writing show as `running`, missing ones as `pending`; rerun the
+command when they finish. `--mock` rewrites `mock/index.json` (8 synthetic runs, same shape).
+
 ## 1. What this is
 
 - A **library of precomputed FDS runs** of the 1997 Mir Kvant-1 oxygen-candle fire. Nothing is

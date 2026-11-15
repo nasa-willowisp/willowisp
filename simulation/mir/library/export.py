@@ -1,26 +1,31 @@
 #!/usr/bin/env python3
-"""Build the run library bundle (index.json + viewer + flow files + fly-in page) for the app.
+"""Build the run library bundle (index.json + flow files + fly-in page) for the app: Kvant-1
+geometry v4.1, run family ext360 (control + nozzle presets P1-P7; contract in README.md).
 
-    python simulation/mir/library/export.py                  # real runs -> simulation/mir/library/dist/
-    python simulation/mir/library/export.py --out data/sim   # the app's default WILLOWISP_SIM_DIR
-    python simulation/mir/library/export.py --mock           # synthetic index -> simulation/mir/library/mock/index.json
+    python simulation/mir/library/export.py --out data/sim     # real ext360 runs -> the app's bundle
+    python simulation/mir/library/export.py --geo <mir_geometry> --out <dir>
+    python simulation/mir/library/export.py --mock             # synthetic -> library/mock/index.json
 
-Real mode reads analysis/out/results.json (analysis/probes.py) and resolves every scenario's
-parameters from simulation/conditions.json (scenarios.load + apply_scenario). Status: "done" when
-results.json has it with completed true, "failed" / "running" when completed is false (see run_status), "pending" when only the
-input .fds exists. It copies viewer/dist/flow/* to <out>/viewer/flow/, viewer/dist/index.html to
-<out>/viewer/index.html and the fly-in page (--flyin) to <out>/flyin.html when they exist.
+Real mode reads the run folders <geo>/runs/ext360_<id>/ directly (<chid>_hrr.csv, <chid>_devc.csv,
+<chid>.out or run.log), so postprocess.py need not be rerun. <geo> is the mir_geometry working
+folder (default: $MIR_GEOMETRY_DIR, else Eric's local_dev/modeling/mir_geometry when it exists,
+else simulation/mir/geometry_v41, which has no runs). The run list comes from
+<geo>/4_conditions/ext360/ext360_inputs.json when present, else the 8 ids of the family.
 
-Status "running" = still being written by FDS (completed false, no error line in run.log, t_last_s
-below t_end_s); "failed" = a real crash (FDS error / STOP line, or it stopped short with no STOP).
+Status per run: "done" when the .out / run.log has "STOP: FDS completed successfully";
+"running" / "failed" otherwise (see run_status); "pending" when there is no run folder with CSVs.
 Every done run with a discharge also gets derived metrics (see add_derived): knockdown_mean_hrr_kw,
-knockdown_pct, min_hrr_after_discharge_kw, crew_co2_excess and outcome.
+knockdown_pct, min_hrr_after_discharge_kw, crew_co2_excess and outcome. Flow files listed in
+<geo>/viewer/flow/index.json for these run ids are copied to <out>/viewer/flow/; the fly-in page
+(--flyin) to <out>/flyin.html.
 
-Mock mode writes every scenario id as "done" with made-up, clearly synthetic numbers (no flow
-files) so the UI can be built before the FDS runs finish. It is deterministic: rerunning it gives
-the same bytes. Standard library only (scenarios.py is stdlib too).
+Mock mode writes the same 8 runs as "done" with made-up, clearly synthetic numbers (no flow
+files) so the UI can be built before FDS finishes. It is deterministic: rerunning it gives the
+same bytes. Standard library only (the open-air mask is read from the .npz with zipfile).
 """
 import argparse
+import base64
+import csv
 import datetime
 import json
 import math
@@ -28,141 +33,135 @@ import os
 import re
 import shutil
 import sys
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIR = os.path.dirname(HERE)
-SIM = os.path.join(MIR, "simulation")
-INPUTS = os.path.join(SIM, "inputs")
-RUNS_DIR = os.path.join(MIR, "runs")   # FDS output folders (run.log lives here)
-RESULTS = os.path.join(MIR, "analysis", "out", "results.json")
-VIEWER_DIST = os.path.join(MIR, "viewer", "dist")
+REPO_GEO = os.path.join(MIR, "geometry_v41")
 DEFAULT_OUT = os.path.join(HERE, "dist")
 MOCK_OUT = os.path.join(HERE, "mock")
-_FLYIN_EAGER = "/Users/eric/ws/0_misc/school/nasa_apps/local_dev/modeling/mir_exterior/viewer/mir_fire_flyin.html"
+_EAGER = "/Users/eric/ws/0_misc/school/nasa_apps/local_dev"
+_FLYIN_EAGER = _EAGER + "/modeling/mir_exterior/viewer/mir_fire_flyin.html"
 DEFAULT_FLYIN = _FLYIN_EAGER if os.path.exists(_FLYIN_EAGER) else None   # Eric's Mac path; None elsewhere
-sys.path.insert(0, SIM)
-from scenarios import agent_mass_flow, apply_scenario, load, value  # noqa: E402
+_GEO_EAGER = _EAGER + "/modeling/mir_geometry"
+DEFAULT_GEO = os.environ.get("MIR_GEOMETRY_DIR") or (_GEO_EAGER if os.path.isdir(_GEO_EAGER) else REPO_GEO)
+RUNS_DIR = None   # run_status fallback; build_v41 passes <geo>/runs
 
 SCHEMA = "willowisp.mir.library/1"
 CASE = "mir_kvant1_1997"
-ATMOSPHERES = {"cabin": {"o2": 0.21, "p_kpa": 101.325, "label": "Mir cabin"},
-               "moon": {"o2": 0.30, "p_kpa": 70.3, "label": "Moon Base"}}
+FAMILY = "ext360"
+CONTROL_ID = "ext360_control"
+ATMOSPHERES = {"cabin": {"o2": 0.21, "p_kpa": 101.325, "label": "Mir cabin"}}
 MOCK_GENERATED = "2026-11-15T00:00:00+09:00"   # fixed so --mock is byte-for-byte repeatable
-SCENARIO_LABELS = {
-    "baseline": "Baseline · 20 kW · fan on · 5 min burn",
-    "fan_off": "Fan off",
-    "short_90s": "Short burn · 90 s",
-    "long_14min": "Long burn · 14 min",
-    "hrr_40kw": "Bigger fire · 40 kW",
-    "moon_base": "Moon Base atmosphere · 30 % O2, 70.3 kPa",
-    "ext_control": "Control · extinction on, no discharge",
+CAVEAT = ("The candle O2 is only a tracer, so the flame burns cabin O2 and every extinguisher result "
+          "is a best case. Extinction at 0.2 m is coarse: read out / not out and the ranking, not the seconds.")
+# Grid of geometry v4.1 (4_conditions/fds_grid.npz: origin, dx; 2 meshes split at x = 3.6 m).
+GEOMETRY = {"version": "v4.1", "origin": [-4.2, -2.2, -2.2], "dx": 0.2, "shape": [77, 22, 22],
+            "candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y", "candle_cell": [34, 15, 7]}
+# Fixed conditions of the family (SA-4: only the nozzle position varies).
+PARAMS = {"atmosphere": "cabin", "o2": 0.21, "p_kpa": 101.325, "fan_on": True, "fan_flow_m3_s": 0.065,
+          "hrr_kw": 20, "burn_s": 300, "t_end_s": 360}
+EXT = {"agent": "CO2", "flow_l_s": 20, "start_s": 60, "duration_s": 20}
+IGNITION_S = 30
+FIRE_END_S = IGNITION_S + PARAMS["burn_s"]
+CO2_DENSITY = 1.808   # kg/m3 (4_conditions/conditions.json extinguisher.agents)
+# v4.1 presets (1_parts/parameters.json extinguisher.presets, resolved by build.py into
+# 4_conditions/ext_all.json). xyz_m is the point asked for; xyz is the nozzle cell centre FDS uses
+# (the &OBST of kvant1_ext_<P>.fds); uvw / aim_spec are what the app sends for the preset.
+PRESETS = {
+    "P1": {"label": "co-flow panel", "about": "TGK panel just forward of the unit, blowing with the jet",
+           "uvw": [-0.3, -0.2, 0.0], "aim_spec": "jet", "aim": "-y", "xyz_m": [2.5, 1.3, -0.7], "xyz": [2.5, 1.3, -0.7]},
+    "P2": {"label": "forward bracket", "about": "bracket 0.5 m forward, level with the face, blowing with the fan",
+           "uvw": [-0.5, 0.0, 0.0], "aim_spec": "+x", "aim": "+x", "xyz_m": [2.3, 1.1, -0.7], "xyz": [2.3, 1.1, -0.7]},
+    "P3": {"label": "above the unit", "about": "panel 0.4 m above the unit, blowing down",
+           "uvw": [0.0, -0.2, 0.4], "aim_spec": "-z", "aim": "-z", "xyz_m": [2.8, 1.3, -0.3], "xyz": [2.7, 1.3, -0.3]},
+    "P4": {"label": "opposite panel", "about": "opposite (right) panel, blowing back into the jet",
+           "uvw": [0.0, 2.6, 0.0], "aim_spec": "+y", "aim": "+y", "xyz_m": [2.8, -1.5, -0.7], "xyz": [2.7, -1.5, -0.7]},
+    "P5": {"label": "aft bracket", "about": "bracket 0.5 m aft, blowing against the fan",
+           "uvw": [0.5, 0.0, 0.0], "aim_spec": "-x", "aim": "-x", "xyz_m": [3.3, 1.1, -0.7], "xyz": [3.3, 1.1, -0.7]},
+    "P6": {"label": "core-hatch vent", "about": "beside the vent at the core hatch, flooding with the fan",
+           "uvw": [-2.7, 0.8, 1.0], "aim_spec": "+x", "aim": "+x", "xyz_m": [0.1, 0.3, 0.3], "xyz": [0.1, 0.3, 0.3]},
+    "P7": {"label": "crew position", "about": "aisle centre, where the crew fought the fire",
+           "uvw": [-1.1, 1.1, 0.3], "aim_spec": "auto", "aim": "+x", "xyz_m": [1.7, 0.0, -0.4], "xyz": [1.7, 0.1, -0.3]},
 }
-VARIANT_LABELS = {"fan_off": "fan off", "late": "late discharge", "hrr40": "40 kW fire", "moon": "Moon Base"}
+RUN_IDS = [CONTROL_ID] + [f"{FAMILY}_{p}" for p in PRESETS]
 PROBES = ("soyuz_hatch", "core_hatch", "module_center", "opposite_wall", "soyuz_om", "core_ro")
 CREW = ("core_hatch", "module_center", "soyuz_hatch")
 
 
-# ---------------------------------------------------------------- params
+# ---------------------------------------------------------------- index parts
 def _num(v):
     f = float(v)
     return int(f) if f.is_integer() else round(f, 6)
 
 
-def group_of(sid):
-    if sid == "moon_base" or sid.endswith("_moon"):
-        return "moon"
-    if sid == "ext_control":
-        return "control"
-    if sid.startswith("ext_"):
-        return "extinguisher"
-    return "scenario"
+def fluid_b64(npz_path):
+    """The open-air mask of fds_grid.npz ('fluid', bool, shape (nz, ny, nx)) as base64 of packed
+    bits in C order, read with zipfile (no numpy). None if the file is missing."""
+    if not os.path.exists(npz_path):
+        return None
+    with zipfile.ZipFile(npz_path) as z:
+        raw = z.read("fluid.npy")
+    hlen = int.from_bytes(raw[8:10], "little") if raw[6] == 1 else int.from_bytes(raw[8:12], "little")
+    start = (10 if raw[6] == 1 else 12) + hlen
+    header = raw[start - hlen:start].decode("latin1")
+    if "'|b1'" not in header or "True" in header.split("fortran_order")[1][:8]:
+        raise ValueError(f"{npz_path}: fluid is not a C-order bool array")
+    data = raw[start:]
+    out = bytearray((len(data) + 7) // 8)
+    for n, b in enumerate(data):
+        if b:
+            out[n >> 3] |= 0x80 >> (n & 7)
+    return base64.b64encode(bytes(out)).decode("ascii")
 
 
-def params_of(Cs):
-    IC, S = Cs["initial_conditions"], Cs["fire_source"]
-    o2 = value(IC["o2_volume_fraction"])
-    p_kpa = value(IC["pressure_pa"]) / 1000
-    atm = "moon" if abs(o2 - 0.30) < 1e-6 and abs(p_kpa - 70.3) < 1e-6 else "cabin"
-    fan = value(Cs["boundaries"]["cabin_fan"]["volume_flow_m3_s"])
-    E = Cs.get("extinguisher", {})
-    ext = None
-    if E.get("enabled") and E.get("agent"):
-        D = E["discharge"]
-        ext = {"position": E["position"], "agent": E["agent"],
-               "flow_l_s": _num(round(value(E["flows"][E["flow"]]) * 1000, 6)),
-               "start_s": _num(value(D["start_s"])), "duration_s": _num(value(D["duration_s"]))}
-    return {"atmosphere": atm, "o2": _num(o2), "p_kpa": _num(p_kpa), "fan_on": fan > 0,
-            "fan_flow_m3_s": _num(fan), "hrr_kw": _num(value(S["flame"]["hrr_kw"])),
-            "burn_s": _num(value(S["timing"]["burn_s"])), "t_end_s": _num(value(S["timing"]["t_end_s"])),
-            "ext": ext}
+def geometry_of(geo):
+    g = dict(GEOMETRY)
+    b = fluid_b64(os.path.join(geo, "4_conditions", "fds_grid.npz")) or \
+        fluid_b64(os.path.join(REPO_GEO, "4_conditions", "fds_grid.npz"))
+    if b:
+        g["fluid_b64"] = b
+    return g
 
 
-def label_of(sid, C, params):
-    if sid in SCENARIO_LABELS:
-        return SCENARIO_LABELS[sid]
-    ext = params.get("ext")
-    if ext:
-        pos = C["extinguisher"]["positions"][ext["position"]]["label"]
-        lab = f"{ext['position']} {pos} · {ext['agent']} · {ext['flow_l_s']:g} L/s"
-        m = re.match(r"ext_P\d_[A-Za-z0-9]+_q\d+_(.+)$", sid)
-        if m:
-            lab += " · " + VARIANT_LABELS.get(m.group(1), m.group(1).replace("_", " "))
-        return lab
-    return sid.replace("_", " ")
+def positions():
+    return {p: {"label": d["label"], "about": d["about"], "uvw": d["uvw"], "aim_spec": d["aim_spec"],
+                "aim": d["aim"], "dir": d["aim"], "xyz": d["xyz"], "xyz_m": d["xyz_m"]}
+            for p, d in PRESETS.items()}
 
 
-def positions_of(C):
-    """Nozzle centre of each position: centre of the bounding box of the AGENT vents in
-    inputs/kvant1_ext_<P>_CO2_q20.fds (make_inputs.nozzle() writes them, tagged SURF_ID='AGENT')."""
-    out = {}
-    for p, d in C["extinguisher"]["positions"].items():
-        xyz = None
-        path = os.path.join(INPUTS, f"kvant1_ext_{p}_CO2_q20.fds")
-        if os.path.exists(path):
-            boxes = []
-            for line in open(path, encoding="utf-8"):
-                m = re.match(r"&VENT XB=([-0-9.,]+), SURF_ID='AGENT'", line)
-                if m:
-                    boxes.append([float(v) for v in m.group(1).split(",")])
-            if boxes:
-                xyz = [round((min(b[2 * a] for b in boxes) + max(b[2 * a + 1] for b in boxes)) / 2, 4)
-                       for a in range(3)]
-        out[p] = {"label": d["label"], "about": d.get("about", ""), "dir": d["dir"], "xyz": xyz}
-    return out
+def params_of(rid):
+    p = dict(PARAMS)
+    pid = rid[len(FAMILY) + 1:]
+    if pid in PRESETS:
+        d = PRESETS[pid]
+        p["ext"] = dict(position=pid, **EXT, uvw=d["uvw"], xyz=d["xyz"], aim=d["aim"])
+    else:
+        p["ext"] = None
+    return p
 
 
-def factors_of(runs, positions):
-    def levels(get):
-        seen = []
-        for r in runs:
-            v = get(r["params"])
-            if v is not None and v not in seen:
-                seen.append(v)
-        return seen
-    ext = lambda k: (lambda p: (p["ext"] or {}).get(k))   # noqa: E731
-    pos = levels(ext("position"))
-    return {"atmosphere": [a for a in ATMOSPHERES if a in levels(lambda p: p["atmosphere"])],
-            "fan_on": [v for v in (True, False) if v in levels(lambda p: p["fan_on"])],
-            "hrr_kw": sorted(levels(lambda p: p["hrr_kw"])),
+def label_of(rid):
+    pid = rid[len(FAMILY) + 1:]
+    if pid in PRESETS:
+        return f"{pid} {PRESETS[pid]['label']} · CO2 · 20 L/s"
+    return "Control · no discharge"
+
+
+def factors_of(runs):
+    pos = [r["params"]["ext"]["position"] for r in runs if r["params"]["ext"]]
+    return {"atmosphere": ["cabin"], "fan_on": [True], "hrr_kw": [PARAMS["hrr_kw"]],
             "ext_position": ([None] if any(r["params"]["ext"] is None for r in runs) else [])
-            + [p for p in positions if p in pos],
-            "ext_agent": levels(ext("agent")),
-            "ext_flow_l_s": sorted(levels(ext("flow_l_s"))),
-            "discharge_start_s": sorted(levels(ext("start_s")))}
+            + [p for p in PRESETS if p in pos],
+            "ext_agent": [EXT["agent"]], "ext_flow_l_s": [EXT["flow_l_s"]], "discharge_start_s": [EXT["start_s"]]}
 
 
-def flatten(summary):
-    m = {k: v for k, v in summary.items() if k != "extinguisher"}
-    m.update(summary.get("extinguisher") or {})
-    return m
-
-
-def _index(runs, C, mock, generated, note=None):
-    pos = positions_of(C)
+def _index(runs, geo, mock, generated, note=None):
     idx = {"schema": SCHEMA, "mock": mock, "generated": generated, "case": CASE}
     if note:
         idx["note"] = note
-    idx.update({"atmospheres": ATMOSPHERES, "positions": pos, "factors": factors_of(runs, pos), "runs": runs})
+    idx.update({"family": FAMILY, "control": CONTROL_ID, "caveat": CAVEAT, "geometry": geometry_of(geo),
+                "atmospheres": ATMOSPHERES, "positions": positions(), "factors": factors_of(runs), "runs": runs})
     return idx
 
 
@@ -174,7 +173,7 @@ def run_status(sid, summary, t_end_s, runs_dir=None):
     """done | running | failed for a run that has results. "running" = FDS is still writing it."""
     if summary.get("completed"):
         return "done"
-    log = os.path.join(runs_dir or RUNS_DIR, sid, "run.log")
+    log = os.path.join(runs_dir or RUNS_DIR or ".", sid, "run.log")
     if os.path.exists(log):
         with open(log, encoding="utf-8", errors="replace") as f:
             if any(_ERR_LINE.search(line) for line in f):
@@ -247,142 +246,194 @@ def add_derived(runs, fire_end):
             m["outcome"] = "none"
 
 
-# ---------------------------------------------------------------- real
-def build_real(results_path=RESULTS, flow_dir=os.path.join(VIEWER_DIST, "flow")):
-    C = load()
-    res = {}
-    if os.path.exists(results_path):
-        res = json.load(open(results_path, encoding="utf-8")).get("scenarios", {})
-    flow_index = {}
-    fi = os.path.join(flow_dir, "index.json")
-    if os.path.exists(fi):
-        flow_index = json.load(open(fi, encoding="utf-8"))
-    runs, skipped, fire_end = [], [], {}
-    for sid in C["scenarios"]:
-        Cs = apply_scenario(C, sid)
-        params = params_of(Cs)
-        r = res.get(sid)
-        if r is not None:
-            status = run_status(sid, r.get("summary", {}), params["t_end_s"])
-        elif os.path.exists(os.path.join(INPUTS, f"kvant1_{sid}.fds")):
-            status = "pending"
-        else:
-            skipped.append(sid)
-            continue
-        flow = None
-        if sid in flow_index:
-            f = flow_index[sid]
-            flow = {"file": f.get("file", f"flow/flow_{sid}.b64.txt"), "frames": f.get("frames"), "bytes": f.get("bytes")}
-        fire_end[sid] = value(Cs["fire_source"]["timing"]["fan_spinup_s"]) + params["burn_s"]
-        runs.append({"id": sid, "label": label_of(sid, C, params), "group": group_of(sid), "params": params,
-                     "status": status, "metrics": flatten(r["summary"]) if r else {},
-                     "series": {"hrr": r.get("hrr", []) if r else []}, "flow": flow})
-    add_derived(runs, fire_end)
-    extra = sorted(set(res) - set(C["scenarios"]))
+# ---------------------------------------------------------------- real (run folders)
+def read_csv(path):
+    rows = list(csv.reader(open(path, encoding="utf-8", errors="replace")))
+    head = [h.strip() for h in rows[1]]
+    data = []
+    for r in rows[2:]:
+        if r and r[0].strip():
+            try:
+                data.append([float(x) for x in r])
+            except ValueError:
+                break   # a row FDS is still writing
+    return head, data
+
+
+def decimate(data, n=150):
+    step = max(1, len(data) // n)
+    out = data[::step]
+    if data and out[-1] is not data[-1]:
+        out.append(data[-1])
+    return out
+
+
+def _first_time(times, values, test):
+    return next((round(t, 1) for t, v in zip(times, values) if test(v)), None)
+
+
+def summarize(rid, hd, dh, dd, completed):
+    """postprocess.py's summary plus analysis/probes.py's extinguisher numbers, from the CSVs.
+    'out' = HRR below 10 % of the design HRR after the discharge starts; 'reignited' = back above 50 %.
+    The ext360 inputs have no CO2 probe: crew max_co2 is the agent (CO2) fraction, 0 in the control."""
+    t = [r[0] for r in dd]
+    series = {k: [row[j] for row in dd] for j, k in enumerate(dh[1:], start=1)}
+    m = {"completed": completed, "t_last_s": round(t[-1], 1) if t else 0.0,
+         "peak_hrr_kw": round(max((r[1] for r in hd), default=0.0), 1)}
+    for probe in PROBES:
+        vis, tmp, co = (series.get(f"{probe}_{k}") for k in ("visibility", "temperature", "carbon_monoxide"))
+        if vis:
+            m[f"{probe}_vis_below_3m_s"] = _first_time(t, vis, lambda v: v < 3)
+            m[f"{probe}_min_vis_m"] = round(min(vis), 2)
+        if tmp:
+            m[f"{probe}_max_temp_c"] = round(max(tmp), 1)
+        if co:
+            m[f"{probe}_max_co_ppm"] = round(max(co) * 1e6, 0)
+    ext = params_of(rid)["ext"]
+    q = PARAMS["hrr_kw"]
+    t0 = ext["start_s"] if ext else EXT["start_s"]
+    t1 = t0 + EXT["duration_s"]
+    th, hh = [r[0] for r in hd], [r[1] for r in hd]
+    t_out = next((round(a - t0, 1) for a, h in zip(th, hh) if t0 <= a < FIRE_END_S and h < 0.1 * q), None) if ext else None
+    m["t_out_after_discharge_s"] = t_out
+    if t_out is not None:
+        back = [a for a, h in zip(th, hh) if t0 + t_out < a < FIRE_END_S and h > 0.5 * q]
+        m["reignited_s"] = round(back[0] - t0, 1) if back else None
+    after = [h for a, h in zip(th, hh) if t0 <= a < FIRE_END_S]
+    m["mean_hrr_after_discharge_kw"] = round(sum(after) / len(after), 2) if after else None
+    if ext:
+        m["agent_kg"] = round(EXT["flow_l_s"] / 1000 * CO2_DENSITY * EXT["duration_s"], 3)
+    win = [i for i, a in enumerate(t) if t0 <= a <= t1 + 10]
+    for k, f, name in (("flame_base_oxygen", min, "flame_base_min_o2"), ("flame_base_agent", max, "flame_base_max_agent")):
+        if series.get(k) and win:
+            m[name] = round(f(series[k][i] for i in win), 4)
+    for p in CREW:
+        ag, o2 = series.get(f"{p}_agent"), series.get(f"{p}_oxygen")
+        if ag:
+            m[f"{p}_max_agent"] = round(max(ag), 4)
+        m[f"{p}_max_co2"] = round(max(ag), 4) if ag else (0.0 if not ext else None)
+        if o2:
+            m[f"{p}_min_o2"] = round(min(o2), 4)
+    return m
+
+
+_DONE = "STOP: FDS completed successfully"
+
+
+def read_run(rid, runs_dir):
+    """(status, metrics, hrr series) of one run folder; status "pending" when it has no CSVs."""
+    d = os.path.join(runs_dir, rid)
+    chid = f"kvant1_{rid}"
+    hrr, devc = os.path.join(d, f"{chid}_hrr.csv"), os.path.join(d, f"{chid}_devc.csv")
+    if not (os.path.exists(hrr) and os.path.exists(devc)):
+        return "pending", {}, []
+    hh_, hd = read_csv(hrr)
+    dh, dd = read_csv(devc)
+    completed = False
+    for f in (os.path.join(d, f"{chid}.out"), os.path.join(d, "run.log")):
+        if os.path.exists(f) and _DONE in open(f, encoding="utf-8", errors="replace").read():
+            completed = True
+    m = summarize(rid, hd, dh, dd, completed)
+    return run_status(rid, m, PARAMS["t_end_s"], runs_dir), m, [[round(r[0], 1), round(r[1], 2)] for r in decimate(hd)]
+
+
+def run_ids(geo):
+    p = os.path.join(geo, "4_conditions", "ext360", "ext360_inputs.json")
+    if os.path.exists(p):
+        ids = [r["run_id"] for r in json.load(open(p, encoding="utf-8")).get("runs", [])]
+        return [i for i in RUN_IDS if i in ids] + [i for i in ids if i not in RUN_IDS and i[len(FAMILY) + 1:] in PRESETS]
+    return list(RUN_IDS)
+
+
+def build_v41(geo, runs_dir=None):
+    runs_dir = runs_dir or os.path.join(geo, "runs")
+    fi = os.path.join(geo, "viewer", "flow", "index.json")
+    flow_index = json.load(open(fi, encoding="utf-8")) if os.path.exists(fi) else {}
+    runs = []
+    for rid in run_ids(geo):
+        status, metrics, hrr = read_run(rid, runs_dir)
+        f = flow_index.get(rid)
+        flow = {"file": f.get("file", f"flow/flow_{rid}.b64.txt"), "frames": f.get("frames"), "bytes": f.get("bytes")} \
+            if isinstance(f, dict) and status == "done" else None
+        runs.append({"id": rid, "label": label_of(rid), "group": "control" if rid == CONTROL_ID else "extinguisher",
+                     "params": params_of(rid), "status": status, "metrics": metrics, "series": {"hrr": hrr},
+                     "flow": flow})
+    add_derived(runs, {r["id"]: FIRE_END_S for r in runs})
     gen = datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat(timespec="seconds")
-    return _index(runs, C, False, gen), skipped, extra
+    return _index(runs, geo, False, gen)
 
 
 # ---------------------------------------------------------------- mock
-POS_EFF = {"P1": 1.0, "P2": 0.8, "P3": 0.6, "P4": 0.5, "P5": 0.3, "P6": 0.15}
-AGENT_EFF = {"CO2": 1.0, "N2": 0.7, "He": 0.5}
+# synthetic effectiveness per preset: > 3 puts the fire out, < 8 lets it re-ignite 30 s later
+MOCK_EFF = {"P1": 20.0, "P2": 16.0, "P3": 6.0, "P4": 2.5, "P5": 12.0, "P6": 0.6, "P7": 9.0}
 
 
-def _r(v, n=1):
-    return None if v is None else round(v, n)
-
-
-def _mock_one(sid, Cs, p):
-    """Made-up but self-consistent numbers. Smoke arrives later with the fan off, sooner with a
-    bigger fire; an extinguisher run puts the fire out faster the higher pos x agent x flow."""
-    t_ign = value(Cs["fire_source"]["timing"]["fan_spinup_s"])
-    hrr, burn, t_end = p["hrr_kw"], p["burn_s"], p["t_end_s"]
-    t_fire_end = t_ign + burn
-    ext, E = p["ext"], Cs.get("extinguisher", {})
-    base_o2 = p["o2"]
-    # extinguisher effect: eff > 3 puts the fire out; eff < 8 lets it re-ignite 30 s later
+def _mock_one(rid, p):
+    ext = p["ext"]
+    eff = MOCK_EFF[ext["position"]] if ext else 0.0
     t_out = t_back = None
-    eff = 0.0
-    if ext:
-        eff = POS_EFF[ext["position"]] * AGENT_EFF[ext["agent"]] * ext["flow_l_s"]
-        eff *= (20.0 / hrr) * (0.7 if p["atmosphere"] == "moon" else 1.0) * (1.0 if p["fan_on"] else 1.2)
-        if eff >= 3:
-            t_out = round(min(120.0, 60.0 / eff + 1.0), 1)
-            if eff < 8:
-                t_back = round(t_out + 30.0, 1)
-    t0 = ext["start_s"] if ext else None
-    n = 40
-    hrr_series = []
-    for i in range(n):
-        t = round(t_end * i / (n - 1), 1)
-        h = 0.0 if t < t_ign else hrr * min(1.0, (t - t_ign) / 5.0)
-        if t > t_fire_end:
-            h = hrr * max(0.0, 1 - (t - t_fire_end) / 5.0)
+    if eff >= 3:
+        t_out = round(min(120.0, 60.0 / eff + 1.0), 1)
+        if eff < 8:
+            t_back = round(t_out + 30.0, 1)
+    t0, q, t_end = EXT["start_s"], p["hrr_kw"], p["t_end_s"]
+    series = []
+    for i in range(37):
+        t = 10.0 * i
+        h = 0.0 if t < IGNITION_S else q * min(1.0, (t - IGNITION_S) / 5.0)
+        if t > FIRE_END_S:
+            h = q * max(0.0, 1 - (t - FIRE_END_S) / 5.0)
         if h > 0:
             h *= 1 + 0.04 * math.sin(0.7 * i)
-        if t_out is not None and t0 + t_out <= t < t_fire_end and (t_back is None or t < t0 + t_back):
+        if t_out is not None and t0 + t_out <= t < FIRE_END_S and (t_back is None or t < t0 + t_back):
             h = 0.3
-        elif ext and t_out is None and eff >= 1.0 and t0 <= t < t_fire_end:
-            h *= 0.5 if eff >= 2 else 0.9   # weak discharge: fire "reduced" (eff 2-3) or barely changed
-        hrr_series.append([t, round(h, 2)])
-    fired_s = min(burn, t_end - t_ign)
-    if t_out is not None:
-        fired_s = t0 - t_ign + t_out + (max(0.0, t_fire_end - t0 - t_back) if t_back is not None else 0.0)
-    m = {"completed": True, "t_last_s": float(t_end), "peak_hrr_kw": round(hrr * 1.06, 1)}
-    # smoke: arrival s after ignition grows with distance from the fire (x = 2.8 m) and with the fan off
-    dist = {"soyuz_hatch": 3.0, "core_hatch": 2.8, "module_center": 0.2, "opposite_wall": 0.0,
-            "soyuz_om": 5.1, "core_ro": 6.6}
-    speed = (0.06 if p["fan_on"] else 0.012) * math.sqrt(hrr / 20.0)
+        elif ext and t_out is None and eff >= 1.0 and t0 <= t < FIRE_END_S:
+            h *= 0.5 if eff >= 2 else 0.9
+        series.append([t, round(h, 2)])
+    burnt = sum(1 for _, h in series if h > 1.0) * 10.0
+    m = {"completed": True, "t_last_s": float(t_end), "peak_hrr_kw": round(q * 1.04, 1)}
+    dist = {"soyuz_hatch": 3.0, "core_hatch": 2.8, "module_center": 0.2, "opposite_wall": 0.0, "soyuz_om": 5.1, "core_ro": 6.6}
     for probe in PROBES:
-        arr = t_ign + 10 + dist[probe] / speed
-        smoky = fired_s > 45 + dist[probe] * 15 and arr < t_end
-        m[f"{probe}_vis_below_3m_s"] = _r(arr) if smoky else None
-        m[f"{probe}_min_vis_m"] = round(max(0.4, 30.0 * math.exp(-fired_s / (60.0 + 40 * dist[probe]))) if fired_s > 0 else 30.0, 2)
-        m[f"{probe}_max_temp_c"] = round(25 + hrr * 1.5 * math.exp(-dist[probe]) * min(1.0, fired_s / 120), 1)
-        m[f"{probe}_max_co_ppm"] = float(round(4.0 * hrr * fired_s / 60.0 / (1 + dist[probe])))
-    if E.get("enabled"):
-        x = {"position": ext["position"] if ext else None, "agent": ext["agent"] if ext else None,
-             "flow": E.get("flow") if ext else None}
+        arr = IGNITION_S + 10 + dist[probe] / 0.05
+        m[f"{probe}_vis_below_3m_s"] = round(arr, 1) if burnt > 45 + dist[probe] * 15 and arr < t_end else None
+        m[f"{probe}_min_vis_m"] = round(max(0.4, 30.0 * math.exp(-burnt / (60.0 + 40 * dist[probe]))), 2)
+        m[f"{probe}_max_temp_c"] = round(25 + q * 1.5 * math.exp(-dist[probe]) * min(1.0, burnt / 120), 1)
+        m[f"{probe}_max_co_ppm"] = float(round(4.0 * q * burnt / 60.0 / (1 + dist[probe])))
+    m["t_out_after_discharge_s"] = t_out
+    if t_out is not None:
+        m["reignited_s"] = t_back
+    win = [h for t, h in series if t0 <= t < FIRE_END_S]
+    m["mean_hrr_after_discharge_kw"] = round(sum(win) / len(win), 2)
+    if ext:
+        m["agent_kg"] = round(EXT["flow_l_s"] / 1000 * CO2_DENSITY * EXT["duration_s"], 3)
+    dil = min(0.6, 0.02 * eff)
+    m["flame_base_min_o2"] = round(0.21 * (1 - dil) - 0.03, 4)
+    if ext:
+        m["flame_base_max_agent"] = round(dil, 4)
+    for probe in CREW:
+        share = 0.01 * (m.get("agent_kg") or 0) / (1 + dist[probe]) * (3.0 if ext and ext["position"] == "P6" else 1.0)
         if ext:
-            x["agent_kg"] = round(agent_mass_flow(Cs) * ext["duration_s"], 3)
-        x["t_out_after_discharge_s"] = t_out
-        if t_out is not None:
-            x["reignited_s"] = t_back
-        win = [h for t, h in hrr_series if (t0 if ext else 60) <= t < t_fire_end]
-        x["mean_hrr_after_discharge_kw"] = round(sum(win) / len(win), 2) if win else None
-        dil = min(0.6, 0.02 * eff)
-        x["flame_base_min_o2"] = round(base_o2 * (1 - dil) - 0.03, 4)
-        if ext:
-            x["flame_base_max_agent"] = round(dil, 4)
-        for probe in CREW:
-            share = 0.01 * (x.get("agent_kg") or 0) / (1 + dist[probe])
-            if ext:
-                x[f"{probe}_max_agent"] = round(share, 4)
-            co2 = 0.002 * hrr / 20 * min(1.0, fired_s / 120) + (share if ext and ext["agent"] == "CO2" else 0)
-            x[f"{probe}_max_co2"] = round(co2, 4)
-            x[f"{probe}_min_o2"] = round(base_o2 - 0.004 * hrr / 20 - share * base_o2, 4)
-        m.update(x)
-    return m, {"hrr": hrr_series}
+            m[f"{probe}_max_agent"] = round(share, 4)
+        m[f"{probe}_max_co2"] = round(share, 4)
+        m[f"{probe}_min_o2"] = round(0.21 - 0.004 - share * 0.21, 4)
+    return m, {"hrr": series}
 
 
 def build_mock():
-    C = load()
-    runs, fire_end = [], {}
-    for sid in C["scenarios"]:
-        Cs = apply_scenario(C, sid)
-        params = params_of(Cs)
-        fire_end[sid] = value(Cs["fire_source"]["timing"]["fan_spinup_s"]) + params["burn_s"]
-        metrics, series = _mock_one(sid, Cs, params)
-        runs.append({"id": sid, "label": label_of(sid, C, params), "group": group_of(sid), "params": params,
-                     "status": "done", "metrics": metrics, "series": series, "flow": None})
-    add_derived(runs, fire_end)
-    return _index(runs, C, True, MOCK_GENERATED,
+    runs = []
+    for rid in RUN_IDS:
+        p = params_of(rid)
+        metrics, series = _mock_one(rid, p)
+        runs.append({"id": rid, "label": label_of(rid), "group": "control" if rid == CONTROL_ID else "extinguisher",
+                     "params": p, "status": "done", "metrics": metrics, "series": series, "flow": None})
+    add_derived(runs, {r["id"]: FIRE_END_S for r in runs})
+    return _index(runs, REPO_GEO, True, MOCK_GENERATED,
                   note="synthetic numbers for UI development; not simulation results")
 
 
 # ---------------------------------------------------------------- main
 def write_json(obj, path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     text = json.dumps(obj, separators=(",", ":"), ensure_ascii=False) + "\n"
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
@@ -400,9 +451,9 @@ def main(argv=None):
     ap.add_argument("--out", help=f"bundle directory (default {os.path.relpath(DEFAULT_OUT)}; "
                                   f"with --mock, {os.path.relpath(MOCK_OUT)})")
     ap.add_argument("--mock", action="store_true", help="write a synthetic index.json for UI work")
+    ap.add_argument("--geo", default=DEFAULT_GEO, help="mir_geometry folder with runs/ext360_*/ (default %(default)s)")
     ap.add_argument("--flyin", default=DEFAULT_FLYIN,
                     help="fly-in page copied to <out>/flyin.html (default: Eric's Mac path if it exists)")
-    ap.add_argument("--results", default=RESULTS, help="results.json from analysis/probes.py")
     a = ap.parse_args(argv)
     if a.mock:
         out = a.out or MOCK_OUT
@@ -411,36 +462,34 @@ def main(argv=None):
         print(f"mock: {len(idx['runs'])} runs (all 'done', synthetic) -> {os.path.join(out, 'index.json')} ({n} bytes)")
         return 0
     out = a.out or DEFAULT_OUT
-    idx, skipped, extra = build_real(a.results)
-    total = write_json(idx, os.path.join(out, "index.json"))
+    idx = build_v41(a.geo)
+    total, nflow = 0, 0
+    for r in idx["runs"]:
+        if r["flow"]:
+            src = os.path.join(a.geo, "viewer", r["flow"]["file"])
+            if os.path.exists(src):
+                total += _copy(src, os.path.join(out, "viewer", r["flow"]["file"]))
+                nflow += 1
+            else:
+                print(f"  flow file listed but missing, left out: {src}")
+                r["flow"] = None
+    if nflow:
+        total += write_json({r["id"]: r["flow"] for r in idx["runs"] if r["flow"]},
+                            os.path.join(out, "viewer", "flow", "index.json"))
+    total += write_json(idx, os.path.join(out, "index.json"))
     counts = {}
     for r in idx["runs"]:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
-    flow_src = os.path.join(VIEWER_DIST, "flow")
-    nflow = 0
-    if os.path.isdir(flow_src):
-        for f in sorted(os.listdir(flow_src)):
-            if f == "index.json" or f.endswith(".b64.txt"):
-                total += _copy(os.path.join(flow_src, f), os.path.join(out, "viewer", "flow", f))
-                nflow += 1
     copied = []
-    for src, dst in ((os.path.join(VIEWER_DIST, "index.html"), os.path.join(out, "viewer", "index.html")),
-                     (a.flyin, os.path.join(out, "flyin.html"))):
-        if src is None:
-            print("  fly-in page: no default path on this machine, skipped (pass --flyin <file>)")
-        elif os.path.exists(src):
-            total += _copy(src, dst)
-            copied.append(os.path.relpath(dst, out))
-        else:
-            print(f"  not found, skipped: {src}")
+    if a.flyin is None:
+        print("  fly-in page: no default path on this machine, skipped (pass --flyin <file>)")
+    elif os.path.exists(a.flyin):
+        total += _copy(a.flyin, os.path.join(out, "flyin.html"))
+        copied.append("flyin.html")
+    else:
+        print(f"  not found, skipped: {a.flyin}")
     print(f"{len(idx['runs'])} runs: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))
           + f"; {nflow} flow files; copied {', '.join(copied) or 'nothing else'}; {total} bytes -> {out}")
-    if not os.path.exists(a.results):
-        print(f"  no results file at {a.results}: every run is pending (run analysis/probes.py)")
-    if skipped:
-        print(f"  no input and no result, left out: {', '.join(skipped)}")
-    if extra:
-        print(f"  in results.json but not in conditions.json, left out: {', '.join(extra)}")
     return 0
 
 
