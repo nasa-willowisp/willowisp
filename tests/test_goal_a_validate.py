@@ -301,3 +301,13 @@ def test_psi_only_gives_the_agent_no_simulation_results(client):
     card = ev[0][1][0]
     assert card["accepted"] and "kpi" not in card and "library" not in card and "card_library" not in card
     assert "kpi" not in out and "library" not in json.loads(out)["cards"][0]
+
+
+def test_cards_sent_as_json_text_are_read(client):
+    import json
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    cards = [{"name": "aisle", "why": "w", "edits": {"nozzle": {"xyz": [2.8, 0.3, -0.7], "aim": "+y"}, "agent": "CO2", "flow_l_s": 20}}]
+    _, ev = goal_a.run_tool("propose_setup_runs", {"cards": json.dumps(cards)}, ctx)
+    assert ev and ev[0][1][0]["accepted"]
+    text, ev = goal_a.run_tool("propose_setup_runs", {"cards": "not json"}, ctx)
+    assert ev == [] and "again" in json.loads(text)["error"]

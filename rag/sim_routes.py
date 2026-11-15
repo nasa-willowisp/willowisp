@@ -789,10 +789,11 @@ def _ask_claude(question: str, settings: dict, index: dict, levels: dict, fixed:
     client = anthropic.Anthropic(timeout=RECOMMEND_TIMEOUT_S, max_retries=0)
     ext = settings["ext"]
     cur = f"extinguisher at {ext.get('position')}" if ext and ext.get("position") else "no extinguisher"
+    # forced tool choice ("tool" / "any") is a 400 on Claude Sonnet 5.5: ask with "auto" and say so in the prompt
     msg = client.messages.create(
         model=RECOMMEND_MODEL, max_tokens=1024, system=_claude_system(index, levels, fixed),
-        tools=[_claude_tool(levels)], tool_choice={"type": "tool", "name": "propose_sweep"},
-        messages=[{"role": "user", "content": f"Question: {question or '(none)'}\nCurrent setting: {cur}"}])
+        tools=[_claude_tool(levels)], tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+        messages=[{"role": "user", "content": f"Question: {question or '(none)'}\nCurrent setting: {cur}\n\nReply by calling propose_sweep exactly once."}])
     for block in msg.content:
         if getattr(block, "type", None) == "tool_use" and getattr(block, "name", "") == "propose_sweep":
             return block.input

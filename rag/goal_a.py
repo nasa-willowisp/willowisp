@@ -593,13 +593,27 @@ def run_tool(name: str, args: dict, ctx: dict):
     if name == "propose_setup_runs":
         cards = []
         targets = targets_of(args.get("targets") if isinstance(args.get("targets"), dict) else ctx.get("targets")) or None
-        for c in (args.get("cards") or [])[:6]:
+        raw = args.get("cards") or []
+        if isinstance(raw, str):   # the model sometimes sends the list as JSON text
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                raw = []
+        for c in (raw if isinstance(raw, list) else [])[:6]:
+            if isinstance(c, str):
+                try:
+                    c = json.loads(c)
+                except ValueError:
+                    continue
             if not isinstance(c, dict):
                 continue
             v = validate(c.get("edits") or {}, ctx["lib"], ctx["presets"], targets, ctx.get("check_point"),
                          ctx.get("nearest_spot"), str(c.get("name") or "")[:60] or None)
             cards.append({"name": str(c.get("name") or "run")[:60], "why": str(c.get("why") or "")[:500], "edits": c.get("edits"),
                           "targets": targets, **v})
+        if not cards:   # nothing readable: say so, so the model calls again instead of telling the user there are cards
+            return json.dumps({"cards": [], "error": "No card could be read. Call propose_setup_runs again with 'cards' as a JSON array "
+                                                     "of objects {name, edits, why}."}), []
         if PSI_ONLY:   # no simulation results anywhere: the cards carry the setup and its geometry check only
             for c in cards:
                 for k in ("kpi", "library", "card_library", "fds_minutes"):
