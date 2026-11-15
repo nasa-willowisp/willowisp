@@ -29,9 +29,8 @@ Shared demo workspace (data/sim/store.json; one workspace for everyone, so judge
   POST /api/mir/history               {q, inv}   a question asked on Start / Ask
   POST /api/mir/conversation          {role, text, context}
   DELETE /api/mir/conversation        New chat: empties the conversation only (runs and history stay)
-  POST /api/mir/recommend             {setup} -> {goal, rows, source}   the LLM's sweep, or a default from the library
-  POST /api/mir/place                 {setup, question?} -> {candidates: [{id, xyz, aim, label, why, in_air, nearest_spot, ...}], note, source}
-                                      explicit nozzle coordinates from the LLM, checked against the voxel grid (simulation/inputs/fds_grid.npz)
+  POST /api/mir/recommend             {setup} -> {goal, rows, source}   the LLM's sweep of nozzle points, or a default from the library
+  A nozzle is a point {xyz, aim} (no preset spots). Old preset runs carry `point`, their preset's coordinate.
   GET  /api/mir/coordinates           every saved run's nozzle coordinate, for the simulation team
   GET  /api/mir/flex                  FLEX (PSI-69) droplet tests on the axes the simulation shares: O2 fraction vs diluent added beyond air
   POST /api/mir/validate              {edits, targets?, name?} -> Goal A card check (rag/goal_a.py): {accepted: true, setup, geometry,
@@ -119,7 +118,9 @@ def mir_asset(name: str):
 # ---------------------------------------------------------------- the run library
 
 FLOW_L_S = {"q2": 2, "q6": 6, "q20": 20, "q60": 60}
-LEVELS = {"spot": ["P1", "P2", "P3", "P4", "P5", "P6"], "agent": ["CO2", "N2", "He"], "flow": [2, 6, 20, 60],
+PRESET_IDS = ("P1", "P2", "P3", "P4", "P5", "P6")   # only to read old runs; never shown
+MATCH_M = 0.35   # a run's nozzle this close (same aim, other inputs equal) is the same run
+LEVELS = {"agent": ["CO2", "N2", "He"], "flow": [2, 6, 20, 60],
           "fan": [True, False], "fire": [20, 40], "discharge": ["standard", "late", "continuous"]}
 
 
@@ -195,19 +196,37 @@ def library() -> dict:
     c = _conditions()
     ext = c.get("extinguisher", {})
     lib["levels"] = LEVELS
-    lib["nozzles"] = ext.get("positions", {})
+    for r in lib["runs"]:
+        r["point"] = point_of(r.get("setup") or {})
     lib["probes"] = {p["id"]: p for p in ext.get("probes", [])}
     lib["flex"] = {k: v.get("flex") for k, v in ext.get("agents", {}).items()}
     lib["discharge"] = {"start_s": 60, "late_start_s": 150, "duration_s": 20}
     return lib
 
 
+def point_of(setup: dict) -> dict | None:
+    """The nozzle of a setup as a point {xyz, aim}: the explicit nozzle, else an old run's preset coordinate; None = no discharge."""
+    nz = setup.get("nozzle") or {}
+    pre = _presets().get(nz.get("preset") or setup.get("spot") or "") or {}
+    xyz = nz.get("xyz") or pre.get("p")
+    if not xyz:
+        return None
+    aim = nz.get("aim") if nz.get("aim") not in (None, "auto") else pre.get("dir")
+    return {"xyz": [float(v) for v in xyz], "aim": aim}
+
+
 def distance(a: dict, b: dict) -> float:
-    """How far a library run's setup is from the asked one. 0 = the exact combination."""
+    """How far a library run's setup is from the asked one. 0 = the same run (nozzle within MATCH_M, same aim)."""
     d = 0.0
-    if (a.get("spot") or None) != (b.get("spot") or None):
+    pa, pb = point_of(a), point_of(b)
+    if (pa is None) != (pb is None):
         d += 10
-    if a.get("spot") and b.get("spot"):
+    if pa and pb:
+        g = math.dist(pa["xyz"], pb["xyz"])
+        if g > MATCH_M:
+            d += 3 + 4 * g
+        if pa["aim"] != pb["aim"]:
+            d += 2
         if a.get("agent") != b.get("agent"):
             d += 3
         fa, fb = a.get("flow") or 20, b.get("flow") or 20
@@ -275,13 +294,17 @@ def _seed() -> dict:
                      "exact": d == 0, "sweep": sweep, "seed": True})
         return runs[-1]
     base = {"fan": True, "fire": 20, "discharge": "standard"}
-    add("EXP1", {"spot": "P1", "agent": "CO2", "flow": 20, **base})
-    add("EXP2", {"spot": "P5", "agent": "CO2", "flow": 20, **base})
+    pre = _presets()
+    def pt(k):   # the stage-1 sweep's positions, as points
+        return {"xyz": list(pre[k]["p"]), "aim": pre[k]["dir"], "label": f"({', '.join(f'{v:.2f}' for v in pre[k]['p'])}) {pre[k]['dir']}"} if k in pre else None
+    add("EXP1", {"nozzle": pt("P1"), "agent": "CO2", "flow": 20, **base})
+    add("EXP2", {"nozzle": pt("P5"), "agent": "CO2", "flow": 20, **base})
     sw = {"id": "s_" + uuid.uuid4().hex[:8], "name": "pos-sweep", "kind": "sweep", "status": "done", "progress": 1,
-          "created": _now() - 1800, "goal": "Which nozzle spot puts the most agent on the Kvant-1 jet fire for the least CO₂ at the crew: control plus P1–P6, CO₂ at 20 L/s.",
+          "created": _now() - 1800, "goal": "Which nozzle point puts the most agent on the Kvant-1 jet fire for the least CO₂ at the crew: control plus six points, CO₂ at 20 L/s.",
           "children": [], "seed": True}
-    for spot in [None, "P1", "P2", "P3", "P4", "P5", "P6"]:
-        child = add(f"pos-sweep · {spot or 'control'}", {"spot": spot, "agent": "CO2" if spot else None, "flow": 20 if spot else None, **base}, sweep=sw["id"])
+    for spot in [None, *PRESET_IDS]:
+        nz = pt(spot) if spot else None
+        child = add(f"pos-sweep · {nz['label'] if nz else 'control'}", {"nozzle": nz, "agent": "CO2" if nz else None, "flow": 20 if nz else None, **base}, sweep=sw["id"])
         sw["children"].append(child["id"])
     runs.append(sw)
     return {"runs": runs, "history": [], "conversation": [], "seeded": _now()}
@@ -321,11 +344,11 @@ class Nozzle(BaseModel):
     aim: str = Field("auto", pattern=r"^(auto|[+-][xyz])$")
     label: str | None = Field(None, max_length=80)
     source: str | None = Field(None, max_length=80)
-    preset: str | None = Field(None, max_length=4)   # a preset spot aimed another way: the spot it sits at
+    preset: str | None = Field(None, max_length=4)   # old stored runs only: a preset spot aimed another way
 
 
 class Setup(BaseModel):
-    spot: str | None = None          # the library preset the run is matched to (P1–P6), or None for no discharge
+    spot: str | None = None          # old stored runs only (a preset id); new runs send `nozzle`
     agent: str | None = None
     flow: float | None = None        # L/s, any value within conditions.json agent_inputs bounds
     start_s: float | None = None     # Goal A discharge start, s after ignition
@@ -334,7 +357,7 @@ class Setup(BaseModel):
     discharge: str = "standard"      # "continuous" for Goal A runs (from ignition to the end)
     hatch: str = Field("open", pattern="^(open|closed)$")   # the core-module hatch (Goal A response mode "hatch_closed")
     mode: str | None = Field(None, pattern="^(discharge|none|fan_off|hatch_closed)$")
-    nozzle: Nozzle | None = None     # the exact coordinate asked for, when one was placed; the library match uses `spot`
+    nozzle: Nozzle | None = None     # the nozzle point; None (and no spot) = no discharge. The library match uses its coordinates
 
 
 class NewRun(BaseModel):
@@ -347,14 +370,15 @@ class NewRun(BaseModel):
 
 
 def _check(s: Setup):
-    if s.spot is not None and s.spot not in LEVELS["spot"]:
+    if s.spot is not None and s.spot not in PRESET_IDS:
         raise HTTPException(400, f"unknown spot {s.spot}")
     from . import goal_a
     sch = goal_a.schema()
     flow = next(i for i in sch["inputs"] if i["key"] == "flow_l_s")
-    if s.spot is not None and s.agent not in sch["agents"]:
+    has = s.nozzle is not None or s.spot is not None
+    if has and s.agent not in sch["agents"]:
         raise HTTPException(400, f"unknown agent {s.agent}: one of {', '.join(sch['agents'])}")
-    if s.spot is not None and (s.flow is None or not flow["min"] <= s.flow <= flow["max"]):
+    if has and (s.flow is None or not flow["min"] <= s.flow <= flow["max"]):
         raise HTTPException(400, f"flow must be {flow['min']:g}-{flow['max']:g} L/s")
     if s.fire not in LEVELS["fire"] or s.discharge not in LEVELS["discharge"]:
         raise HTTPException(400, "fire must be 20 or 40 kW; discharge standard, late or continuous")
@@ -519,20 +543,21 @@ class RecommendReq(BaseModel):
 
 
 def _default_sweep(setup: dict, lib: dict) -> dict:
-    """Agent x flow at the two spots that put the most agent on the jet so far (stage 1), fan and fire as set."""
-    spots = sorted([r for r in lib["runs"] if r["setup"].get("spot") and r["metrics"].get("agent_at_jet") is not None],
-                   key=lambda r: -r["metrics"]["agent_at_jet"])
+    """Agent x flow at the two nozzle points that put the most agent on the jet so far (stage 1), fan and fire as set."""
     best = []
-    for r in spots:
-        if r["setup"]["spot"] not in best:
-            best.append(r["setup"]["spot"])
+    for r in sorted([r for r in lib["runs"] if r.get("point") and r["metrics"].get("agent_at_jet") is not None],
+                    key=lambda r: -r["metrics"]["agent_at_jet"]):
+        if r["point"] not in best:
+            best.append(r["point"])
         if len(best) == 2:
             break
-    best = best or ["P2", "P5"]
+    if not best:
+        best = [p for p in (point_of({"spot": "P2"}), point_of({"spot": "P5"})) if p]
     flow = setup.get("flow") or 20
-    rows = [{"spot": s, "agent": a, "flow": flow, "fan": setup.get("fan", True), "fire": setup.get("fire", 20), "discharge": "standard"}
-            for s in best for a in LEVELS["agent"]]
-    return {"goal": f"Find the agent that works best at the two strongest spots so far, {best[0]} and {best[1]}, at {flow} L/s.",
+    lab = lambda p: f"({', '.join(f'{v:.2f}' for v in p['xyz'])}) {p['aim']}"
+    rows = [{"nozzle": {**p, "label": lab(p)}, "agent": a, "flow": flow, "fan": setup.get("fan", True), "fire": setup.get("fire", 20), "discharge": "standard"}
+            for p in best for a in LEVELS["agent"]]
+    return {"goal": "Find the agent that works best at the two strongest nozzle points so far, " + " and ".join(lab(p) for p in best) + f", at {flow} L/s.",
             "rows": rows, "source": "default sweep from the library (the LLM was not asked)"}
 
 
@@ -561,14 +586,30 @@ def _first_json(text: str) -> dict:
 
 
 RECOMMEND_PROMPT = """You design a small CFD sweep for an inert-gas extinguisher in NASA FDS, in the Mir Kvant-1 1997 fire scene.
-Only these levels exist in the precomputed run library (nothing else can run):
-- spot (nozzle position): P1 co-flow ring, P2 upstream bracket (with the fan), P3 floor, P4 opposed panel, P5 downstream bracket (against the fan), P6 fan duct (floods the cabin)
-- agent: CO2, N2, He   - flow (L/s): 2, 6, 20, 60   - fan: true/false   - fire (kW): 20, 40   - discharge: "standard" (30 s after ignition) or "late" (120 s after)
-Stage-1 finding (CO2 at 20 L/s): agent fraction reaching the fuel jet was P2 0.40, P5 0.36, P1 0.24, P3 0.06, P4 0.00, P6 0.00; crew-side CO2 at the core hatch
-was lowest for P2 (0.033) and worst for P6 (0.141). No run showed extinction yet.
+Coordinates: metres, x along Kvant-1 from the core hatch (x = 0) toward Soyuz, y left looking aft, z up. The fire is a jet from the
+TGK unit at (2.8, 1.0, -0.9) blowing -y; the cabin fan blows +x from the core hatch, where the crew is.
+A nozzle is a point {{"xyz": [x, y, z], "aim": "+x"}} (aim one of +x -x +y -y +z -z). Only runs that already exist can be shown, so use the
+nozzle points of the finished runs below (a point within 0.35 m with the same aim is the same run):
+{runs}
+Other levels: agent CO2, N2, He; flow (L/s) 2, 6, 20, 60; fan true/false; fire (kW) 20, 40; discharge "standard" (30 s after ignition) or "late" (120 s after).
 The user's current setup: {setup}. {question}
 Propose 4 to 8 runs that answer one clear question, varying as few knobs as possible. Keep the goal to one short sentence. Reply with JSON only, no code fence:
-{{"goal": "<one sentence, what the sweep is for>", "rows": [{{"spot": "P2", "agent": "CO2", "flow": 20, "fan": true, "fire": 20, "discharge": "standard"}}, ...]}}"""
+{{"goal": "<one sentence, what the sweep is for>", "rows": [{{"xyz": [2.1, 0.95, -0.95], "aim": "+x", "agent": "CO2", "flow": 20, "fan": true, "fire": 20, "discharge": "standard"}}, ...]}}"""
+
+
+def _run_points(lib: dict) -> str:
+    seen, out = set(), []
+    for r in lib["runs"]:
+        p, m = r.get("point"), r.get("metrics") or {}
+        if not p or m.get("agent_at_jet") is None:
+            continue
+        key = (tuple(p["xyz"]), p["aim"])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(f"- ({', '.join(f'{v:g}' for v in p['xyz'])}) aim {p['aim']}: {r['setup'].get('agent')} {r['setup'].get('flow')} L/s gave "
+                   f"{m['agent_at_jet']} agent at the jet, {m.get('crew_co2')} CO2 at the crew")
+    return "\n".join(out[:24]) or "- none"
 
 
 @router.post("/api/mir/recommend")
@@ -583,12 +624,15 @@ def api_recommend(req: RecommendReq, request: Request):
             msg = client.messages.create(
                 model=config.LLM_MODEL, max_tokens=4000,
                 messages=[{"role": "user", "content": RECOMMEND_PROMPT.format(
-                    setup=json.dumps(setup), question=f"They asked: {req.question}" if req.question else "")}])
+                    runs=_run_points(lib), setup=json.dumps(setup), question=f"They asked: {req.question}" if req.question else "")}])
             text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
             out = _first_json(text)
             rows = []
             for r in out.get("rows", [])[:12]:
-                s = Setup(spot=r.get("spot"), agent=r.get("agent"), flow=int(r.get("flow") or 20), fan=bool(r.get("fan", True)),
+                xyz, aim = r.get("xyz"), str(r.get("aim") or "")
+                nz = Nozzle(xyz=[float(v) for v in xyz][:3], aim=aim, label=f"({', '.join(f'{float(v):.2f}' for v in xyz)}) {aim}",
+                            source="recommended sweep") if isinstance(xyz, list) and len(xyz) == 3 and re.fullmatch(r"[+-][xyz]", aim) else None
+                s = Setup(nozzle=nz, agent=r.get("agent") if nz else None, flow=int(r.get("flow") or 20) if nz else None, fan=bool(r.get("fan", True)),
                           fire=int(r.get("fire") or 20), discharge=str(r.get("discharge") or "standard"))
                 _check(s)
                 rows.append(s.model_dump())
@@ -659,112 +703,27 @@ def check_point(xyz: list[float]) -> dict:
 
 
 def _presets() -> dict:
-    """The six preset spots with their coordinates (rag/static/mir/scene.json, the same data the 3D view draws)."""
+    """The six old preset spots with their coordinates (rag/static/mir/scene.json): only to read old runs as points."""
     try:
         return json.loads((MIR / "scene.json").read_text())["nozzles"]
     except Exception:  # noqa: BLE001
         return {}
 
 
-def nearest_spot(xyz) -> tuple[str | None, float]:
-    best, bd = None, math.inf
-    for k, n in _presets().items():
-        d = math.dist(xyz, n["p"])
-        if d < bd:
-            best, bd = k, d
-    return best, round(bd, 2)
-
-
-PLACE_PROMPT = """You place a fire-extinguisher nozzle in a CFD model (NASA FDS) of Mir's Kvant-1 module during the 1997 oxygen-candle fire.
-Coordinate frame: {frame}.
-Scene (bounding boxes of every part, metres): {scene}
-The fire: a jet from the TGK unit's room-facing end at about (2.8, 1.0, -0.9), blowing toward -y (across the aisle). The cabin fan supplies 0.1 m3/s at x = 0, z 0.5-0.7, blowing +x.
-The free cabin is a body of revolution about the x axis: in the lab compartment (x about 1.5 to 4.5) the inner radius is about 1.9 m before the equipment banks, about 1.3 m inside them; the equipment banks fill the floor (z below about -1.3), the ceiling (z above about 1.2), the left wall (y above about 1.4) and the right wall (y below about -1.45).
-Preset spots already in the run library, with what stage 1 measured (CO2 at 20 L/s; agent fraction reaching the fuel jet / CO2 at the core hatch where the crew was):
-{presets}
-The user's current setup: {setup}. {question}
-Propose 3 candidate nozzle coordinates in open cabin air, each a different idea (for example: upstream of the jet with the fan, a co-flow position, or a crew-protecting position). Each needs the exact xyz in metres (two decimals), the direction it blows (one of +x -x +y -y +z -z; FDS vents face an axis), a short label and one sentence why, using the stage-1 numbers where they apply. Prefer points 0.3-0.8 m from the jet; stay out of the equipment banks.
-Reply with JSON only, no code fence:
-{{"candidates": [{{"id": "C1", "xyz": [2.1, 0.95, -0.95], "aim": "+x", "label": "upstream bracket, lower", "why": "..."}}, ...], "note": "one sentence on the trade-off"}}"""
-
-
-class PlaceReq(BaseModel):
-    setup: Setup
-    question: str | None = Field(None, max_length=600)
-
-
-def _default_candidates(setup: dict) -> list[dict]:
-    pre = _presets()
-    picks = [("P2", "+x"), ("P5", "-x"), ("P1", "-y")]
-    return [{"id": f"C{i}", "xyz": list(pre[k]["p"]), "aim": aim, "label": pre[k]["label"], "why": pre[k]["about"]}
-            for i, (k, aim) in enumerate(picks, 1) if k in pre]
-
-
-@router.post("/api/mir/place")
-def api_place(req: PlaceReq, request: Request):
-    from . import geometry
-    setup = req.setup.model_dump()
-    client = state.get("client")
-    local = not request.headers.get("x-forwarded-for") and request.client and \
-        request.client.host in ("127.0.0.1", "::1", state.get("host"))
-    pre = _presets()
-    stage = {r["setup"].get("spot"): r["metrics"] for r in library()["runs"] if r["setup"].get("spot")}
-    presets = "\n".join(f"- {k} {n['label']}: xyz {n['p']}, blows {n['dir']}; {n['about']}"
-                        + (f"; stage 1: {stage[k]['agent_at_jet']} at the jet, {stage[k]['crew_co2']} CO2 at the crew" if k in stage and stage[k].get("agent_at_jet") is not None else "")
-                        for k, n in pre.items())
-    scene = {}
-    try:
-        sc = geometry.scene(); scene = {p["name"]: {"x": p["x"], "y": p["y"], "z": p["z"], "role": p["role"]} for p in sc["parts_bounding_boxes"] if p["role"] != "gas"}
-    except Exception:  # noqa: BLE001
-        pass
-    cands, note, source = [], "", ""
-    if client and (local or allow_live(client_ip(request)) is None):
-        try:
-            msg = client.messages.create(
-                model=config.LLM_MODEL, max_tokens=4000,
-                messages=[{"role": "user", "content": PLACE_PROMPT.format(
-                    frame=FRAME, scene=json.dumps(scene, separators=(",", ":")), presets=presets, setup=json.dumps(setup),
-                    question=f"They asked: {req.question}" if req.question else "")}])
-            text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
-            out = _first_json(text)
-            for i, c in enumerate(out.get("candidates", [])[:5], 1):
-                xyz = [float(v) for v in c.get("xyz", [])][:3]
-                if len(xyz) != 3:
-                    continue
-                aim = str(c.get("aim") or "auto")
-                cands.append({"id": str(c.get("id") or f"C{i}")[:4], "xyz": xyz, "aim": aim if re.fullmatch(r"[+-][xyz]|auto", aim) else "auto",
-                              "label": str(c.get("label") or f"candidate {i}")[:80], "why": str(c.get("why") or "")[:400]})
-            note = str(out.get("note") or "")[:300]
-            source = "proposed by Claude" if cands else "the LLM's reply could not be read as coordinates · showing the three preset spots"
-        except Exception as e:  # noqa: BLE001
-            source = f"the LLM call failed ({str(e)[:100]}) · showing the three preset spots"
-    else:
-        source = "the LLM was not asked · showing the three preset spots"
-    if not cands:
-        cands = _default_candidates(setup)
-    for c in cands:
-        chk = check_point(c["xyz"])
-        c.update(chk)
-        c["nearest_spot"], c["nearest_spot_m"] = nearest_spot(c["xyz"])
-        c["frame"] = FRAME
-    return {"candidates": cands, "note": note, "source": source, "frame": FRAME}
-
-
 @router.get("/api/mir/coordinates")
 def api_coordinates():
-    """Every saved run with its nozzle: the explicit coordinate when one was placed, else the preset's coordinate."""
-    pre = _presets()
+    """Every saved run with its nozzle point (old preset runs: the preset's coordinate)."""
     with _lock:
         data = _load()
     rows = []
     for r in data["runs"]:
-        if r["kind"] != "run" or not r["setup"].get("spot"):
+        p = point_of(r["setup"]) if r["kind"] == "run" else None
+        if not p:
             continue
-        s = r["setup"]; nz = s.get("nozzle"); p = pre.get(s["spot"], {})
+        s = r["setup"]; nz = s.get("nozzle") or {}
         rows.append({"run": r["name"], "id": r["id"], "created": r["created"], "agent": s.get("agent"), "flow_l_s": s.get("flow"), "fan": s.get("fan", True),
                      "fire_kw": s.get("fire", 20), "discharge": s.get("discharge", "standard"), "library_run": r.get("library_run"),
-                     "xyz": (nz or {}).get("xyz") or p.get("p"), "aim": (nz or {}).get("aim") or p.get("dir"), "preset": s["spot"],
-                     "explicit": bool(nz), "label": (nz or {}).get("label") or p.get("label")})
+                     "xyz": p["xyz"], "aim": p["aim"], "label": nz.get("label")})
     return {"frame": FRAME, "runs": rows}
 
 
@@ -828,11 +787,46 @@ def api_flex():
 
 # ---------------------------------------------------------------- Goal A: the agent's setup cards (rag/goal_a.py)
 
+def sim_team_runs() -> list[dict]:
+    """The simulation team's finished v4.1 runs (rag/sim_routes.py index) as Goal A evidence runs, by their nozzle xyz.
+    Their discharge is a burst and their fan flow differs, so they never match a Goal A setup exactly."""
+    try:
+        from . import sim_routes
+        idx, mock = sim_routes.load_index()
+    except Exception:  # noqa: BLE001 - no sim bundle: our library only
+        return []
+    if mock:
+        return []
+    out = []
+    for r in idx.get("runs", []):
+        if r.get("status") != "done" or not isinstance(r.get("metrics"), dict):
+            continue
+        p, m = r.get("params") or {}, r["metrics"]
+        if p.get("atmosphere", "cabin") != "cabin" or (p.get("hrr_kw") or 20) != 20:
+            continue
+        e = p.get("ext") or {}
+        pos = (idx.get("positions") or {}).get(e.get("position") or "") or {}
+        xyz = e.get("xyz") or pos.get("xyz_m")
+        nz = {"xyz": [float(v) for v in xyz], "aim": e.get("aim") or pos.get("aim")} if e and xyz else None
+        setup = {"nozzle": nz, "agent": e.get("agent") if nz else None, "flow": e.get("flow_l_s") if nz else None,
+                 "start_s": e.get("start_s"), "fan": p.get("fan_on", True) is not False, "fire": 20}
+        dur = e.get("duration_s")
+        out.append({"id": "v41_" + str(r.get("id")), "sim_team": True, "setup": setup, "stage": "simulation team v4.1 library",
+                    "timing": "v4.1 model: " + (f"burst at {e.get('start_s')} s for {dur} s" if nz and dur else "continuous" if nz else "none"),
+                    "metrics": _metrics({**m, "extinguisher": {**m, "position": "v41" if nz else None,
+                                                               "t_out_after_discharge_s": m.get("t_out_after_discharge_s"),
+                                                               "mean_hrr_after_discharge_kw": m.get("mean_hrr_after_discharge_kw")}})})
+    return out
+
+
 def goal_a_ctx(targets: dict | None = None, lib: dict | None = None) -> dict:
     """Everything rag.goal_a needs from the simulation side: library, presets, the geometry check, FLEX points."""
     ext = _conditions().get("extinguisher", {})
-    return {"lib": lib or library(), "presets": _presets(), "targets": targets, "check_point": check_point,
-            "nearest_spot": nearest_spot, "flex_points": flex_points(),
+    lib = lib or library()
+    if lib is not None and not any(r.get("sim_team") for r in lib.get("runs", [])):
+        lib = {**lib, "runs": list(lib.get("runs", [])) + sim_team_runs()}
+    return {"lib": lib, "presets": _presets(), "targets": targets, "check_point": check_point,
+            "flex_points": flex_points(),
             "flex_notes": {k: v.get("flex") for k, v in ext.get("agents", {}).items()}}
 
 
@@ -846,7 +840,7 @@ class ValidateReq(BaseModel):
 def api_validate(req: ValidateReq):
     from . import goal_a
     c = goal_a_ctx(req.targets)
-    return goal_a.validate(req.edits, c["lib"], c["presets"], req.targets, c["check_point"], c["nearest_spot"], req.name)
+    return goal_a.validate(req.edits, c["lib"], c["presets"], req.targets, c["check_point"], req.name)
 
 
 class KpiReq(BaseModel):

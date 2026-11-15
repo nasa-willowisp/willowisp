@@ -124,7 +124,7 @@ def _url_s(devices):
 def test_sample_bundle_first_visit_seeds_p5_and_opens_it():
     out = _main(_served(SAMPLE))
     jobs = out["jobs"]
-    assert [(j["name"], j["status"], j["run"]) for j in jobs] == [("P5 · CO₂ 20", "done", "ext360_P5")]
+    assert [(j["name"], j["status"], j["run"]) for j in jobs] == [("(3.30, 1.10, -0.70) m · -x · CO₂ 20", "done", "ext360_P5")]
     assert jobs[0]["devices"]["ext"]["position"] == "P5"
     # the seeded run is open: its id is in the URL and the workbench shows it
     assert out["job"] == jobs[0]["id"] and out["run"] == "ext360_P5"
@@ -136,7 +136,7 @@ def test_sample_bundle_first_visit_seeds_p5_and_opens_it():
 def test_full_bundle_seeds_one_entry_per_run_and_opens_the_first():
     out = _main(_full())
     names = [j["name"] for j in out["jobs"]]
-    assert names == ["Control"] + [f"P{i} · CO₂ 20" for i in range(1, 8)]
+    assert len(names) == 8 and names[0] == "Control" and names[1].startswith("(")   # a point, not a preset id (the stub bundle has one point for all, so a clashing name falls back to the run id)
     assert all(j["status"] == "done" for j in out["jobs"])
     assert [j["run"] for j in out["jobs"]] == ["ext360_control"] + [f"ext360_P{i}" for i in range(1, 8)]
     assert out["job"] == out["jobs"][0]["id"] and out["bench"] == ["ext360_control"]
@@ -185,4 +185,4 @@ def test_job_param_is_not_seeded():
 
 def test_question_from_start_still_seeds():
     out = _main(_served(SAMPLE), search="?q=what%20happens")
-    assert [j["name"] for j in out["jobs"]] == ["P5 · CO₂ 20"] and out["bench"] == ["ext360_P5"]
+    assert [j["name"] for j in out["jobs"]] == ["(3.30, 1.10, -0.70) m · -x · CO₂ 20"] and out["bench"] == ["ext360_P5"]

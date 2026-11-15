@@ -40,6 +40,8 @@
     ".mqa-explore{display:inline-block;padding:5px 11px;border:1px solid var(--accent-line);border-radius:8px;color:var(--ink);text-decoration:none;font-weight:600;background:var(--accent-soft)}",
     ".mqa-explore:hover{border-color:var(--accent)}.mqa-explore:focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
     ".mqa-foot{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;border-top:1px solid var(--line)}",
+    ".mqa-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}.mqa-meta .mqa-ctx{min-width:0}.mqa-meta .mqa-rp{flex:none;margin-left:auto}",
+    ".mqa-av{min-width:0}",
     ".mqa-ctx{align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 11.5px/20px var(--mono,monospace);padding:0 9px;border-radius:999px;border:1px solid var(--line-2);background:var(--sunk);color:var(--ink-2)}",
     ".mqa-form{display:flex;align-items:flex-end;gap:6px;padding:4px 4px 4px 12px;border:1px solid var(--line-2);border-radius:20px;background:var(--sunk)}",
     ".mqa-form:focus-within{border-color:var(--accent-line)}",
@@ -162,13 +164,15 @@
     el.innerHTML =
       '<div class="mqa">' +
       '<div class="mqa-thread" aria-live="polite"></div>' +
-      '<div class="mqa-foot"><span class="mqa-ctx" hidden></span>' +
+      '<div class="mqa-foot"><div class="mqa-meta"><span class="mqa-ctx" hidden></span><span class="mqa-rp"></span></div>' +
       '<form class="mqa-form"><textarea rows="1" maxlength="1500" aria-label="Question" placeholder="Ask a follow-up…"></textarea>' +
       '<button class="mqa-btn" type="submit" aria-label="Ask">↑</button></form></div>' +
       "</div>";
     var form = el.querySelector("form"), ta = el.querySelector("textarea"),
         thread = el.querySelector(".mqa-thread"), chip = el.querySelector(".mqa-ctx");
     var ctrl = null, seq = 0, saved = [];
+    var AV = function () { return window.AnswerViz || null; };
+    if (AV()) { try { AV().replayControl(el.querySelector(".mqa-rp")); } catch (e) { console.error(e); } }
 
     function settings() {
       try { return opts.getSettings ? opts.getSettings() : null; } catch (e) { return null; }
@@ -190,7 +194,7 @@
     // One turn's DOM: question bubble, status, answer, error, folded sources, Explore data.
     function turnEl(question) {
       var t = document.createElement("div"); t.className = "mqa-turn";
-      t.innerHTML = '<div class="mqa-q"></div><div class="mqa-status" hidden></div><div class="mqa-ans"></div>' +
+      t.innerHTML = '<div class="mqa-q"></div><div class="mqa-status" hidden></div><div class="mqa-ans"></div><div class="mqa-av"><div class="mqa-badge"></div><div class="mqa-path" hidden></div><div class="mqa-trace" hidden></div><div class="av-bar mqa-pinbar"></div></div>' +
         '<details class="mqa-src" hidden><summary></summary><ol></ol></details>';
       t.querySelector(".mqa-q").textContent = question;
       thread.appendChild(t);
@@ -211,6 +215,17 @@
       a.innerHTML = text ? render(text) : "";
       linkCitations(a, sources);
     }
+    // the answer-path diagram, trace, badge and pin button of a turn (AnswerViz, answer_viz.js); each piece is optional
+    function drawPath(t, spec, cards) { var a = AV(); if (a && spec) { try { a.path(t.querySelector(".mqa-path"), spec, cards); } catch (e) { console.error(e); } } }
+    function drawTrace(t, steps) { var a = AV(); if (a && steps && steps.length) { try { a.trace(t.querySelector(".mqa-trace"), steps); } catch (e) { console.error(e); } } }
+    function drawBadge(t, on) {
+      var a = AV(), b = t.querySelector(".mqa-badge");
+      if (a && on && b && !b.firstChild) { try { a.badge(b, "No PSI evidence"); } catch (e) { console.error(e); } }
+    }
+    function drawPin(t, turn) {
+      var a = AV(), bar = t.querySelector(".mqa-pinbar");
+      if (a && turn && turn.id && bar && !bar.firstChild) { try { a.pinButton(bar, turn, store); } catch (e) { console.error(e); } }
+    }
     function drawError(t, msg, question) {
       var d = document.createElement("div"); d.className = "mqa-err"; d.textContent = msg;
       var b = document.createElement("button"); b.type = "button"; b.className = "mqa-retry"; b.textContent = "Retry";
@@ -229,6 +244,10 @@
       drawAnswer(t, rec.text || "", sources);
       if (rec.error) drawError(t, rec.error, rec.q);
       if (rec.text && rec.href) drawLink(t, rec.href);
+      drawPath(t, rec.path, rec.cards);
+      drawTrace(t, rec.trace);
+      drawBadge(t, rec.noPsi);
+      if (rec.text) drawPin(t, rec.turn);
       if (opts.renderCards && Array.isArray(rec.cards) && rec.cards.length) { try { opts.renderCards(t, rec.cards); } catch (e) { console.error(e); } }
     }
 
@@ -247,13 +266,15 @@
       thread.scrollTop += t.getBoundingClientRect().top - thread.getBoundingClientRect().top - 8;   // the new turn at the top, page not scrolled
 
       var text = "", sources = [], studies = [], cards = [], paintQueued = false;
+      var turn = null, pathSpec = null, steps = [], noPsi = false;
       function paint() { paintQueued = false; if (live()) drawAnswer(t, text, sources); }
       function dropStatus() { if (statusEl.parentNode) statusEl.remove(); }
       function setSources(list) { sources = Array.isArray(list) ? list : []; drawSources(t, sources); if (text) paint(); }
       var errors = [];
       function fail(msg) { dropStatus(); errors.push(msg); drawError(t, msg, question); }
       function save(href) {
-        saved.push({ q: question, text: text, sources: sources, error: errors.join(" "), href: href || "", cards: cards });
+        saved.push({ q: question, text: text, sources: sources, error: errors.join(" "), href: href || "", cards: cards,
+          path: pathSpec, trace: steps, noPsi: noPsi, turn: turn });
         store();
       }
       var on = {
@@ -266,13 +287,28 @@
           if (!paintQueued) { paintQueued = true; requestAnimationFrame(paint); }
         },
         chart: function (d) {
-          if (live() && d && d.type === "answer_path") studies = (d.studies || []).map(function (u) { return u && u.id; }).filter(Boolean);
+          if (live() && d && d.type === "answer_path") {
+            studies = (d.studies || []).map(function (u) { return u && u.id; }).filter(Boolean);
+            pathSpec = d; drawPath(t, d, cards);
+          }
         },
+        turn: function (d) { if (live() && d && d.id) turn = { id: d.id, key: d.key, pinned: !!d.pinned }; },
+        trace: function (d) { if (live() && d) { steps.push(d); drawTrace(t, steps); } },
+        sendback: function () {   // the model is asked again: drop the text streamed so far, keep the sources
+          if (!live()) return;
+          text = "";
+          drawAnswer(t, "", sources);
+          statusEl.textContent = "checking PSI evidence\u2026"; statusEl.hidden = false;
+          t.insertBefore(statusEl, t.querySelector(".mqa-ans"));
+        },
+        no_psi: function () { if (live()) { noPsi = true; drawBadge(t, true); } },
         setup_runs: function (d) {
-          if (!live() || !opts.renderCards) return;
+          if (!live()) return;
+          if (!opts.renderCards) { cards = Array.isArray(d) ? d : []; drawPath(t, pathSpec, cards); return; }
           cards = Array.isArray(d) ? d : [];
           dropStatus();
           try { opts.renderCards(t, cards); } catch (e) { console.error(e); }
+          drawPath(t, pathSpec, cards);
         },
         error: function (d) { if (live()) fail(typeof d === "string" ? d : "The answer failed."); }
       };
@@ -292,6 +328,7 @@
             paint();
             href = explore({ text: text, sources: sources, studies: studies });
             drawLink(t, href);
+            drawPin(t, turn);
           }
           save(href);
         }, function (e) {

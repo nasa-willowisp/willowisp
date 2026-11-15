@@ -155,7 +155,7 @@
     const badge = !ext ? `<span class="mir-badge none">No discharge</span>`
       : o ? `<span class="mir-badge ${o.badge}">${esc(o.label)}</span>` : "";
     return `<div class="mir-row">${badge}${opts.mock ? '<span class="mir-badge mock">Synthetic data</span>' : ""}</div>
-      <h3>${esc(opts.title || run.label || run.id)}</h3>
+      <h3>${esc(opts.title || SimState.runLabel(run))}</h3>
       <div class="mir-kv">${tiles(run)}</div>`;
   }
 

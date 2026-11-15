@@ -19,7 +19,7 @@ T0 = T_IGN + 30.0                                                  # default sta
 
 
 def setup(**kw):
-    s = {"nozzle": {"spot": "P5", "xyz": None, "aim": "-x"}, "agent": "CO2", "flow_l_s": 20,
+    s = {"nozzle": {"xyz": [3.3, 0.95, -0.95], "aim": "-x"}, "agent": "CO2", "flow_l_s": 20,
          "mode": "discharge", "fan_on": True, "hatch": "open", "timing": "continuous"}
     s.update(kw)
     return s
@@ -83,19 +83,10 @@ def test_inconsistent_setup_refused(tmp_path):
         build(tmp_path, setup(agent="Kr"))
 
 
-def test_preset_nozzle_uses_existing_path(tmp_path):
-    L = build(tmp_path, setup())
-    v = agent_vents(L)
-    assert len(v) == 1 and "P5 downstream bracket (-x)" in v[0]
-    b = xb(v[0])
-    assert b[0] == b[1]                                           # a plane normal to x
-    assert any("nozzle bracket" in ln for ln in L)
-
-
 def test_explicit_nozzle_cell_and_direction(tmp_path):
     for aim, axis, sgn in (("+x", 0, 1), ("-x", 0, -1), ("+y", 1, 1), ("-z", 2, -1)):
         pt = [2.57, 0.31, -0.83]
-        L = build(tmp_path, setup(nozzle={"spot": None, "xyz": pt, "aim": aim}))
+        L = build(tmp_path, setup(nozzle={"xyz": pt, "aim": aim}))
         (vent,) = agent_vents(L)
         assert "explicit nozzle (2.57,0.31,-0.83) aim " + aim in vent
         b = xb(vent)
@@ -114,22 +105,19 @@ def test_explicit_nozzle_cell_and_direction(tmp_path):
 
 
 def test_explicit_nozzle_outside_fire_zone_uses_screening_cell(tmp_path):
-    L = build(tmp_path, setup(nozzle={"spot": None, "xyz": [1.0, 0.1, 0.1], "aim": "+x"}))
+    L = build(tmp_path, setup(nozzle={"xyz": [1.0, 0.1, 0.1], "aim": "+x"}))
     b = xb(agent_vents(L)[0])
     assert b[3] - b[2] == pytest.approx(0.2) and b[5] - b[4] == pytest.approx(0.2)
 
 
-def test_preset_with_other_aim_becomes_explicit(tmp_path):
-    L = build(tmp_path, setup(nozzle={"spot": "P2", "xyz": None, "aim": "+z"}))
-    (vent,) = agent_vents(L)
-    assert "explicit nozzle" in vent and "aim +z" in vent
-    b = xb(vent)
-    assert b[4] == b[5]
+def test_spot_only_nozzle_is_refused(tmp_path):
+    with pytest.raises(ValueError):
+        build(tmp_path, setup(nozzle={"spot": "P5", "xyz": None, "aim": "-x"}))
 
 
 def test_nozzle_pointing_into_a_wall_is_refused(tmp_path):
     with pytest.raises(ValueError):
-        build(tmp_path, setup(nozzle={"spot": None, "xyz": [2.5, 2.15, 0.0], "aim": "+y"}))
+        build(tmp_path, setup(nozzle={"xyz": [2.5, 2.15, 0.0], "aim": "+y"}))
 
 
 @pytest.mark.parametrize("fan_on,present", [(True, True), (False, False)])

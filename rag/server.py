@@ -34,6 +34,7 @@ import os
 import subprocess
 import threading
 import time
+import uuid
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from functools import lru_cache
@@ -61,6 +62,9 @@ _search_lock = threading.Lock()  # the embedder / Chroma client are shared; keep
 # instantly and cost nothing. Live (uncached) questions are rate-limited per visitor and per day,
 # so a public link cannot run up the API bill.
 CACHE_DIR = config.DATA / "answer_cache"
+PIN_DIR = config.DATA / "pins"   # pinned answers for the demo video (git-ignored data/), replayed with replay mode on
+RECENT: dict = {}                 # turn id -> the recorded answer (question, context, timed events), the last 50
+REPLAY = {"on": os.environ.get("WILLOWISP_REPLAY", "") not in ("", "0", "false")}
 LIMIT_PER_IP_HOUR = int(os.environ.get("WW_LIMIT_PER_IP_HOUR", "15"))
 LIMIT_PER_DAY = int(os.environ.get("WW_LIMIT_PER_DAY", "250"))
 _rate_lock = threading.Lock()
@@ -204,6 +208,7 @@ class GoalContext(BaseModel):
     goal: str = Field("A", pattern="^A$")
     targets: dict | None = None
     setup: dict | None = None
+    history: list[dict] | None = Field(None, max_length=20)   # recent conversation turns {role, text}: goals stated earlier
 
 
 class AskRequest(BaseModel):
@@ -281,6 +286,23 @@ def ask(req: AskRequest, request: Request):
     if inv and inv not in known:
         raise HTTPException(400, f"unknown investigation {inv}")
 
+    pkey = pin_key(req)
+    pin = PIN_DIR / f"{pkey}.json"
+    if REPLAY["on"] and not pin.is_file():
+        pin = _pin_by_question(req)
+    if REPLAY["on"] and pin:   # replay mode: the recording at its original pace, no LLM or Voyage call
+        rec = json.loads(pin.read_text())
+        def replay_pin():
+            yield _sse("turn", {"id": "t_" + uuid.uuid4().hex[:8], "key": rec["key"], "pinned": True, "replayed": True})
+            t0 = time.monotonic()
+            for t, ev, data in rec["events"]:
+                wait = t - (time.monotonic() - t0)
+                if wait > 0:
+                    time.sleep(min(wait, 5.0))
+                yield _sse(ev, data)
+            yield _sse("done", {})
+        return StreamingResponse(replay_pin(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
     key = _cache_key(req)
     cached = CACHE_DIR / f"{key}.json"
     # Goal A answers depend on the live run library and the KPI targets: never replayed from or written to the cache
@@ -304,8 +326,12 @@ def ask(req: AskRequest, request: Request):
 
     def events():
         log, ok = [], True
+        tid, t0, timed = "t_" + uuid.uuid4().hex[:8], time.monotonic(), []
+        _remember(tid, req, pkey, timed)
+        yield _sse("turn", {"id": tid, "key": pkey, "pinned": (PIN_DIR / f"{pkey}.json").is_file(), "replayed": False})
         for ev, data in _live_events(req, inv):
             log.append((ev, data)); ok = ok and ev != "error"
+            timed.append((round(time.monotonic() - t0, 3), ev, data))
             yield _sse(ev, data)
         if ok and not req.goal and any(ev == "delta" for ev, _ in log):
             CACHE_DIR.mkdir(exist_ok=True)
@@ -331,6 +357,112 @@ def _with_context(req) -> str:
             "Answer about that setup where it applies, from the PSI evidence; say plainly when the tests do not cover it.)")
 
 
+def _retrieval_trace(hits) -> dict:
+    by: dict = {}
+    for h in hits:
+        for a in (h.meta.get("acronyms") or h.meta.get("accessions") or ["?"])[:1]:
+            by[a] = by.get(a, 0) + 1
+    mode = {"hybrid": "hybrid (BM25 + Voyage embeddings)", "bm25": "keyword (BM25)", "dense": "Voyage embeddings"}.get(
+        getattr(state.get("retriever"), "mode", config.RETRIEVAL_MODE), config.RETRIEVAL_MODE)
+    return {"kind": "retrieval", "label": f"Retrieved {len(hits)} excerpts", "ok": bool(hits),
+            "detail": mode + (" · " + ", ".join(f"{a} {n}" for a, n in sorted(by.items(), key=lambda x: -x[1])[:6]) if by else "")}
+
+
+def _norm_q(q: str) -> str:
+    return " ".join(re.sub(r"[^\w\s%.]", " ", (q or "").lower()).split())
+
+
+def pin_key(req) -> str:
+    """A pin is keyed by the normalised question and the page's goal context (the setup, not the conversation)."""
+    g = req.goal
+    ctx = None
+    if g:
+        s = dict(g.setup or {})
+        nz = s.get("nozzle") or {}
+        ctx = {"targets": g.targets, "nozzle": [round(float(v), 2) for v in nz.get("xyz") or []], "aim": nz.get("aim"),
+               **{k: s.get(k) for k in ("agent", "flow", "start_s", "fan", "hatch", "mode")}}
+    raw = json.dumps({"q": _norm_q(req.question), "inv": req.inv, "goal": ctx}, sort_keys=True, default=str)
+    return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+def _pin_by_question(req):
+    """Replay fallback: the one pin with the same normalised question when the page context differs slightly."""
+    if not PIN_DIR.is_dir():
+        return None
+    q = _norm_q(req.question)
+    hits = [p for p in PIN_DIR.glob("*.json") if _norm_q(json.loads(p.read_text()).get("question", "")) == q]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _remember(tid, req, pkey, timed):
+    RECENT[tid] = {"key": pkey, "question": req.question, "inv": req.inv, "context": req.context,
+                   "goal": req.goal.model_dump() if req.goal else None, "events": timed}
+    while len(RECENT) > 50:
+        RECENT.pop(next(iter(RECENT)))
+
+
+def _local_only(request: Request):
+    local = not request.headers.get("x-forwarded-for") and request.client and \
+        request.client.host in ("127.0.0.1", "::1", "testclient", state.get("host"))
+    if not local:
+        raise HTTPException(403, "pins and replay are for this machine only")
+
+
+class PinReq(BaseModel):
+    turn: str = Field(min_length=1, max_length=40)
+
+
+class ReplayReq(BaseModel):
+    on: bool
+
+
+@app.post("/api/pins")
+def api_pin(req: PinReq, request: Request):
+    _local_only(request)
+    rec = RECENT.get(req.turn)
+    if not rec or not rec["events"]:
+        raise HTTPException(404, "that answer is no longer in memory (or never finished): ask it again, then pin it")
+    if any(ev == "error" for _, ev, _ in rec["events"]):
+        raise HTTPException(400, "that answer ended with an error: it cannot be pinned")
+    PIN_DIR.mkdir(parents=True, exist_ok=True)
+    out = {**rec, "saved": time.strftime("%Y-%m-%d %H:%M:%S")}
+    (PIN_DIR / f"{rec['key']}.json").write_text(json.dumps(out, ensure_ascii=False, default=str))
+    return {"key": rec["key"], "question": rec["question"], "saved": out["saved"]}
+
+
+@app.get("/api/pins")
+def api_pins(request: Request):
+    _local_only(request)
+    pins = []
+    for p in sorted(PIN_DIR.glob("*.json")) if PIN_DIR.is_dir() else []:
+        try:
+            r = json.loads(p.read_text())
+        except ValueError:
+            continue
+        ev = r.get("events") or []
+        pins.append({"key": r.get("key", p.stem), "question": r.get("question"), "context": r.get("context"), "saved": r.get("saved"),
+                     "events": len(ev), "seconds": round(ev[-1][0], 1) if ev else 0})
+    pins.sort(key=lambda r: r["saved"] or "")
+    return {"replay": REPLAY["on"], "pins": pins}
+
+
+@app.delete("/api/pins/{key}")
+def api_unpin(key: str, request: Request):
+    _local_only(request)
+    p = PIN_DIR / f"{re.sub(r'[^0-9a-f]', '', key)}.json"
+    if not p.is_file():
+        raise HTTPException(404, "no such pin")
+    p.unlink()
+    return {"deleted": key}
+
+
+@app.post("/api/replay")
+def api_replay(req: ReplayReq, request: Request):
+    _local_only(request)
+    REPLAY["on"] = req.on
+    return {"replay": REPLAY["on"]}
+
+
 def _live_events(req, inv):
     """(event, data) pairs for one live question: sources, then streamed answer / charts / tests."""
     try:
@@ -341,6 +473,7 @@ def _live_events(req, inv):
         yield ("error", f"Retrieval failed: {e}")
         return
     yield ("sources", [_source_card(n, h) for n, h in enumerate(hits, 1)])
+    yield ("trace", _retrieval_trace(hits))
     try:
         con = testdb.connect() if state["db"] and testdb.DB_PATH.exists() else None
     except Exception:  # noqa: BLE001 - the database moved or is being replaced (data/ sync): answer without it
@@ -350,7 +483,7 @@ def _live_events(req, inv):
             from . import goal_a
             ctx = mir_routes.goal_a_ctx(req.goal.targets)
             page = goal_a.run_setup({"setup": req.goal.setup, "timing": goal_a.TIMING}, ctx["presets"]) if req.goal.setup else None
-            goal = {"ctx": ctx, "text": goal_a.context_text(ctx["lib"], ctx["presets"], req.goal.targets, page)}
+            goal = {"ctx": ctx, "text": goal_a.context_text(ctx["lib"], ctx["presets"], req.goal.targets, page, req.goal.history)}
             def search(query, acc):
                 with _search_lock:
                     return state["retriever"].search(query, accession=inv or acc, k_docs=6, k_tests=2 if req.include_tests else 0)

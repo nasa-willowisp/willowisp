@@ -146,7 +146,7 @@ def submit(edits: dict, name: str | None = None, targets: dict | None = None) ->
     """Validate, then reuse an exact library run or queue an FDS run. Raises HTTPException(400) if refused."""
     from . import mir_routes
     c = mir_routes.goal_a_ctx(targets)
-    v = goal_a.validate(edits, c["lib"], c["presets"], targets, c["check_point"], c["nearest_spot"], name)
+    v = goal_a.validate(edits, c["lib"], c["presets"], targets, c["check_point"], name)
     if not v.get("accepted"):
         raise HTTPException(400, v.get("reason") or "setup refused")
     setup, m = v["setup"], v["library"]
