@@ -205,6 +205,7 @@ html.embed main:has(.playbar:not([hidden])) .legend { bottom: calc(max(12px, env
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script id="scene-data" type="application/json">__SCENE__</script>
 <script id="param-data" type="application/json">__PARAMS__</script>
 <script id="cond-data" type="application/json">__COND__</script>
@@ -1304,13 +1305,20 @@ const AV = (() => {
     camera.position.copy(AGENT.target).addScaledVector(AGENT.dir, d);
     controls.target.copy(AGENT.target); controls.update();
   }
-  const frameView = () => { if (el.clientWidth <= 0) return; if (wide) home(); else agentHome(); };
+  function stationHome() {   // the whole station once its model is in, else the sim team's whole stack
+    if (!station.box) { home(); return; }
+    const c = station.box.getCenter(new THREE.Vector3()), sz = station.box.getSize(new THREE.Vector3());
+    const vh = THREE.MathUtils.degToRad(camera.fov), hh = 2 * Math.atan(Math.tan(vh / 2) * camera.aspect);
+    const d = Math.max((sz.x * 0.55) / Math.tan(hh / 2), (sz.y * 0.55) / Math.tan(vh / 2)) + sz.z / 2;
+    camera.position.copy(c).addScaledVector(AGENT.dir, d); controls.target.copy(c); controls.update();
+  }
+  const frameView = () => { if (el.clientWidth <= 0) return; if (wide) stationHome(); else agentHome(); };
   const homeBtn = document.getElementById('home');
   const wideBtn = document.createElement('button');
-  wideBtn.className = 'chip'; wideBtn.type = 'button'; wideBtn.id = 'wide'; wideBtn.textContent = 'Whole stack';
-  wideBtn.title = 'Show the whole stack, Mir core to Soyuz'; wideBtn.setAttribute('aria-pressed', 'false');
+  wideBtn.className = 'chip'; wideBtn.type = 'button'; wideBtn.id = 'wide'; wideBtn.textContent = 'Whole station';
+  wideBtn.title = 'Show the whole Mir station'; wideBtn.setAttribute('aria-pressed', 'false');
   homeBtn.before(wideBtn);
-  wideBtn.addEventListener('click', () => { wide = !wide; wideBtn.setAttribute('aria-pressed', String(wide)); frameView(); });
+  wideBtn.addEventListener('click', () => { wide = !wide; wideBtn.setAttribute('aria-pressed', String(wide)); frameView(); update(); });
   homeBtn.addEventListener('click', frameView);   // Reset view: back to the framing chosen (runs after the sim team's home())
   let framed = false;   // framed once the pane has a real size (a hidden pane starts at 0)
   new ResizeObserver(() => { if (!framed && el.clientWidth > 0) { framed = homed = true; frameView(); } }).observe(el);
@@ -1332,17 +1340,43 @@ const AV = (() => {
   function setXray(on) {
     Object.entries(meshes).forEach(([n, mesh]) => {
       if (KEEP(n)) return;
-      if (!on) xr(mesh, null); else if (ROLE[n] === 'shell') xr(mesh, 0.05, 0.38); else xr(mesh, 0.13);
+      if (!on) xr(mesh, null); else if (ROLE[n] === 'shell') xr(mesh, 0.16, 0.6); else xr(mesh, 0.34);
     });
-    detail.children.forEach(m => xr(m, on ? 0.13 : null));
+    detail.children.forEach(m => xr(m, on ? 0.34 : null));
   }
   const cutBtn = document.getElementById('cut');
   cutaway = false; clip.constant = 100; cutBtn.setAttribute('aria-pressed', 'false');
   cutBtn.addEventListener('click', () => setXray(!cutaway));   // after the sim team's handler has flipped cutaway
   const addD = detail.add.bind(detail);   // the Soyuz detail mesh arrives later: x-ray it too
-  detail.add = (...o) => { const r = addD(...o); if (!cutaway) o.forEach(m => xr(m, 0.13)); return r; };
+  detail.add = (...o) => { const r = addD(...o); if (!cutaway) o.forEach(m => xr(m, 0.34)); return r; };
   setXray(true);
   open.material.opacity = 0.1;   // the open boundary at the Mir core end: a model condition, kept quiet
+
+  // ---- the rest of Mir around Kvant-1: the fly-in's station model (CC BY-NC 4.0, tashtego / Sketchfab), already placed in
+  // this frame (metres, three coords). Display only, never in the FDS model. Grey, and its near half cut away like the
+  // Cutaway (camera side, three z > 0), so Kvant-1's interior shows and the far half is the backdrop.
+  const station = { root: null, box: null, mats: [] };
+  const stClip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+  if (THREE.GLTFLoader) fetch('/api/mir/exterior.glb').then(r => (r.ok ? r.arrayBuffer() : null)).then(buf => {
+    if (!buf) return;
+    new THREE.GLTFLoader().parse(buf, '', gltf => {
+      const root = gltf.scene; station.root = root;
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        const old = Array.isArray(o.material) ? o.material[0] : o.material;
+        const dark = /panel|solar|array|batt/i.test((old && old.name) + ' ' + o.name);
+        const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0.05, side: THREE.DoubleSide, clippingPlanes: [stClip] });
+        m.userData.dark = dark; o.material = m; station.mats.push(m);
+        o.raycast = () => {};   // not a surface for the height leader or the ruler
+      });
+      scene.add(root);
+      station.box = new THREE.Box3().setFromObject(root);
+      const credit = document.createElement('span'); credit.id = 'station-credit';
+      credit.innerHTML = '<br>Station model (display only): <a href="https://sketchfab.com/3d-models/mir-station-with-soyuz-and-progress-docked-bd6ac084ae5645848a67597b17665579" target="_blank" rel="noopener">tashtego, Sketchfab</a>, CC BY-NC 4.0, modified';
+      const leg = document.getElementById('detail-credit').parentElement; leg.appendChild(credit); leg.style.display = 'block';
+      update(); if (wide) frameView();
+    }, () => {});
+  }).catch(() => {});
 
   // ---- the surface below a point (floor, equipment, hull): a ray straight down through the parts
   const ray = new THREE.Raycaster(), DOWN = new THREE.Vector3(0, -1, 0);
@@ -1406,12 +1440,13 @@ const AV = (() => {
   const AIMW = { '+x': 'toward Soyuz', '-x': 'toward the core hatch', '+y': 'toward the left wall', '-y': 'toward the right wall', '+z': 'up', '-z': 'down' };
   const nozzleEls = [toFire, drop, foot];
   let narrow = false;   // a narrow pane (the run view's 3D beside the field maps): fewer labels, see below
-  const leadVis = { get visible() { return !narrow; } };
+  const leadVis = { get visible() { return !narrow && !wide; } };   // wide: the whole-station view, too small for them
   function update() {
     coreDoor(info.core === 'closed' ? 'closed' : 'open'); soyuzDoor(info.soyuz === 'closed' ? 'closed' : 'open');
     fan.material.color.set(info.fan ? fanCol0 : 0x5f6873); fanArrows.forEach(a => { a.visible = info.fan; });
     fanLab.d.textContent = 'Fan \u00b7 ' + (info.fan ? 'on' : 'off');
     [rulerLine, ...ticks].forEach(t => t.material.color.set(dim()));
+    station.mats.forEach(m => m.color.set(m.userData.dark ? (spaceOn ? 0x0f1114 : 0x7d858c) : (spaceOn ? 0x16191d : 0xc4cacf)));   // a backdrop: darker than Kvant-1
     [toFire, drop, foot].forEach(o => o.material.color.set(ink()));
     const X = window.__ext, on = info.nozzleOn && X;
     nozzleEls.forEach(o => { o.visible = !!on; });
@@ -1428,7 +1463,7 @@ const AV = (() => {
       hLab.pos.copy(p).lerp(b.point, 0.5); hLab.d.textContent = (p.y - b.point.y).toFixed(1) + ' m above ' + (onFloor ? 'floor' : 'equipment');
     } else { drop.visible = foot.visible = false; hLab.grp = { visible: false }; }
     callout.pos.copy(p).add(new THREE.Vector3(0, 0.6, 0));
-    if (narrow) { callout.d.textContent = 'Nozzle' + (info.agent ? ' \u00b7 ' + (AG[info.agent] || info.agent) + (info.flow ? ' ' + info.flow + ' L/s' : '') : ''); return; }
+    if (narrow || wide) { callout.d.textContent = 'Nozzle' + (info.agent ? ' \u00b7 ' + (AG[info.agent] || info.agent) + (info.flow ? ' ' + info.flow + ' L/s' : '') : ''); return; }
     const aim = (r.ax[1] > 0 ? '+' : '-') + 'xyz'[r.ax[0]];
     const bits = ['Nozzle'];
     if (info.agent) bits.push((AG[info.agent] || info.agent) + (info.flow ? ' ' + info.flow + ' L/s' : ''));
@@ -1454,9 +1489,12 @@ const AV = (() => {
   });
   // labels: the parts' names step back so the agent's labels lead
   // a narrow pane (the run view's 3D beside the field maps): only the agent's own labels and every other ruler mark
-  const unlessNarrow = (g0) => ({ get visible() { return !narrow && (!g0 || g0.visible); } });
+  const unlessNarrow = (g0) => ({ get visible() { return !narrow && !wide && (!g0 || g0.visible); } });
   new ResizeObserver(() => { const n = el.clientWidth > 0 && el.clientWidth < 560; if (n !== narrow) { narrow = n; update(); } }).observe(el);
-  labels.forEach(l => { if (l.d.dataset.av === 'tick' && !/^0 m$|^[2468]$/.test(l.d.textContent)) l.grp = unlessNarrow(l.grp); });
+  labels.forEach(l => {
+    if (l.d.dataset.av !== 'tick' || l.d.textContent === '0 m') return;
+    l.grp = /^[2468]$/.test(l.d.textContent) ? { get visible() { return !wide; } } : unlessNarrow(l.grp);
+  });
   labels.forEach(l => {
     if (l.d.dataset.av || l.grp === G) return;
     // said again by the agent view (the fan, the Soyuz hatch door): hidden here
