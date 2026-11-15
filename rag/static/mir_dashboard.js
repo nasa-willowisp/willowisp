@@ -138,7 +138,7 @@
     const tests = flex ? flexTests(e.agent, flex) : [];
     let h = `<div><h3><a class="psi" href="${TOWER.flex}">PSI-69</a>FLEX <span class="sub">${sub} at the flame</span></h3>`;
     h += `<div class="mir-table-wrap"><table class="mir-table"><thead><tr><th>Test</th><th>Fuel</th><th>O&#8322;</th><th>${sub}</th></tr></thead><tbody>`;
-    h += `<tr class="run"><td>This run</td><td>ethylene jet</td><td class="num">${pct(m.flame_base_min_o2)}</td><td class="num">${pct(m.flame_base_max_agent)}</td></tr>`;
+    h += `<tr class="run"><td>This run</td><td>model</td><td class="num">${pct(m.flame_base_min_o2)}</td><td class="num">${pct(m.flame_base_max_agent)}</td></tr>`;
     for (const t of tests) {
       h += `<tr><td><a href="${esc(t.href)}">${esc(t.id)}</a></td><td>${esc(t.fuel)}</td><td class="num">${num(t.o2) ? t.o2 + " %" : "–"}</td>` +
         `<td class="num">${num(t.agent) ? t.agent + " %" : e.agent === "N2" ? "balance" : "–"}</td></tr>`;
