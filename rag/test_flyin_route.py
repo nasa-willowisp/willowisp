@@ -86,5 +86,17 @@ def test_no_file_rejects_offsite_next(env, nxt):
 
 def test_start_tile_goes_to_flyin():
     html = (ROOT / "rag" / "static" / "index.html").read_text()
-    assert 'class="tile" href="/mir/flyin?next=/mir/main"' in html
+    assert 'class="tile" href="/mir/flyin?autoplay&next=/mir/main"' in html
     assert 'href="/simulation"' not in html
+
+
+def test_tile_url_with_autoplay_serves_or_falls_back(env):
+    tmp, mp = env
+    url = "/mir/flyin?autoplay&next=/mir/main"
+    r = _client().get(url, follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main"
+    f = tmp / "mir_fire_flyin.html"
+    f.write_text(PAGE)
+    mp.setenv("WILLOWISP_FLYIN", str(f))
+    r = _client().get(url, follow_redirects=False)
+    assert r.status_code == 200 and "flyin" in r.text
