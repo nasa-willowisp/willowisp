@@ -3,6 +3,8 @@
 Pages
   GET  /mir                    Main (rag/static/mir/main.html): devices, 3D view, chat; results swap into the centre
   GET  /mir/flyin              Station exterior: the fly-in to Kvant-1, then "Enter Kvant-1"
+  GET  /api/mir/exterior.glb   the station exterior model (CC BY-NC 4.0, tashtego / Sketchfab, placed in the interior
+                               frame) for the 3D view's context; from local_dev or the fly-in page that embeds it
   GET  /static/mir/<name>      the page assets (main.js, main.css, scene3d.js, scene.json)
 
 Run library (precomputed FDS runs; the device panel snaps to its levels)
@@ -105,6 +107,45 @@ def flyin_page(request: Request):
                                     headers={"Cache-Control": "no-cache"})
         return FileResponse(real, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
     return _page("flyin.html")
+
+
+_GLB_TAG = re.compile(rb'<script id="glb" type="application/octet-stream">\s*([A-Za-z0-9+/=\s]+?)\s*</script>')
+
+
+def _exterior_source() -> Path | None:
+    """The placed exterior GLB beside the checkout (local_dev), else the fly-in page that embeds it (rag/sim_routes.flyin_path)."""
+    local = Path(__file__).resolve().parents[1].parent / "local_dev" / "modeling" / "mir_exterior" / "scene" / "mir_1997-02-24.glb"
+    if local.is_file():
+        return local
+    try:
+        from .sim_routes import flyin_path
+        return flyin_path()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@functools.lru_cache(maxsize=2)
+def _exterior_bytes(path: str, mtime: float) -> bytes | None:
+    raw = Path(path).read_bytes()
+    if raw[:4] == b"glTF":
+        return raw
+    m = _GLB_TAG.search(raw)
+    if not m:
+        return None
+    import base64
+    data = base64.b64decode(b"".join(m.group(1).split()))
+    return data if data[:4] == b"glTF" else None
+
+
+@router.get("/api/mir/exterior.glb")
+def exterior_glb():
+    """The Mir station around Kvant-1 for the 3D view (display only; never part of the FDS model). 404 when no copy is
+    found. Credit, required by its CC BY-NC 4.0 license, is shown by the viewer under the 3D view."""
+    src = _exterior_source()
+    data = _exterior_bytes(str(src), src.stat().st_mtime) if src is not None and src.is_file() else None
+    if not data:
+        raise HTTPException(404, "no station exterior model")
+    return Response(data, media_type="model/gltf-binary", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/static/mir/{name}")

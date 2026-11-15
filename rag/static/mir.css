@@ -9,8 +9,10 @@
   --reduced: #ffc65c;                                             /* outcome: reduced */
 }
 
-/* Sim screens (pages that mount SimShell): the colours of the team's /mir Main (ww.css dark tokens plus
-   rag/static/mir/main.css: ember accent, O2 blue, amber for "nearest / not simulated"), with the plan's type.
+/* Sim screens (pages that mount SimShell): dark "space" palette by default, the colours of the team's /mir Main
+   (ww.css dark tokens plus rag/static/mir/main.css: ember accent, O2 blue, amber for "nearest / not simulated"), with the
+   plan's type; the 3D scene is pure black (space). The plan artifact's light palette (design/visual-spec.md) stays behind
+   the top bar's theme toggle (html[data-sim-theme="light"], set by sim_shell.js, kept in localStorage "sim-theme").
    Scoped to the page, so dialogs and bars added inside or beside the shell inherit it; other pages keep ww.css.
    Plan names: --bg, --paper (= --panel), --ink, --muted, --line, --soft, --ember (= --accent, --fire), --o2 (= --agent).
    --ink-hover is the hover of an ink-filled control (Run, the chat's send); --edge outlines a section. */
@@ -27,13 +29,29 @@ html:has(> body > .sim-shell) {   /* on the root, so scripts reading documentEle
   --agent: #58b4e6; --agent-soft: #10283a; --agent-line: #1f4a66;
   --ok: #4cc79a; --ok-soft: #10261d; --warn: #e3b04f; --warn-soft: #2a2110; --reduced: #e3b04f;
   --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --neutral: #8f8e88;
-  --viewer-bg: #0f1116;                                            /* the 3D scene (sim_viewer.js passes it as ?bg=) */
+  --viewer-bg: #000000;                                            /* the 3D scene: space (sim_viewer.js passes it as ?bg=) */
   --shadow: none;
   --radius: 8px; --r-ctl: 6px;
   --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   --display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif;
   background: var(--bg);
+}
+html[data-sim-theme="light"]:has(> body > .sim-shell) {   /* the sim team's light plan palette (commit 4c9cdf8) */
+  color-scheme: light;
+  --bg: #f3f5f6; --paper: #ffffff; --panel: #ffffff; --soft: #e6ebee; --sunk: #f3f5f6;
+  --ink: #18222b; --ink-2: #3a4651; --muted: #5a6873; --faint: #8b98a2;
+  --line: #c9d2d8; --line-2: #c9d2d8; --grid: #e6ebee;
+  --edge: #b7c2ca;
+  --ink-hover: #2c3a46;
+  --ember: #c8501e; --ember-soft: #f6e1d6;
+  --accent: #c8501e; --accent-soft: #f6e1d6; --accent-line: #e2a98f;
+  --fire: #c8501e; --fire-soft: #f6e1d6; --fire-line: #e2a98f;
+  --o2: #2a64a0; --o2-soft: #dce8f4;
+  --agent: #2a64a0; --agent-soft: #dce8f4; --agent-line: #9fbcdc;
+  --ok: #2e7d5b; --ok-soft: #ddefe6; --warn: #a66a00; --warn-soft: #f5e9cf; --reduced: #a66a00;
+  --series-1: #2a64a0; --series-2: #c8501e; --series-3: #2e7d5b; --neutral: #5a6873;
+  --viewer-bg: #e6ebee;
 }
 body:has(> .sim-shell) { background: var(--bg); color: var(--ink); font-family: var(--sans); font-feature-settings: normal; }
 body:has(> .sim-shell) .panel { border-radius: var(--radius); border-color: var(--edge); background: var(--panel); box-shadow: none; }
@@ -176,6 +194,11 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-top .sim-title { font: 600 17px/1 var(--display, var(--sans)); letter-spacing: -.01em; color: var(--ink); padding-left: 2px; }
 .sim-top .env { font: 500 11.5px/1.4 var(--mono); color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 11px; background: var(--panel); }
 .sim-top .end { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+/* dark / light toggle (sim_shell.js) */
+.sim-top .sim-theme { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: 1px solid var(--line-2); border-radius: 999px; background: var(--panel); color: var(--ink-2); font: 15px/1 var(--sans); cursor: pointer;
+  transition: border-color .15s, color .15s; }
+.sim-top .sim-theme:hover { border-color: var(--muted); color: var(--ink); }
 
 .sim-left { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .sim-runbox { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
