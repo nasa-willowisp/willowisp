@@ -96,14 +96,20 @@
         "color:var(--muted,#868a96);font:500 13px/1.4 var(--sans,system-ui,sans-serif)", "3D view not available"));
       emit("missing");
     }
+    function viewerBg() {   // the host's --viewer-bg as "rrggbb", or ""
+      const bg = getComputedStyle(host).getPropertyValue("--viewer-bg").trim();
+      return /^#[0-9a-f]{6}$/i.test(bg) ? bg.slice(1) : "";
+    }
+    // the sim screens' theme toggle (sim_shell.js fires "sim-theme"): the scene takes the new background without a reload
+    function onTheme() { const bg = viewerBg(); if (bg) send({ type: "mir:setBg", bg }); }
     function showViewer() {
       if (!alive) return;
       status = "loading";
       const p = new URLSearchParams({ embed: "1" });
       if (want.q) p.set("q", want.q);
-      // the host page's --viewer-bg (the light sim screens) becomes the scene background; without it the viewer keeps its dark
-      const bg = getComputedStyle(host).getPropertyValue("--viewer-bg").trim();
-      if (/^#[0-9a-f]{6}$/i.test(bg)) p.set("bg", bg.slice(1));
+      // the host page's --viewer-bg (black space, or the light theme's grey) becomes the scene background; without it the viewer keeps its dark
+      const bg = viewerBg();
+      if (bg) p.set("bg", bg);
       frame = el("iframe", "position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--bg,#0b0c10)");
       frame.title = "Kvant-1 3D view";
       frame.src = "/mir/viewer/?" + p.toString();
@@ -111,6 +117,7 @@
     }
 
     window.addEventListener("message", onMessage);
+    window.addEventListener("sim-theme", onTheme);
     fetch("/api/sim/viewer", { headers: { Accept: "application/json" } })
       .then(r => (r.ok ? r.json() : null))
       .then(j => { if (j && j.built) showViewer(); else showMissing(); })
@@ -148,6 +155,7 @@
       destroy() {
         alive = false;
         window.removeEventListener("message", onMessage);
+        window.removeEventListener("sim-theme", onTheme);
         EVENTS.forEach(k => { subs[k] = []; });
         if (box.parentNode) box.parentNode.removeChild(box);
         frame = null;

@@ -419,8 +419,76 @@ function home() {
   camera.position.copy(HOME.target).addScaledVector(HOME.dir, d);
   controls.target.copy(HOME.target); controls.update();
 }
-scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.85));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 0.85); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(4, 8, 6); scene.add(sun);
+/* ---------- space look (embed on a dark bg=, the sim screens' default) ----------
+   Black space with a faint static starfield, no grid plate, the hull and equipment in greys under a key and two rim
+   lights; colour stays only on the data (flame, smoke / temperature contours, jet arrow, nozzle, hatch, boundary
+   markers). On a light bg= (the light theme) the sim team's colours, grid and lights come back.
+   parent -> viewer: mir:setBg {bg: "rrggbb"} switches it live (the sim screens' theme toggle; sim_viewer.js). */
+const rimA = new THREE.DirectionalLight(0xb8ccff, 0); rimA.position.set(-6, 3, -9); scene.add(rimA);
+const rimB = new THREE.DirectionalLight(0xffffff, 0); rimB.position.set(9, -3, -6); scene.add(rimB);
+const stars = (() => {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // fixed seed: the same sky every load
+  const N = 1600, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = 70 + rnd() * 40, s = Math.sqrt(1 - u * u);
+    pos[3 * i] = 2.45 + r * s * Math.cos(a); pos[3 * i + 1] = r * u; pos[3 * i + 2] = r * s * Math.sin(a);
+    const b = 0.18 + 0.62 * Math.pow(rnd(), 3), t = rnd();                // mostly faint, a few bright; a slight warm / cool tint
+    col[3 * i] = b * (t > 0.85 ? 1 : 0.9); col[3 * i + 1] = b * 0.93; col[3 * i + 2] = b * (t < 0.3 ? 1 : 0.88);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.5, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false }));
+  p.visible = false; p.renderOrder = -1; scene.add(p); return p;
+})();
+const SPACE_ISO = { smoke_dense: '#b4aa9c', smoke_haze: '#d9d3c9', hot_200c: '#ff5a26', warm_60c: '#ffb347', tracers: '#6fd0ff' };
+let spaceOn = false, spaceISO0 = null;
+function greyOf(hex) {   // a part's colour as a cool grey of about the same lightness (the shapes keep their contrast)
+  const c = new THREE.Color(hex), l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, v = 0.17 + 0.4 * l;
+  return new THREE.Color(v * 0.97, v * 0.99, v * 1.03);
+}
+function paintPart(mesh) {
+  const m = mesh.material; if (!m || !m.color) return;
+  if (m.userData.base === undefined) m.userData.base = m.color.getHex();
+  m.color.copy(spaceOn ? greyOf(m.userData.base) : new THREE.Color(m.userData.base));
+  mesh.children.forEach(e => { if (e.isLineSegments && e.material) {   // the shell's edge lines: brighter on black, so the outline reads
+    if (e.material.userData.base === undefined) e.material.userData.base = [e.material.color.getHex(), e.material.opacity];
+    e.material.color.set(spaceOn ? '#9aa6b0' : e.material.userData.base[0]); e.material.opacity = spaceOn ? 0.5 : e.material.userData.base[1];
+  } });
+}
+function paintSpace() {
+  hemi.intensity = spaceOn ? 0.42 : 0.85; hemi.groundColor.set(spaceOn ? 0x07090c : 0x445566);
+  sun.intensity = spaceOn ? 1.05 : 0.7; rimA.intensity = spaceOn ? 0.75 : 0; rimB.intensity = spaceOn ? 0.45 : 0;
+  stars.visible = spaceOn;
+  if (typeof grid !== 'undefined') grid.visible = !spaceOn;
+  Object.values(meshes).forEach(paintPart);
+  detail.children.forEach(paintPart);
+  if (!spaceISO0) spaceISO0 = Object.fromEntries(Object.keys(SPACE_ISO).map(k => [k, ISO_STYLE[k] && ISO_STYLE[k].color]));
+  Object.keys(SPACE_ISO).forEach(k => {
+    if (!ISO_STYLE[k]) return;
+    ISO_STYLE[k].color = spaceOn ? SPACE_ISO[k] : spaceISO0[k];
+    const m = FLOW.meshes[k]; if (m) m.material.color.set(ISO_STYLE[k].color);
+  });
+}
+function setBg(hex) {   // the bg= logic as a function: CSS colours, light / dark ink, then the scene
+  const de = document.documentElement, [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+  de.style.setProperty('--bg', '#' + hex); de.style.setProperty('--canvas', '#' + hex);
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 150;
+  de.classList.toggle('light', light); de.dataset.theme = light ? 'light' : 'dark';
+  spaceOn = !light; paintSpace();
+}
+// after the whole script has run (grid, ISO_STYLE, FLOW exist), before the first frame
+queueMicrotask(() => {
+  const add = detail.add.bind(detail);   // the Soyuz detail mesh arrives later (fetch): paint it as it is added
+  detail.add = (...o) => { const r = add(...o); o.forEach(paintPart); return r; };
+  if (EMBED) setBg(BG ? BG[1] : '0b0c10');   // embed without bg= is the site dark: space too
+});
+if (EMBED) window.addEventListener('message', e => {
+  if (e.source !== window.parent || e.origin !== location.origin) return;
+  const d = e.data;
+  if (d && d.type === 'mir:setBg' && typeof d.bg === 'string' && /^[0-9a-f]{6}$/i.test(d.bg)) setBg(d.bg);
+});
 
 // world (x, y, z) with z up  ->  three (x, z, -y)
 const W = (x, y, z) => new THREE.Vector3(x, z, -y);

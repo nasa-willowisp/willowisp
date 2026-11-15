@@ -14,6 +14,9 @@
 //   sh.refreshContext()   redraws the chat's context chip (its text comes from opts.getContextLabel)
 //   sh.setMock(bool)   Synthetic data badge
 //   sh.qa          MirQA handle ({ask}) or null
+//   SimShell.theme() / SimShell.setTheme("dark"|"light")   the sim screens' palette: dark (space) by default, light behind the
+//                  top bar's ☀/☾ toggle; html[data-sim-theme], kept in localStorage "sim-theme". A change fires window "sim-theme"
+//                  ({detail: theme}) after re-colouring the Plotly charts on the page; the 3D view and the field maps listen to it.
 //
 // Options. onMain() / onOpen(entry): called on a plain click of the pinned ⌂ Main entry / an EXPn
 // entry; return true when the page handled it without a reload (the click's default is prevented).
@@ -31,6 +34,55 @@
 
   const posText = (e) => (e.devices && e.devices.ext ? e.devices.ext.position : "none");
 
+  // ---- theme: set before the shell mounts (this script loads in the head), so the first paint already has it
+  const THEME_KEY = "sim-theme";
+  const theme = () => (document.documentElement.dataset.simTheme === "light" ? "light" : "dark");
+  (function initTheme() {
+    let t = "dark";
+    try { if (localStorage.getItem(THEME_KEY) === "light") t = "light"; } catch (e) { /* default */ }
+    document.documentElement.dataset.simTheme = t;
+  })();
+  const TOKENS = ["--bg", "--paper", "--panel", "--soft", "--sunk", "--ink", "--ink-2", "--muted", "--faint", "--line", "--line-2", "--grid",
+    "--ember", "--accent", "--accent-line", "--fire", "--o2", "--agent", "--ok", "--warn", "--reduced", "--series-1", "--series-2", "--series-3", "--neutral"];
+  function tokenValues() {
+    const cs = getComputedStyle(document.documentElement), out = {};
+    TOKENS.forEach((n) => { out[n] = cs.getPropertyValue(n).trim().toLowerCase(); });
+    return out;
+  }
+  // Plotly charts were drawn with the token values of the time (mir_doe.js, charts.js): swap each old value for the new one
+  function recolourPlots(before, after) {
+    if (!window.Plotly) return;
+    const map = {};
+    TOKENS.forEach((n) => { if (before[n] && after[n] && before[n] !== after[n]) map[before[n]] = after[n]; });
+    const swap = (v) => {
+      if (typeof v === "string") { const k = v.trim().toLowerCase(); return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : v; }
+      if (Array.isArray(v)) return v.map(swap);
+      if (v && typeof v === "object") { const o = {}; Object.keys(v).forEach((k) => { if (k[0] !== "_") o[k] = swap(v[k]); }); return o; }
+      return v;
+    };
+    document.querySelectorAll(".js-plotly-plot").forEach((gd) => {
+      try { window.Plotly.react(gd, (gd.data || []).map(swap), swap(gd.layout || {})); }   // no config: the chart keeps its own
+      catch (e) { /* that chart keeps its colours until it is drawn again */ }
+    });
+  }
+  function setTheme(t) {
+    t = t === "light" ? "light" : "dark";
+    if (t === theme()) return;
+    const before = tokenValues();
+    document.documentElement.dataset.simTheme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* this page only */ }
+    recolourPlots(before, tokenValues());
+    document.querySelectorAll(".sim-theme").forEach(paintThemeBtn);
+    window.dispatchEvent(new CustomEvent("sim-theme", { detail: t }));
+  }
+  function paintThemeBtn(b) {
+    const dark = theme() === "dark";
+    b.textContent = dark ? "\u263C" : "\u263E";   // ☼ to go light, ☾ to go dark
+    b.title = dark ? "Light theme" : "Dark theme";
+    b.setAttribute("aria-label", b.title);
+    b.setAttribute("aria-pressed", String(!dark));
+  }
+
   function mount(root, opts) {
     opts = opts || {};
     const shell = document.createElement("div");
@@ -39,7 +91,7 @@
     shell.innerHTML =
       `<header class="sim-top">
         <a class="back" href="/">&larr; Start</a><span class="sim-title">${esc(title)}</span><span class="env">Mir 1997 &middot; Kvant-1</span>
-        <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span></span>
+        <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span><button class="sim-theme" id="simTheme" type="button"></button></span>
       </header>
       <aside class="sim-left" aria-label="Run">
         <section class="panel sim-runbox">
@@ -63,6 +115,9 @@
     const $ = (id) => shell.querySelector("#" + id);
     const runBtn = $("runBtn"), status = $("runStatus"), list = $("exp"), centre = $("simCentre"), chat = $("qa");
     let last = { main: true, run: null, sweep: null };
+    const themeBtn = $("simTheme");
+    paintThemeBtn(themeBtn);
+    themeBtn.onclick = () => setTheme(theme() === "dark" ? "light" : "dark");
 
     // ---- Run box: the mode radios exist only when the sweep popup is on the page
     let mode = "current";
@@ -186,5 +241,5 @@
     };
   }
 
-  window.SimShell = { mount };
+  window.SimShell = { mount, theme, setTheme };
 })();
