@@ -27,9 +27,11 @@ def card(n, h):
 GRAPH = {"type": "flammability_map", "title": "air speed vs O2", "points": [{"x": i} for i in 20 * [0]]}
 PATH = {"type": "answer_path", "bottom_line": "Blow at the flame base.", "studies": [{"acr": "FLEX", "role": "direct", "takeaway": "CO2 33 %"}]}
 ANS = {"text": "Put CO2 at the base [1]. FLEX [2].", "cards": [], "hits": [Hit(1), Hit(2)]}
-FINAL = {"on_topic": True, "summary": "==Blow **CO2** at the flame base== [1] [9].", "answer": "Long answer [2] [7].",
+FINAL = {"on_topic": True, "summary": "==Blow **CO2** at the flame base== [1] [9].", "answer": "Put **CO2** at the base [1]. **FLEX** [2].",
          "candidate_question": True, "show_graph": True, "show_dag": False,
-         "candidates": [{"name": "aisle, facing the jet", "u": 0.0, "v": 2.6, "w": 0.0, "aim": "+y", "agent": "CO2", "flow_l_s": 20, "why": "opposed flow"}]}
+         "candidates": [{"name": "bad point", "u": 9, "v": 9, "w": 9, "aim": "+x", "agent": "Xe", "flow_l_s": 20, "why": "x", "graph_x": 1, "graph_y": 1},
+                        {"name": "aisle, facing the jet", "u": 0.0, "v": 2.6, "w": 0.0, "aim": "+y", "agent": "CO2", "flow_l_s": 20, "why": "opposed flow",
+                         "graph_x": 200, "graph_y": 21, "graph_basis": "20 L/s x 10 cm/s; cabin O2"}]}
 
 
 @pytest.fixture
@@ -54,9 +56,11 @@ def test_three_agents_then_one_final(agents):
     assert names.count("final") == 1 and "delta" not in names   # nothing of the agents' work is shown before the final
     assert set(agents[:3]) == {"answer", "dag", "graph"} and agents[3] == "final"
     f = ev[-1][1]
-    assert f["summary"] == "==Blow **CO2** at the flame base== [1] ." and f["answer"] == "Long answer [2] ."   # unknown citations dropped
+    assert f["summary"] == "==Blow **CO2** at the flame base== [1] ."   # unknown citations dropped
+    assert f["answer"] == "Put **CO2** at the base [1]. **FLEX** [2]."   # the researcher's answer, formatted
     assert f["graph"] == GRAPH and f["path"] is None   # show_dag false
     assert f["candidate_question"] and f["candidates"][0]["id"] == "C1" and len(f["candidates"][0]["xyz"]) == 3
+    assert f["candidates"][0]["name"] == "aisle, facing the jet" and f["candidates"][0]["graph"] == {"x": 200, "y": 21, "basis": "20 L/s x 10 cm/s; cabin O2"}
     assert [s["n"] for s in f["sources"]] == [1, 2]
 
 
@@ -79,7 +83,7 @@ def test_one_agent_failing_leaves_the_others(agents, monkeypatch):
         raise RuntimeError("x")
     monkeypatch.setattr(P, "graph_agent", boom)
     ev = _run()
-    assert any(e == "status" and "the graph (nothing to show)" in d for e, d in ev) and ev[-1][0] == "final"
+    assert any(e == "status" and "graph (nothing to show)" in d for e, d in ev) and ev[-1][0] == "final"
 
 
 def test_nothing_at_all_is_an_error(agents, monkeypatch):
@@ -102,7 +106,41 @@ def test_page_wiring():
     assert "pipeline: !!window.MirGoalA" in main and "window.MirGoalA.drawFinal(host, f)" in main
     ga = (STATIC / "mir_goal_a.js").read_text()
     assert "WWPath.answerPath" in ga and "WW.experimentChart" in ga and "function drawFinal" in ga
+    assert "markCandidates(el, cands || [])" in ga and "onStudy: openStudy" in ga and "SimLabTabs.open(key" in ga
+    assert "function logLine(msg)" in qa and "Worked for" in qa
+    assert "window.SimLabTabs = " in main and 'sh.setView("lab")' in main
+    assert "typeof opts.onStudy" in (STATIC / "path.js").read_text()
+    assert "body:has(> .sim-shell) .path-a p" in (STATIC / "mir.css").read_text()
     html = (STATIC / "mir_main.html").read_text()
     for src in ("marked.min.js", "purify.min.js", "plotly-basic.min.js", "/static/charts.js", "/static/path.js"):
         assert src in html
     assert '@app.post("/api/sim/ask")' in (ROOT / "rag" / "server.py").read_text()
+
+
+def test_a_rewritten_answer_falls_back_to_the_researchers(agents, monkeypatch):
+    monkeypatch.setattr(P, "final_agent", lambda *a: dict(FINAL, answer="Something else entirely, with 99 % and [2]."))
+    assert _run()[-1][1]["answer"] == ANS["text"]
+
+
+def test_short_summary_keeps_two_sentences():
+    assert P.short_summary("One. Two two. Three.") == "One. Two two."
+    assert P.short_summary(" ".join(["word"] * 80) + ".").endswith("…")
+
+
+def test_agents_report_steps_as_they_work(monkeypatch, tmp_path):
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "none"))
+    def ans(*a):
+        a[-1]("Answer: searched the PSI documents again (3 new excerpts)")
+        return ANS
+    monkeypatch.setattr(P, "answer_agent", ans)
+    monkeypatch.setattr(P, "dag_agent", lambda *a: PATH)
+    monkeypatch.setattr(P, "graph_agent", lambda *a: GRAPH)
+    monkeypatch.setattr(P, "final_agent", lambda *a: dict(FINAL))
+    lines = [d for e, d in _run() if e == "status"]
+    assert "Answer: searched the PSI documents again (3 new excerpts)" in lines and "Done: the PSI-dataset graph" in lines
+
+
+def test_graph_axes():
+    assert P.graph_axes({"type": "flammability_map"})[0].startswith("air speed")
+    assert P.graph_axes({"type": "o2_limits"}) is None
+    assert P.graph_axes({"type": "conditions_3d", "axes": {"x": {"title": "O2", "unit": "%"}, "y": {"title": "CO2", "unit": "%"}}}) == ("O2, %", "CO2, %")

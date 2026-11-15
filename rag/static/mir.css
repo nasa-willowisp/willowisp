@@ -402,3 +402,8 @@ body:has(> .sim-shell) { margin: 0; }
 
 /* empty saved list: a dashed slot where the first run lands */
 .sim-saved:has(> .sim-sep:last-child)::after { content: ""; flex: none; height: 30px; border: 1px dashed var(--line-2); border-radius: var(--r-ctl, 6px); }
+
+/* the answer-path diagram (path.js, ww.css) in the sim chat: ww.css draws its result for the dark Ask page (white text) */
+body:has(> .sim-shell) .path-a { box-shadow: none; }
+body:has(> .sim-shell) .path-a p, body:has(> .sim-shell) .path.vertical .path-a p { color: var(--ink); }
+body:has(> .sim-shell) .path-a .path-k { color: var(--ink-2); }

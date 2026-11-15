@@ -43,7 +43,11 @@
   // saved in localStorage, so the open tabs, the active one and the pane sizes come back after a reload
   sh.root.classList.add("st-shell");
   SimLayout.mountShell(sh);
-  const tabs = SimTabs.create({ exists: (id) => !!SimJobs.get(id) });
+  // Lab tabs ("lab:<dataset key>"): a PSI dataset's Lab page in the centre, opened from a study in the chat's diagram
+  const isLab = (id) => typeof id === "string" && id.indexOf("lab:") === 0;
+  const labKey = (id) => id.slice(4);
+  const labName = (id) => { const d = (window.WW_DATASETS || {})[labKey(id)]; return (d && (d.name || d.id) || labKey(id)) + " lab"; };
+  const tabs = SimTabs.create({ exists: (id) => isLab(id) || !!SimJobs.get(id) });
   centre.innerHTML =`<div class="sim-tabs" id="jobTabs" role="group" aria-label="Job view" hidden>
       <button type="button" class="mir-chip" data-t="result">Result</button><button type="button" class="mir-chip" data-t="solve">Solve log</button>
     </div>
@@ -146,6 +150,7 @@
   sh.root.insertBefore(tabRow, centre);
   const tabBar = tabs.mountBar(tabRow, {
     label(id) {
+      if (isLab(id)) return { name: labName(id), detail: "PSI data", mark: "", status: "done" };
       const j = SimJobs.get(id);
       if (!j) return { name: id };
       const p = SimJobs.paramText(j.devices);
@@ -170,7 +175,7 @@
   }
   // show tab id (null = Main); the tab store already has it
   function goTab(id) {
-    if (id && !SimJobs.get(id)) id = null;
+    if (id && !SimJobs.get(id) && !isLab(id)) id = null;
     if (id === active && (id || centre.dataset.view === "setup")) { tabBar.render(); jobList.render(); return; }
     saveView();
     active = id;
@@ -204,8 +209,24 @@
     } catch (e) { /* the page still works */ }
   }
 
+  const labHost = document.createElement("section");
+  labHost.className = "sim-lab"; labHost.setAttribute("aria-label", "PSI dataset");
+  centre.appendChild(labHost);
+  function showLab(id) {   // the Lab page of one dataset, in the centre
+    const src = "/lab?d=" + encodeURIComponent(labKey(id));
+    const f = labHost.querySelector("iframe");
+    if (!f || f.dataset.src !== src) labHost.innerHTML = `<iframe title="${esc(labName(id))}" src="${esc(src)}" data-src="${esc(src)}"></iframe>`;
+  }
+  window.SimLabTabs = { open(key, acr) { const id = "lab:" + key; tabs.pin(id); goTab(id); } };
+
   function render() {
-    const my = ++seq, j = openJob();
+    const my = ++seq;
+    if (isLab(active)) {   // a Lab tab: the dataset's page fills the centre
+      stopMon(); tabsEl.hidden = true; setRun(null); clearResult(); solveHost.hidden = true; sh.setView("lab"); showLab(active);
+      setJobParam(null); jobList.render(); tabBar.render(); renderStatus(); renderContext();
+      return;
+    }
+    const j = openJob();
     if (active && !j) active = null;
     stopMon();
     tabsEl.hidden = !(j && j.status === "done");

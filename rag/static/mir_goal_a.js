@@ -210,8 +210,20 @@
       const c = document.createElement("div"); c.className = "gc-top"; host.appendChild(c);
       drawCands(c, { candidate_question: true, candidates: f.candidates }, null);
     }
-    if (f.graph) drawGraph(host, f.graph);
+    if (f.graph) drawGraph(host, f.graph, f.candidates || []);
     if (f.path) drawDag(host, f.path);
+  }
+  // the candidates on the chart, where their setup gives a value: a labelled star each, over the PSI tests
+  function markCandidates(el, cands) {
+    const pts = cands.filter((c) => c.graph && isFinite(c.graph.x) && isFinite(c.graph.y));
+    if (!pts.length || !window.Plotly) return;
+    const plot = el.classList.contains("js-plotly-plot") ? el : el.querySelector(".js-plotly-plot");
+    if (!plot || (plot.data || []).some((t) => t.type === "scatter3d")) return;
+    const col = getComputedStyle(document.documentElement).getPropertyValue("--fire").trim() || "red";
+    Plotly.addTraces(plot, { type: "scatter", mode: "markers+text", name: "Candidates", x: pts.map((c) => c.graph.x), y: pts.map((c) => c.graph.y),
+      text: pts.map((c) => c.id), textposition: "top center", textfont: { size: 12, color: col },
+      marker: { symbol: "star", size: 15, color: col, line: { width: 1, color: "white" } },
+      customdata: pts.map((c) => [c.name, c.graph.basis || ""]), hovertemplate: "<b>%{text} · %{customdata[0]}</b><br>%{customdata[1]}<extra></extra>" });
   }
   const plotly = () => (window.Plotly ? Promise.resolve(window.Plotly) : Promise.reject(new Error("chart library did not load")));
   function figure(host, title, meta) {
@@ -221,10 +233,10 @@
     host.appendChild(box);
     return box.querySelector(".fx-plot");
   }
-  function drawGraph(host, g) {
+  function drawGraph(host, g, cands) {
     if (!window.WW) return;
-    const n = (g.points || g.tests || g.rows || []).length;
-    const el = figure(host, g.title || "PSI test data", `${g.acronym ? g.acronym + " · " : ""}${n} tests`);
+    const n = (g.points || g.tests || g.rows || []).length, marked = (cands || []).filter((c) => c.graph).length;
+    const el = figure(host, g.title || "PSI test data", `${g.acronym ? g.acronym + " · " : ""}${n} tests` + (marked ? ` · ★ = candidates (${marked})` : ""));
     plotly().then(() => {
       if (g.type === "conditions_3d") return WW.experimentChart(el, g, { height: 280 });
       if (g.type === "evidence_map") return WW.evidenceMap(el, g, { height: 300, compact: true });
@@ -232,14 +244,22 @@
       if (g.type === "conditions_map") return WW.conditionsMap(el, g.tests, { height: 300 });
       if (g.type === "o2_limits") return WW.o2Limits(el, g.rows, { highlight_o2: g.highlight_o2 });
       el.textContent = "This chart type cannot be drawn here.";
-    }).catch((e) => { el.textContent = e.message; });
+    }).then(() => { try { markCandidates(el, cands || []); } catch (e) { console.error(e); } })
+      .catch((e) => { el.textContent = e.message; });
+  }
+  // a PSI study clicked in the diagram: its Lab dataset in a tab beside Main (mir_main.js: SimLabTabs), else its page
+  function openStudy(u) {
+    const sets = window.WW_DATASETS || {}, key = Object.keys(sets).find((k) => sets[k] && sets[k].id === u.id);
+    if (key && window.SimLabTabs) { window.SimLabTabs.open(key, u.acr || u.id); return; }
+    const href = key ? "/lab?d=" + encodeURIComponent(key) : u.teardown || u.url;
+    if (href) window.open(href, "_blank", "noopener");
   }
   function drawDag(host, p) {
     if (!window.WWPath) return;
     const box = document.createElement("div"); box.className = "fx-box fx-dag";
-    box.innerHTML = `<div class="fx-h"><b>How the answer was built</b><span>question → PSI studies → result</span></div><div></div>`;
+    box.innerHTML = `<div class="fx-h"><b>How the answer was built</b><span>question → PSI studies → result · click a study to open its Lab</span></div><div></div>`;
     host.appendChild(box);
-    try { WWPath.answerPath(box.lastElementChild, p, { vertical: true, onCite: () => {} }); } catch (e) { box.remove(); return; }
+    try { WWPath.answerPath(box.lastElementChild, p, { vertical: true, onCite: () => {}, onStudy: openStudy }); } catch (e) { box.remove(); return; }
     const ev = p.evidence;
     if (ev && ev.points && ev.points.length && window.WW) {
       const el = figure(host, "The tests behind it", `${ev.points.length} tests from ${ev.groups.length} experiment${ev.groups.length > 1 ? "s" : ""} · ringed = used`);

@@ -37,6 +37,17 @@
     ".mqa-cite{display:inline-block;min-width:17px;margin:0 1px;padding:0 4px;border-radius:5px;border:1px solid var(--line-2);background:var(--sunk);color:var(--ink-2);font:500 11px/16px var(--mono,monospace);text-align:center;text-decoration:none;vertical-align:1px}",
     "a.mqa-cite{color:var(--accent);border-color:var(--accent-line)}a.mqa-cite:hover{border-color:var(--accent)}",
     ".mqa-status{color:var(--muted);font-size:13px}",
+    ".mqa-log{display:grid;gap:3px;margin:0 0 10px;padding:8px 10px;border-radius:8px;background:var(--sunk);font:12px/1.45 var(--mono,monospace);color:var(--ink-2)}",
+    ".mqa-step{padding-left:18px;position:relative}",
+    ".mqa-step::before{content:'•';position:absolute;left:4px;color:var(--muted)}",
+    ".mqa-step.ok::before{content:'✓';left:2px;color:var(--ok)}",
+    ".mqa-step.now{color:var(--ink)}",
+    ".mqa-step.now::before{content:'›';color:var(--accent)}",
+    ".mqa-think{padding-left:18px;color:var(--accent)}",
+    ".mqa-think::after{content:'';animation:mqa-dots 1.2s steps(4,end) infinite}",
+    "@keyframes mqa-dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}",
+    ".mqa-logd{margin:0 0 10px;font:12px var(--mono,monospace);color:var(--muted)}",
+    ".mqa-logd summary{cursor:pointer}.mqa-logd .mqa-log{margin-top:6px}",
     ".mqa-sum{font-size:14.5px;line-height:1.5;margin:0 0 10px;padding:9px 12px;border-left:3px solid var(--accent);background:var(--sunk);border-radius:0 8px 8px 0}",
     ".mqa-sum p:last-child{margin-bottom:0}",
     ".mqa-extra{display:grid;gap:12px;margin:0 0 12px;min-width:0}",
@@ -289,10 +300,33 @@
         },
         error: function (d) { if (live()) fail(typeof d === "string" ? d : "The answer failed."); },
         // pipeline mode (opts.pipeline, /api/sim/ask): progress lines while the agents work, then one final response
-        status: function (d) { if (live() && typeof d === "string") { statusEl.textContent = d; statusEl.hidden = false; } },
+        status: function (d) { if (live() && typeof d === "string") logLine(d); },
         final: function (d) { if (live() && d && typeof d === "object") final = d; }
       };
-      var final = null;
+      var final = null, logEl = null, logN = 0, t0 = Date.now();
+      // the agents' steps as a log, like a coding assistant's: done lines ticked, the newest one still going
+      function logLine(msg) {
+        if (!logEl) {
+          logEl = document.createElement("div"); logEl.className = "mqa-log";
+          statusEl.hidden = true; statusEl.after(logEl);
+        }
+        var prev = logEl.querySelector(".now");
+        if (prev) prev.classList.remove("now");
+        var done = /^Done:/.test(msg), li = document.createElement("div");
+        li.className = "mqa-step" + (done ? " ok" : " now");
+        li.textContent = done ? msg.replace(/^Done:\s*/, "Done: ") : msg;
+        logEl.appendChild(li); logN++;
+        var th = logEl.querySelector(".mqa-think"); if (th) th.remove();
+        th = document.createElement("div"); th.className = "mqa-think"; th.textContent = "Thinking"; logEl.appendChild(th);
+      }
+      function foldLog() {   // once the answer is shown: "Worked for 74 s · 9 steps", the log folded inside
+        if (!logEl) return;
+        var th = logEl.querySelector(".mqa-think"); if (th) th.remove();
+        logEl.querySelectorAll(".now").forEach(function (e) { e.classList.remove("now"); e.classList.add("ok"); });
+        var d = document.createElement("details"); d.className = "mqa-logd";
+        var sm = document.createElement("summary"); sm.textContent = "Worked for " + Math.round((Date.now() - t0) / 1000) + " s · " + logN + " steps";
+        d.appendChild(sm); logEl.replaceWith(d); d.appendChild(logEl);
+      }
       function drawFinal(f) {   // summary, the page's extras (candidates, graph, DAG), the long answer, the citations
         sources = Array.isArray(f.sources) ? f.sources : [];
         text = String(f.answer || "");
@@ -318,6 +352,7 @@
           if (!live()) return;
           dropStatus();
           if (opts.pipeline) {   // nothing was shown while the agents worked: the final response, in its order
+            foldLog();
             if (final) drawFinal(final);
             else if (!errors.length) fail("The assistant gave no answer.");
             save("");

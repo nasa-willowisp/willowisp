@@ -12,16 +12,18 @@
      DAG agent     picks the PSI studies behind the answer and calls show_answer_path: the Tower diagram
                    (question -> studies -> result) with the evidence map of their tests
      graph agent   finds the PSI dataset that shows the answer best and calls one chart tool (rag.chat TOOLS)
-3. The final agent reads the three and writes the one response, in this order on the page: a one- or two-line summary,
-   the candidates (each placed on the v4.1 grid, rag.sim_candidates.place), the graph, the DAG, the long answer, the
-   citations. It may drop the graph or the DAG when they do not fit the question, and says so when a question is not
+3. The final agent reads the three and writes the one response, in this order on the page: a two-sentence summary,
+   the candidates (each placed on the v4.1 grid, rag.sim_candidates.place, and marked on the graph where their setup gives
+   a value), the graph, the DAG, the answer agent's long answer formatted for reading (bold, highlights; used only when it
+   keeps the content, rag.sim_candidates.check_formatted), the citations. The agents' steps stream as "status" lines. It may drop the graph or the DAG when they do not fit the question, and says so when a question is not
    about fire safety. When it fails, the answer agent's text and cards are used as they are.
 """
 import json
 import logging
+import math
 import re
-import threading
-from concurrent.futures import ThreadPoolExecutor
+import queue
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from . import chat, config, goal_a, sim_candidates, sim_routes as SR, tower
 from .answer import format_context
@@ -45,18 +47,23 @@ def _excerpts(hits) -> str:
 
 # ---------------------------------------------------------------- the three agents
 
-def answer_agent(client, model, connect, question, hits, goal, search):
+def answer_agent(client, model, connect, question, hits, goal, search, say=lambda m: None):
     """-> {"text", "cards", "hits"}: the chat's full answer (not streamed to the page)."""
     con = connect()
     text, cards, all_hits = [], [], list(hits)
+    say("Answer: reading the PSI excerpts…")
     try:
         for ev, data in chat.stream_with_tools(client, con, question, hits, model=model, search=search, goal=goal):
             if ev == "delta":
                 text.append(data)
             elif ev == "setup_runs" and data:
                 cards = data
+                say(f"Answer: proposed {sum(1 for c in data if c.get('accepted'))} setups")
             elif ev == "more_sources":
+                say(f"Answer: searched the PSI documents again ({len(data) - len(all_hits)} new excerpts)")
                 all_hits = list(data)
+            elif ev == "tests" and data:
+                say(f"Answer: looked up {len(data)} flight tests")
     finally:
         if con:
             con.close()
@@ -73,10 +80,11 @@ Catalog of the investigations:
 """
 
 
-def dag_agent(client, model, connect, question, hits):
+def dag_agent(client, model, connect, question, hits, say=lambda m: None):
     """-> the answer_path spec (WWPath.answerPath) or None."""
     if not tower.available():
         return None
+    say("Answer path: choosing the PSI studies behind the answer…")
     msg = _call(client, model, DAG_SYSTEM + chat.catalog(), [chat.PATH_TOOL],
                 [{"role": "user", "content": f"{_excerpts(hits)}\n\nQuestion: {question}\n\nCall show_answer_path once."}], max_tokens=3000, effort="low")
     use = next((b for b in msg.content if getattr(b, "type", None) == "tool_use" and b.name == chat.PATH_TOOL["name"]), None)
@@ -88,7 +96,10 @@ def dag_agent(client, model, connect, question, hits):
     finally:
         if con:
             con.close()
-    return next((d for e, d in events if e == "chart" and d.get("type") == "answer_path"), None)
+    spec = next((d for e, d in events if e == "chart" and d.get("type") == "answer_path"), None)
+    if spec:
+        say("Answer path: " + ", ".join(u["acr"] for u in spec.get("studies") or []))
+    return spec
 
 
 GRAPH_SYSTEM = """You pick the one chart of NASA PSI flight-test data that shows the answer to the question best, and draw it.
@@ -108,7 +119,13 @@ Call no chart tool only when the question is not about fire, combustion or space
 MIN_ITEMS = 10
 
 
-def graph_agent(client, model, connect, question, hits):
+STEP = {"find_relevant_experiments": lambda a: "finding the experiments that tested near the question",
+        "describe_experiment_table": lambda a: f"reading the {a.get('investigation', '')} table",
+        "query_experiment_table": lambda a: f"reading tests from {a.get('investigation', '')}",
+        "query_all_tests": lambda a: f"reading tests from {a.get('investigation') or 'every study'}"}
+
+
+def graph_agent(client, model, connect, question, hits, say=lambda m: None):
     """-> the chart spec of the one chart drawn, or None."""
     con = connect()
     if con is None:
@@ -125,13 +142,17 @@ def graph_agent(client, model, connect, question, hits):
             messages.append({"role": "assistant", "content": msg.content})
             results = []
             for u in uses:
+                args = u.input if isinstance(u.input, dict) else {}
+                if u.name in STEP:
+                    say("Graph: " + STEP[u.name](args) + "…")
                 try:
-                    text, events = chat.run_tool(con, u.name, u.input if isinstance(u.input, dict) else {}, question)
+                    text, events = chat.run_tool(con, u.name, args, question)
                     for e, d in events:
                         if e == "chart" and d.get("type") != "answer_path":
                             n = len(d.get("points") or d.get("tests") or d.get("rows") or [])
                             if spec is None or n >= MIN_ITEMS:
                                 spec = d
+                            say(f"Graph: drew \"{d.get('title') or d.get('type')}\" ({n} tests)")
                             if n < MIN_ITEMS:   # too thin to show anything: ask for a broader chart once more
                                 text += f"\nThis chart has only {n} tests; draw a broader one (another experiment or wider filters)."
                     results.append({"type": "tool_result", "tool_use_id": u.id, "content": text[:20000]})
@@ -148,14 +169,18 @@ def graph_agent(client, model, connect, question, hits):
 # ---------------------------------------------------------------- the final agent
 
 def _final_tool() -> dict:
-    point = sim_candidates._tool()["input_schema"]["properties"]["candidates"]["items"]
+    point = json.loads(json.dumps(sim_candidates._tool()["input_schema"]["properties"]["candidates"]["items"]))
+    point["properties"].update({   # where the candidate sits on the chart, when its setup gives the value
+        "graph_x": {"type": ["number", "null"], "description": "The candidate's value on the chart's x axis, in its units; null when its setup does not give it"},
+        "graph_y": {"type": ["number", "null"], "description": "The candidate's value on the chart's y axis, in its units; null when unknown"},
+        "graph_basis": {"type": "string", "description": "How the graph values follow from the setup, at most 12 words"}})
     return {"name": FINAL_TOOL, "description": "Write the one response the user sees.",
             "input_schema": {"type": "object", "additionalProperties": False,
                              "required": ["on_topic", "summary", "answer", "candidate_question", "candidates", "show_graph", "show_dag"],
                              "properties": {
                                  "on_topic": {"type": "boolean", "description": "False when the question is not about fire, combustion or spacecraft safety"},
-                                 "summary": {"type": "string", "description": "The answer in one or two sentences; markdown, may **bold** a key number and ==highlight== the takeaway"},
-                                 "answer": {"type": "string", "description": "The full answer in markdown, cited as [3] to the numbered sources"},
+                                 "summary": {"type": "string", "description": "At most TWO short sentences, at most 35 words in all, e.g. 'PSI has no test of this exact case, but BASS and FLEX point to ...'; may **bold** one key fact"},
+                                 "answer": {"type": "string", "description": "The researcher's answer, formatted for reading (same content and citations)"},
                                  "candidate_question": {"type": "boolean"},
                                  "candidates": {"type": "array", "maxItems": sim_candidates.MAX_CANDS, "items": point},
                                  "show_graph": {"type": "boolean", "description": "Whether the graph helps this answer"},
@@ -174,16 +199,35 @@ def _final_system(index) -> str:
         "that this assistant answers from NASA's PSI combustion data, leave everything else empty and show nothing.\n"
         "- Answer from the PSI data only. Never quote simulation results, run ids (R08, ext360 ...), KPIs or preset ids (P1-P7). "
         "When PSI has no number for something, say so.\n"
-        "- summary: one or two sentences that answer the question directly.\n"
-        "- answer: the full answer for an engineer, in markdown: short paragraphs and bullets, **bold** key numbers and studies, "
-        "at most two ==highlights==. Keep the researcher's facts and citations [n] (use only the source numbers listed). Do not "
-        "repeat the summary. Refer to the chart and the diagram in one sentence each when they are shown.\n"
+        "- summary: at most two SHORT sentences (35 words in all) that answer directly, e.g. \"PSI has no test of this exact case, "
+        "but BASS and FLEX point to a gentle CO2 flow beside the candle.\" Details go in the answer, not the summary.\n"
+        "- answer: the RESEARCHER'S answer, made easy to read, not rewritten: keep every sentence's content, number, caveat and "
+        "citation [n] exactly; **bold** the key numbers, gases, places and study names; at most two ==highlights== on the "
+        "takeaways; break long paragraphs into short ones or bullets. Add no facts, numbers or citations. It is shown last, "
+        "under the summary, candidates, chart and diagram.\n"
         "- candidate_question: true when the user asks where to put an extinguisher or what to try, or the researcher proposed "
         "setups. Then list up to 6 candidates, best first, from the researcher's cards and answer: a place name (never a preset "
         "id), the point (u, v, w) in metres from the candle face centre (u aft along x, v along the flame jet into the aisle, w "
         f"up; the candle face is at x {c[0]}, y {c[1]}, z {c[2]} m; open aisle about v 0..2.6, w -0.15..1.7), aim, agent, flow "
         "and a reason from PSI.\n"
-        "- show_graph / show_dag: true when they help this question; false when they are off the point.")
+        "- show_graph / show_dag: true when they help this question; false when they are off the point.\n"
+        "- When a chart is shown and there are candidates, give each candidate graph_x / graph_y: where it sits on the chart's "
+        "axes, so the user can check it against the PSI tests. Use only values that follow from the setup: the nozzle exit speed "
+        "is flow x 10 cm/s (a 20 L/s nozzle: 200 cm/s), cabin air at the fire is about 1-2 cm/s, the cabin is 21 % O2 at 101 kPa, "
+        "and an agent's share at the flame is unknown (null). Say the basis in graph_basis. Leave both null when nothing follows.")
+
+
+def graph_axes(g):
+    """(x, y) axis names with units of a chart spec, or None when candidates cannot be marked on it."""
+    t = (g or {}).get("type")
+    if t == "flammability_map":
+        return "air speed past the flame, cm/s", "O2, vol %"
+    if t in ("evidence_map", "conditions_map"):
+        return "O2 around the flame, vol %", "pressure, kPa (log axis)"
+    if t == "conditions_3d" and not (g.get("axes") or {}).get("z"):
+        ax = g["axes"]
+        return (f"{ax['x']['title']}, {ax['x'].get('unit') or ''}".strip(", "), f"{ax['y']['title']}, {ax['y'].get('unit') or ''}".strip(", "))
+    return None
 
 
 def _summarise_specs(graph, path) -> str:
@@ -191,6 +235,8 @@ def _summarise_specs(graph, path) -> str:
     if graph:
         n = len(graph.get("points") or graph.get("tests") or graph.get("rows") or [])
         out.append(f"Chart drawn: {graph.get('type')} \"{graph.get('title') or ''}\" ({graph.get('acronym') or ''} {n} items).")
+        ax = graph_axes(graph)
+        out.append(f"Chart axes: x = {ax[0]}; y = {ax[1]}." if ax else "Candidates cannot be marked on this chart (leave graph_x / graph_y null).")
     else:
         out.append("Chart: none drawn.")
     if path:
@@ -234,8 +280,27 @@ def _place_all(index, items) -> list:
             continue
         seen.add(key)
         flow = int(c["flow_l_s"]) if float(c["flow_l_s"]).is_integer() else c["flow_l_s"]
-        out.append(dict(pl, id=f"C{len(out) + 1}", name=c["name"], why=c["why"], agent=c["agent"], flow_l_s=flow))
+        gp = c.get("graph")
+        out.append(dict(pl, id=f"C{len(out) + 1}", name=c["name"], why=c["why"], agent=c["agent"], flow_l_s=flow, graph=gp))
     return out
+
+
+def _graph_points(raw: list) -> list:
+    """The final agent's graph_x / graph_y for each candidate (by order), finite numbers only."""
+    out = []
+    for c in raw or []:
+        gx, gy = (c.get("graph_x"), c.get("graph_y")) if isinstance(c, dict) else (None, None)
+        ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (gx, gy))
+        out.append({"x": gx, "y": gy, "basis": str(c.get("graph_basis") or "")[:120]} if ok else None)
+    return out
+
+
+def short_summary(text: str, words: int = 40) -> str:
+    """At most two sentences and about `words` words."""
+    parts = re.split(r"(?<=[.!?])\s+", str(text or "").strip())
+    out = " ".join(parts[:2])
+    w = out.split()
+    return out if len(w) <= words + 5 else " ".join(w[:words]).rstrip(",;:") + "…"
 
 
 # ---------------------------------------------------------------- the run
@@ -245,24 +310,30 @@ def run(client, model, question, hits, goal, search, connect, source_card):
     yield "status", "Searching PSI datasets… " + (f"{len(hits)} excerpts found" if hits else "no excerpts matched")
     index, mock = SR.load_index()
     done = {}
-    lock = threading.Lock()
-    labels = {"answer": "the answer", "dag": "the answer path", "graph": "the graph"}
+    steps = queue.Queue()
+    say = steps.put
+    labels = {"answer": "the answer", "dag": "the answer path (PSI studies)", "graph": "the PSI-dataset graph"}
     with ThreadPoolExecutor(max_workers=3) as pool:
-        futs = {pool.submit(answer_agent, client, model, connect, question, hits, goal, search): "answer",
-                pool.submit(dag_agent, client, model, connect, question, hits): "dag",
-                pool.submit(graph_agent, client, model, connect, question, hits): "graph"}
-        yield "status", "Three agents at work: the answer, the answer path and the graph…"
-        from concurrent.futures import as_completed
-        for f in as_completed(futs):
-            name = futs[f]
-            try:
-                res = f.result()
-            except Exception as e:   # noqa: BLE001  one agent failing leaves the others
-                log.warning("pipeline: %s agent failed: %s: %s", name, type(e).__name__, e)
-                res = None
-            with lock:
+        futs = {pool.submit(answer_agent, client, model, connect, question, hits, goal, search, say): "answer",
+                pool.submit(dag_agent, client, model, connect, question, hits, say): "dag",
+                pool.submit(graph_agent, client, model, connect, question, hits, say): "graph"}
+        yield "status", "Three agents at work: the answer, the answer path and the graph"
+        pending = set(futs)
+        while pending:
+            finished, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+            while not steps.empty():   # what the agents report while they work
+                yield "status", steps.get_nowait()
+            for f in finished:
+                name = futs[f]
+                try:
+                    res = f.result()
+                except Exception as e:   # noqa: BLE001  one agent failing leaves the others
+                    log.warning("pipeline: %s agent failed: %s: %s", name, type(e).__name__, e)
+                    res = None
                 done[name] = res
-            yield "status", f"Done: {labels[name]}" + ("" if res else " (nothing to show)")
+                yield "status", f"Done: {labels[name]}" + ("" if res else " (nothing to show)")
+        while not steps.empty():
+            yield "status", steps.get_nowait()
     ans = done.get("answer") or {"text": "", "cards": [], "hits": hits}
     if not ans["text"] and not done.get("dag") and not done.get("graph"):
         yield "error", "The assistant could not answer just now. Try again in a moment."
@@ -275,9 +346,16 @@ def run(client, model, question, hits, goal, search, connect, source_card):
     try:
         fin = final_agent(client, model, question, ans, graph, path, sources, index)
         on_topic = fin.get("on_topic") is not False
-        picked = sim_candidates._clean({"candidate_question": bool(fin.get("candidate_question")), "candidates": fin.get("candidates") or [],
+        raw = fin.get("candidates") or []
+        picked = sim_candidates._clean({"candidate_question": bool(fin.get("candidate_question")), "candidates": raw,
                                         "formatted": ""})[1] if on_topic and fin.get("candidate_question") else []
-        out = {"on_topic": on_topic, "summary": _clean_text(fin.get("summary"), valid), "answer": _clean_text(fin.get("answer"), valid) if on_topic else "",
+        rawd = [c for c in raw if isinstance(c, dict)]
+        by_name = {" ".join(str(c.get("name") or "").split())[:60]: gp for c, gp in zip(rawd, _graph_points(rawd))}
+        for c in picked:   # matched by name: _clean drops invalid candidates
+            c["graph"] = by_name.get(c["name"]) if graph and graph_axes(graph) else None
+        pretty = sim_candidates.check_formatted(ans["text"], str(fin.get("answer") or ""))   # same content, or the original
+        out = {"on_topic": on_topic, "summary": short_summary(_clean_text(fin.get("summary"), valid)),
+               "answer": _clean_text(pretty or ans["text"], valid) if on_topic else "",
                "graph": graph if on_topic and fin.get("show_graph") else None, "path": path if on_topic and fin.get("show_dag") else None,
                "candidates": _place_all(index, picked)}
     except Exception as e:   # noqa: BLE001  the answer agent's work, as it is

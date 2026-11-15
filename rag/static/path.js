@@ -138,6 +138,7 @@
 
     // a study's card from the Control Tower, in the page's dialog
     function openStudy(u) {
+      if (typeof opts.onStudy === "function") { opts.onStudy(u); return; }   // the page handles a study itself (sim chat: a Lab tab)
       const $ = (id) => document.getElementById(id);
       if (!$("dlg")) return;
       $("dlg-title").textContent = (u.acr !== u.id ? `${u.acr} · ` : "") + u.title;

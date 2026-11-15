@@ -182,3 +182,10 @@
   .st-shell > .sim-chat { grid-row: 5; }
 }
 @container (max-width: 640px) { .st-g-rows { display: none; } }
+
+/* a Lab tab (mir_main.js): the PSI dataset's Lab page fills the centre */
+.sim-lab { display: none; }
+.sim-shell .sim-centre[data-view="lab"] { display: flex; flex-direction: column; }
+.sim-shell .sim-centre[data-view="lab"] > :not(.sim-lab) { display: none !important; }
+.sim-shell .sim-centre[data-view="lab"] > .sim-lab { display: block; flex: 1 1 0; min-height: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.sim-lab iframe { width: 100%; height: 100%; border: 0; display: block; }
