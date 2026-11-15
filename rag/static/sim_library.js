@@ -1,5 +1,18 @@
 // Run library client (global SimLibrary): the index, its positions and levels, and the /api/sim
-// lookups. Classic script; load after sim_state.js. Errors reject with the server's detail.
+// lookups. Classic script; load after sim_state.js. Every async call rejects with an Error whose
+// message is the server's detail.
+//
+//   load()               -> Promise<index>; fetched once, the same promise for every caller
+//   index                the loaded index (null before load() resolves)
+//   mock                 true once the index says mock or any response had X-Sim-Mock: 1
+//   levels(factor)       index.factors[factor] copy (null = none level), null before load
+//   positions()          [{id, label, about}] in ext_position level order; [] before load
+//   positionLabel(id)    the position's label, "" if unknown
+//   lookup(state)        POST /api/sim/run -> {status: "done"|"not_simulated", match: "exact"|null, run|null, mock}
+//   nearest(state)       GET /api/sim/nearest (not used by Run, SA-3 D2)
+//   sweep(factors)       POST /api/sim/sweep with {factor: [levels]} (factors, not a state)
+//   run(id)              Promise<run with series>; fresh from the server unless the loaded copy is done
+//   control(atmosphere)  Promise<done control run with series | null>
 (function () {
   "use strict";
 
@@ -49,24 +62,31 @@
   const nearest = (state) => api("/api/sim/nearest?" + new URLSearchParams(SimState.toQuery(state)));
   const sweep = (factors) => post("/api/sim/sweep", { factors });
 
-  // One run with its series: from the loaded index when it carries series, else the run route.
+  // A run is usable for a card only when it is done and has a heat-release series.
+  const isDone = (r) => !!(r && r.status === "done" && r.series && Array.isArray(r.series.hrr) && r.series.hrr.length);
+
+  // One run with its series: the index copy loaded with the page when that copy is done, else a fresh
+  // GET /api/sim/run/{id} (so a run that finished after page load is not drawn from a stale copy).
+  // Only done runs are cached.
   function run(id) {
     if (!runs[id]) {
       runs[id] = load().then((idx) => {
         const r = (idx.runs || []).find((x) => x.id === id);
-        return r && r.series ? r : api("/api/sim/run/" + encodeURIComponent(id));
-      }).catch((e) => { delete runs[id]; throw e; });
+        return isDone(r) ? r : api("/api/sim/run/" + encodeURIComponent(id));
+      }).then((r) => { if (!isDone(r)) delete runs[id]; return r; }, (e) => { delete runs[id]; throw e; });
     }
     return runs[id];
   }
 
-  // The no-discharge control run (with series) of an atmosphere, else ext_control; null if none.
+  // The done no-discharge control run (with series) of an atmosphere, else ext_control; null if none.
   async function control(atmosphere) {
     const idx = await load();
     const list = idx.runs || [];
     const c = list.find((r) => r.group === "control" && r.params && r.params.atmosphere === atmosphere)
       || list.find((r) => r.id === "ext_control");
-    return c ? run(c.id) : null;
+    if (!c) return null;
+    const full = await run(c.id);
+    return isDone(full) ? full : null;
   }
 
   window.SimLibrary = {
