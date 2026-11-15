@@ -364,7 +364,8 @@ def ask(req: AskRequest, request: Request):
 
 # Demo questions whose sim-assistant answer is kept: computed live the first time, then replayed (status log included).
 # Each states a goal: without one the answer agent only asks for it (goal_a.guide), which is not worth replaying.
-SIM_CACHED_QUESTIONS = ("How should I design my fire extinguisher to halve the heat release while keeping crew CO2 under 3%?",)
+SIM_CACHED_QUESTIONS = ("How should I design my fire extinguisher to halve the heat release while keeping crew CO2 under 3%?",
+                        "How should I design my fire extinguisher?")
 SIM_CACHE_DIR = config.DATA / "answer_cache" / "sim"
 
 
