@@ -1,5 +1,20 @@
 <meta charset="utf-8">
 <title>Kvant-1 Fire Geometry</title>
+<script>
+// embed=1 (the site's 3D panes): set the embed / theme classes before the page paints. The main script, which also does
+// this, runs only after the embedded geometry data, so without this the standalone page (the 1-5 pipeline tabs, the
+// layer list, the preset markers) flashes in the pane while it loads.
+(function () {
+  var p = new URLSearchParams(location.search), de = document.documentElement;
+  if (p.get('embed') !== '1') return;
+  de.classList.add('embed'); de.dataset.theme = 'dark';
+  var m = /^#?([0-9a-f]{6})$/i.exec(p.get('bg') || '');
+  if (!m) return;
+  var c = [0, 2, 4].map(function (i) { return parseInt(m[1].slice(i, i + 2), 16); });
+  de.style.setProperty('--bg', '#' + m[1]); de.style.setProperty('--canvas', '#' + m[1]);
+  if (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 150) { de.classList.add('light'); de.dataset.theme = 'light'; }
+})();
+</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
