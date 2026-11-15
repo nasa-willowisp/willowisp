@@ -22,7 +22,7 @@ Data
 Routes
   GET  /api/sim/library            the whole index.json, each run with "fields" URLs as /api/sim/run/{id} gives them
   GET  /api/sim/run/{id}           one run including "series" (404 if unknown); with "fields"
-                                   {"meta","data","series"} (URLs under /mir/fields/) when <dir>/fields/
+                                   {"meta","data","vel","series"} (URLs under /mir/fields/; vel, series only if the file exists) when <dir>/fields/
                                    holds meta.json and <id>.bin (the same for the run of POST /api/sim/run)
                                    ids: letters, digits, '_', '.', '+', '-', 1-128 characters
   GET  /api/sim/nearest            ?atmosphere=cabin|moon &fan_on=true|false &hrr_kw=<kW>
