@@ -742,3 +742,15 @@ def test_no_mir_tab_in_top_bar():
 def test_server_mounts_sim_routes_with_page_helper():
     src = (ROOT / "rag" / "server.py").read_text(encoding="utf-8")
     assert "mount_sim(app, page=_page)" in src
+
+
+SHARED_SCRIPTS = ["sim_state.js", "sim_library.js", "sim_runcard.js"]
+
+
+def test_main_loads_the_shared_scripts_before_its_own():
+    html = (sim_routes.STATIC_DIR / "mir_main.html").read_text(encoding="utf-8")
+    at = [html.find(f'<script src="/static/{n}"></script>') for n in SHARED_SCRIPTS + ["mir_main.js"]]
+    assert -1 not in at and at == sorted(at)
+    assert html.find('src="/static/rail.js"') < at[0]
+    for n in SHARED_SCRIPTS:
+        assert (sim_routes.STATIC_DIR / n).is_file()
