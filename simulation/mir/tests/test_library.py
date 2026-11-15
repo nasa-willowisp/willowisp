@@ -446,3 +446,63 @@ def test_plain_run_preferred_over_variant_on_tie():
 
 def test_default_flyin_only_if_exists():
     assert X.DEFAULT_FLYIN is None or os.path.exists(X.DEFAULT_FLYIN)
+
+
+# ---------------------------------------------------------------- export, then serve through the router
+def test_exported_flow_is_served(tmp_path, monkeypatch):
+    """A bundle built with flow files plays them: the router lists the run and serves its file."""
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    sys.path.insert(0, os.path.dirname(os.path.dirname(MIR)))
+    from rag import sim_routes
+    geo = tmp_path / "geo"
+    flat = [[float(t), 0.0 if t < 30 else 20.0] for t in range(0, 361, 10)]
+    _fake_run(geo / "runs", "ext360_control", flat)
+    _fake_run(geo / "runs", "ext360_P1", flat)
+    flow = geo / "viewer" / "flow"
+    flow.mkdir(parents=True)
+    (flow / "index.json").write_text(json.dumps({"ext360_P1": {"file": "flow/flow_ext360_P1.b64.txt",
+                                                               "frames": 3, "bytes": 4}}))
+    (flow / "flow_ext360_P1.b64.txt").write_text("QUJD")
+    out = tmp_path / "bundle"
+    assert X.main(["--geo", str(geo), "--out", str(out), "--flyin", str(tmp_path / "absent.html")]) == 0
+    assert (out / "viewer" / "index.html").is_file()
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(out))
+    monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41_dist")
+    c = TestClient(sim_routes.make_app())
+    assert c.get("/api/sim/viewer").json() == {"built": True, "scenarios": ["ext360_P1"]}
+    r = c.get("/mir/viewer/flow/flow_ext360_P1.b64.txt")
+    assert r.status_code == 200 and r.text == "QUJD"
+    page = c.get("/mir/viewer/")
+    assert page.status_code == 200 and "<html" in page.text
+    assert c.get("/mir/viewer/detail/soyuz_dm.json").status_code == 200
+
+
+def test_export_without_flow_writes_no_viewer(tmp_path):
+    """No flow files: no frozen page in the bundle, so the router keeps assembling the current one."""
+    geo = tmp_path / "geo"
+    _fake_run(geo / "runs", "ext360_control", [[float(t), 20.0] for t in range(0, 361, 10)])
+    out = tmp_path / "bundle"
+    assert X.main(["--geo", str(geo), "--out", str(out), "--flyin", str(tmp_path / "absent.html")]) == 0
+    assert not (out / "viewer").exists()
+
+
+def test_export_flow_from_other_folder(tmp_path):
+    """--flow DIR reads the flow index and files from DIR (e.g. <geo>/viewer/flow_ext360)."""
+    geo = tmp_path / "geo"
+    _fake_run(geo / "runs", "ext360_control", [[float(t), 20.0] for t in range(0, 361, 10)])
+    flow = geo / "viewer" / "flow_ext360"
+    flow.mkdir(parents=True)
+    (flow / "index.json").write_text(json.dumps({"ext360_control": {"file": "flow/flow_ext360_control.b64.txt",
+                                                                    "frames": 2, "bytes": 4}}))
+    (flow / "flow_ext360_control.b64.txt").write_text("QUJD")
+    out = tmp_path / "bundle"
+    assert X.main(["--geo", str(geo), "--flow", str(flow), "--out", str(out),
+                   "--flyin", str(tmp_path / "absent.html")]) == 0
+    d = L.load_index(str(out / "index.json"))
+    assert L.get_run(d, "ext360_control")["flow"]["file"] == "flow/flow_ext360_control.b64.txt"
+    assert (out / "viewer" / "flow" / "flow_ext360_control.b64.txt").read_text() == "QUJD"
+    assert json.loads((out / "viewer" / "flow" / "index.json").read_text())["ext360_control"]["frames"] == 2
+    assert (out / "viewer" / "index.html").is_file()

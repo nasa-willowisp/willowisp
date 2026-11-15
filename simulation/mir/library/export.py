@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build the run library bundle (index.json + flow files + fly-in page) for the app: Kvant-1
+"""Build the run library bundle (index.json + flow files + viewer page + fly-in page) for the app: Kvant-1
 geometry v4.1, run family ext360 (control + nozzle presets P1-P7; contract in README.md).
 
     python simulation/mir/library/export.py --out data/sim     # real ext360 runs -> the app's bundle
     python simulation/mir/library/export.py --geo <mir_geometry> --out <dir>
+    python simulation/mir/library/export.py --geo <g> --flow <g>/viewer/flow_ext360 --out <dir>
     python simulation/mir/library/export.py --mock             # synthetic -> library/mock/index.json
 
 Real mode reads the run folders <geo>/runs/ext360_<id>/ directly (<chid>_hrr.csv, <chid>_devc.csv,
@@ -16,8 +17,10 @@ Status per run: "done" when the .out / run.log has "STOP: FDS completed successf
 "running" / "failed" otherwise (see run_status); "pending" when there is no run folder with CSVs.
 Every done run with a discharge also gets derived metrics (see add_derived): knockdown_mean_hrr_kw,
 knockdown_pct, min_hrr_after_discharge_kw, crew_co2_excess and outcome. Flow files listed in
-<geo>/viewer/flow/index.json for these run ids are copied to <out>/viewer/flow/; the fly-in page
-(--flyin) to <out>/flyin.html.
+<geo>/viewer/flow/index.json (or --flow DIR/index.json) for these run ids are copied to <out>/viewer/flow/, and then the v4.1
+viewer page (geometry_v41/make_viewer.py) is written to <out>/viewer/index.html, because the router
+serves flow files only next to the page it serves; with no flow files no page is written and the
+router assembles the current one itself. The fly-in page (--flyin) goes to <out>/flyin.html.
 
 Mock mode writes the same 8 runs as "done" with made-up, clearly synthetic numbers (no flow
 files) so the UI can be built before FDS finishes. It is deterministic: rerunning it gives the
@@ -38,6 +41,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIR = os.path.dirname(HERE)
 REPO_GEO = os.path.join(MIR, "geometry_v41")
+VIEWER_BUILDER = os.path.join(REPO_GEO, "make_viewer.py")   # the v4.1 page the router serves flow next to
 DEFAULT_OUT = os.path.join(HERE, "dist")
 MOCK_OUT = os.path.join(HERE, "mock")
 _EAGER = "/Users/eric/ws/0_misc/school/nasa_apps/local_dev"
@@ -345,9 +349,9 @@ def run_ids(geo):
     return list(RUN_IDS)
 
 
-def build_v41(geo, runs_dir=None):
+def build_v41(geo, runs_dir=None, flow_dir=None):
     runs_dir = runs_dir or os.path.join(geo, "runs")
-    fi = os.path.join(geo, "viewer", "flow", "index.json")
+    fi = os.path.join(flow_dir or os.path.join(geo, "viewer", "flow"), "index.json")
     flow_index = json.load(open(fi, encoding="utf-8")) if os.path.exists(fi) else {}
     runs = []
     for rid in run_ids(geo):
@@ -440,6 +444,20 @@ def write_json(obj, path):
     return len(text.encode())
 
 
+def write_viewer(out):
+    """Write the v4.1 viewer page to <out>/viewer/index.html (make_viewer.py --out <out>/viewer).
+    The router serves flow files only from the folder of the viewer page it serves."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mir_make_viewer", VIEWER_BUILDER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    path = os.path.join(out, "viewer", "index.html")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(mod.page(mod.assemble()))
+    return os.path.getsize(path)
+
+
 def _copy(src, dst):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     shutil.copyfile(src, dst)
@@ -452,6 +470,8 @@ def main(argv=None):
                                   f"with --mock, {os.path.relpath(MOCK_OUT)})")
     ap.add_argument("--mock", action="store_true", help="write a synthetic index.json for UI work")
     ap.add_argument("--geo", default=DEFAULT_GEO, help="mir_geometry folder with runs/ext360_*/ (default %(default)s)")
+    ap.add_argument("--flow", metavar="DIR",
+                    help="folder with the flow index.json and flow_<id>.b64.txt files (default <geo>/viewer/flow)")
     ap.add_argument("--flyin", default=DEFAULT_FLYIN,
                     help="fly-in page copied to <out>/flyin.html (default: Eric's Mac path if it exists)")
     a = ap.parse_args(argv)
@@ -462,11 +482,14 @@ def main(argv=None):
         print(f"mock: {len(idx['runs'])} runs (all 'done', synthetic) -> {os.path.join(out, 'index.json')} ({n} bytes)")
         return 0
     out = a.out or DEFAULT_OUT
-    idx = build_v41(a.geo)
+    flow_dir = a.flow or os.path.join(a.geo, "viewer", "flow")
+    idx = build_v41(a.geo, flow_dir=flow_dir)
     total, nflow = 0, 0
     for r in idx["runs"]:
         if r["flow"]:
-            src = os.path.join(a.geo, "viewer", r["flow"]["file"])
+            name = os.path.basename(r["flow"]["file"])
+            src = os.path.join(flow_dir, name)
+            r["flow"]["file"] = f"flow/{name}"        # the router serves flow only from <viewer>/flow/
             if os.path.exists(src):
                 total += _copy(src, os.path.join(out, "viewer", r["flow"]["file"]))
                 nflow += 1
@@ -476,6 +499,7 @@ def main(argv=None):
     if nflow:
         total += write_json({r["id"]: r["flow"] for r in idx["runs"] if r["flow"]},
                             os.path.join(out, "viewer", "flow", "index.json"))
+        total += write_viewer(out)
     total += write_json(idx, os.path.join(out, "index.json"))
     counts = {}
     for r in idx["runs"]:
@@ -489,7 +513,7 @@ def main(argv=None):
     else:
         print(f"  not found, skipped: {a.flyin}")
     print(f"{len(idx['runs'])} runs: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))
-          + f"; {nflow} flow files; copied {', '.join(copied) or 'nothing else'}; {total} bytes -> {out}")
+          + f"; {nflow} flow files{' + viewer page' if nflow else ''}; copied {', '.join(copied) or 'nothing else'}; {total} bytes -> {out}")
     return 0
 
 
