@@ -137,3 +137,14 @@ def test_flyin_page_gets_q_inside_next(env):
 def test_flyin_empty_q_is_ignored(env):
     r = _client().get("/mir/flyin?next=/mir/main&q=%20", follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == "/mir/main"
+
+
+def test_empty_setting_turns_the_flyin_off(env):
+    tmp, mp = env
+    f = tmp / "default.html"
+    f.write_text(PAGE)
+    mp.setattr(sim_routes, "DEFAULT_FLYIN", f)
+    assert _client().get("/mir/flyin?next=/mir/main", follow_redirects=False).status_code == 200
+    mp.setenv("WILLOWISP_FLYIN", "")
+    r = _client().get("/mir/flyin?next=/mir/main", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main"

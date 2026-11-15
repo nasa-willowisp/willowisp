@@ -190,6 +190,13 @@ def test_selected_run_is_highlighted_and_unknown_d_shows_everything():
 
 
 @need_node
+def test_negative_crew_co2_excess_is_not_shown_with_a_plus():
+    h = _html(rows=[_row("n", "P1", "out", 0.9, co2=-0.0014)])
+    assert "-0.1 %" in h and "+-0.1" not in h
+    assert "+5.0 %" in _html(rows=[_row("p", "P1", "out", 0.9, co2=0.05)])
+
+
+@need_node
 def test_missing_combinations_and_runs_not_done_say_not_simulated_yet():
     h = _html(combos='[{ext_position: "P2"}]')
     assert h.count("not simulated yet") == 2                         # run "e" (running) and the missing combo

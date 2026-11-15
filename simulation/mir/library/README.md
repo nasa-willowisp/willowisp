@@ -33,7 +33,9 @@ The library now follows the locked Kvant-1 geometry **v4.1** and the **ext360** 
   marker without the resolver.
 - **A position in a query or sweep** is a preset id or `{"u", "v", "w", "aim"}` (m from the
   candle face centre; u +x aft, v along the jet (-y), w up; aim `auto` | `jet` | `+x` ... `-z`,
-  default `auto`). On HTTP send the object as JSON text: `?ext_position={"u":0,"v":2.6,"w":0,"aim":"+y"}`.
+  default `auto`). On HTTP send the object as JSON text, URL-encoded (`JSON.stringify`, then `encodeURIComponent` or
+  `URLSearchParams`): `?ext_position=%7B%22u%22%3A0%2C%22v%22%3A2.6%2C%22w%22%3A0%2C%22aim%22%3A%22%2By%22%7D`.
+  A raw `+` in the query string arrives as a space and is a 400.
   `library.resolve_position(index, pos)` places it on its 0.2 m nozzle cell with build.py's own
   arithmetic (it reproduces all 89 `kvant1_ext_u*` sweep inputs) and checks build.py's rules
   (nozzle cell and the cell it blows into are open air, not the candle cell); the routes answer
@@ -68,8 +70,10 @@ as `running`, missing ones as `pending`; rerun the command when they finish. `--
 - A **library of precomputed FDS runs** of the 1997 Mir Kvant-1 oxygen-candle fire. Nothing is
   simulated on request. One FDS run takes 5-10 min on Eric's machine, so the app only looks up
   runs that already exist.
-- When the user sets knobs and presses **Run**, the app calls `GET /api/sim/nearest` and shows the
-  **nearest precomputed run**. Label it that way in the UI:
+- When the user sets knobs and presses **Run**, Main calls `POST /api/sim/run` and shows the run
+  only if it is **exactly** that setting; otherwise it says "not simulated yet" and never shows a
+  different run. `GET /api/sim/nearest` still answers the nearest run (for tools and click-to-place);
+  where it is shown, label it that way:
   - `match: "exact"` → "Precomputed run: <label>"
   - `match: "nearest"` → "Nearest precomputed run: <label>. Differs in: <factor> (asked X, shown Y)"
     from `differences`.
@@ -110,7 +114,7 @@ Build (Eric, on the machine with the FDS runs):
 Notes that matter for teammates:
 - `data/` and `viewer/dist/` are gitignored. **A git pull never brings the bundle.** On a machine
   without one you get the mock index, `/mir/viewer/` serves the v4.1 page assembled from the
-  committed template (no 3-D results), and `/mir/flyin` 404s.
+  committed template (no 3-D results), and `/mir/flyin` redirects to `next` (a same-site path, else `/mir/main`).
 - `export.py` copies the fly-in from a path on Eric's Mac (`--flyin` overrides) only if that path
   exists. An export on another machine prints one "fly-in page ... skipped" line and the bundle has
   no `flyin.html`.
@@ -231,8 +235,11 @@ that says what is allowed. Unknown query keys are a 400, not ignored.
 | `POST /api/sim/sweep` | body `{"factors": {factor: [levels]}}` → `{rows, missing, columns}` |
 | `GET /mir/viewer/` | the 3-D viewer (`/mir/viewer` redirects, query kept) |
 | `GET /mir/viewer/flow/{name}` | flow files for the viewer |
-| `GET /mir/flyin` | fly-in page; 404 if the bundle has none |
-| `GET /mir/main` | `rag/static/mir/main.html` if it exists, else 307 → `/mir/viewer/?embed=1` |
+| `GET /mir/flyin` | the fly-in page (`$WILLOWISP_FLYIN`, else the local_dev default, else the bundle's `flyin.html`; set but empty = none); with no page, 307 to `next` (a same-site path) or `/mir/main` |
+| `GET /mir/main` | `rag/static/mir_main.html` if it exists, else 307 → `/mir/viewer/?embed=1` |
+| `GET /mir`, `/mir/doe`, `/mir/dashboard` | the start, sweep-results and dashboard pages in `rag/static/` |
+| `POST /api/sim/run` | `{factor: level, ...}` (same keys as nearest) → the exact precomputed run for a setting, or `not_simulated` (never the nearest) |
+| `GET /api/sim/viewer` | `{built, scenarios}`: whether a 3-D viewer can be served and which runs have 3-D results |
 
 Factor keys (query string for nearest, keys of `factors` for sweep):
 
@@ -241,7 +248,7 @@ Factor keys (query string for nearest, keys of `factors` for sweep):
 | `atmosphere` | `cabin` \| `moon` |
 | `fan_on` | `true` \| `false` |
 | `hrr_kw` | number > 0 (library: 20, 40) |
-| `ext_position` | `none` \| `P1`..`P6` (JSON `null` also works in sweep) |
+| `ext_position` | `none` \| a preset (`P1`..`P7` in the v4.1 mock) \| a `{u, v, w, aim}` point (JSON `null` also works in sweep) |
 | `ext_agent` | `CO2` \| `N2` \| `He` (case-insensitive) |
 | `ext_flow_l_s` | number > 0 (library: 2, 6, 20, 60) |
 | `discharge_start_s` | number >= 0 (library: 60, 150) |
@@ -490,7 +497,7 @@ curl -si localhost:8010/api/sim/nearest | head -5   # x-sim-mock: 1
 - **The standalone server sends no CORS headers.** A page served from another port cannot call
   `/api/sim/*` (POST preflight gets 405). Either put your page in `rag/static/` and run the full
   app, or proxy `/api` and `/mir` to port 8010 from your dev server.
-- The Main page lives at `rag/static/mir/main.html` (served at `/mir/main`). Relative URLs in it
+- The Main page lives at `rag/static/mir_main.html` (served at `/mir/main`). Relative URLs in it
   resolve under `/mir/`, so reference assets as `/static/<name>` (top-level files in `rag/static/`).
 - Tests: `.venv/bin/python -m pytest rag/test_sim_routes.py simulation/mir/tests/test_library.py`.
 
@@ -548,4 +555,4 @@ exist (shown here with the full library).
 | No CORS on the standalone server | cross-origin dev pages cannot fetch | add `CORSMiddleware` for localhost origins in `make_app()`, or use a proxy |
 | No AIT/validity flag per run | a pre-AIT result would look like a valid extinction run | export `ait_c` from `runs/<id>/*.fds` into `params` |
 | `t_out` from any HRR sample below 2 kW | a 2-3 s dip reads as "out" (the `outcome` rule uses `reignited_s` to catch this as `relit`) | smooth HRR (5 s mean) in probes.py |
-| Bundle not in git | prod shows mock data, `/mir/viewer/` and `/mir/flyin` 404 until a bundle is copied in | agree with Hyungju where prod runs and how `data/sim` gets there |
+| Bundle not in git | prod shows mock data, `/mir/viewer/` has no 3-D results, and `/mir/flyin` skips to Main until a bundle is copied in | agree with Hyungju where prod runs and how `data/sim` gets there |

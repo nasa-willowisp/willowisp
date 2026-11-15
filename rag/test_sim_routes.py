@@ -188,6 +188,9 @@ def test_nearest_uvw_point_not_cached(empty_env):
 @pytest.mark.parametrize("pos,needle", [
     ({"u": 0, "v": 0, "w": 0}, "open air"),
     ({"u": 50, "v": 0, "w": 0}, "outside"),
+    ({"u": 1e308, "v": 0, "w": 0}, "outside"),
+    ({"u": -0.1, "v": 0.2, "w": 0, "aim": "-y"}, "candle's own cell"),
+    ({"u": -0.3, "v": -0.2, "w": 0, "aim": "+y"}, "blows into"),
     ({"u": 0, "v": 1, "w": 0, "aim": "sideways"}, "aim"),
     ({"u": 0, "v": 1}, "w"),
 ])
@@ -413,6 +416,8 @@ def test_exact_run_mock_header_on_not_simulated(empty_env):
                                                  discharge_start_s=150, fan_on=False, hrr_kw=40))
     assert r.status_code == 200 and r.headers.get("x-sim-mock") == "1"
     assert r.json()["mock"] is True
+    # SA-3 D2: even on the mock, a setting with no run is "not simulated", never the nearest run
+    assert {k: r.json()[k] for k in NOT_SIMULATED} == NOT_SIMULATED
 
 
 @pytest.mark.parametrize("body, needle", [
@@ -858,6 +863,20 @@ def test_recommend_evidence_chips_are_psi_studies(rec):
     assert all(e["href"].startswith("/") for e in ev)
 
 
+def test_recommend_bass_evidence_uses_the_psi_26_counts(rec):
+    bass = next(e for e in _post(rec, "where?").json()["evidence"] if e["psi"] == "PSI-26")
+    assert "18 burns" in bass["text"] and "6 partly" in bass["text"]
+
+
+@pytest.mark.parametrize("psi,href", [
+    ("PSI-26", "/lab?d=psi-26"), ("PSI-98", "/lab?d=saffire"), ("PSI-100", "/lab?d=saffire"),
+    ("PSI-5", ""), ("not a study", ""),
+])
+def test_evidence_href_only_links_studies_the_lab_has(psi, href):
+    # the Lab silently shows PSI-159 for a key it does not know, so such a chip must not link
+    assert sim_routes._evidence_href(psi) == href
+
+
 @pytest.mark.parametrize("settings", [
     SETTINGS,
     {"devices": {"fan_on": True, "ext": None}},
@@ -1034,9 +1053,22 @@ def test_recommend_rate_limit(rec, monkeypatch):
 
 # ------------------------------------------------------------------ sweep table page assets
 
-def test_sweep_script_exports_the_recommended_popup():
-    js = (sim_routes.STATIC_DIR / "mir_sweep.js").read_text(encoding="utf-8")
-    assert "openRecommended" in js and "/api/sim/recommend" in js and "<dialog" in js and "rememberSweep" in js
+def test_sweep_script_loads_and_exports_the_recommended_popup():
+    """Runs mir_sweep.js in node with a bare window: it must load and give Main's Run button
+    openRecommended, and doeUrl must build a DoE link carrying the sweep."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not on PATH")
+    src = (
+        "const vm = require('vm'), fs = require('fs'); const w = {btoa: (s) => Buffer.from(s, 'binary').toString('base64')};\n"
+        "vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), {window: w, document: {}, btoa: w.btoa});\n"
+        "const m = w.MirSweep; process.stdout.write(JSON.stringify([typeof m.openRecommended, typeof m.doeUrl, m.doeUrl({ext_position: ['P1']}, {})]));\n")
+    out = subprocess.run([node, "-e", src, str(sim_routes.STATIC_DIR / "mir_sweep.js")], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    kinds_a, kinds_b, url = json.loads(out.stdout)
+    assert (kinds_a, kinds_b) == ("function", "function") and url.startswith("/mir/doe?f=")
 
 
 # ------------------------------------------------------------------ pages on the main server
