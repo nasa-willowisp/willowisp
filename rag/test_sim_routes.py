@@ -7,7 +7,9 @@ simulation/mir/library/library.py. Tests that need a missing file are skipped.
 """
 import json
 import os
+import re
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -602,29 +604,57 @@ def test_recommend_rate_limit(rec, monkeypatch):
 MIR_PAGES = {"/mir": "mir_start.html", "/mir/main": "mir_main.html", "/mir/doe": "mir_doe.html"}
 
 
-def _mounted_app(calls):
-    from fastapi import FastAPI
-    from fastapi.responses import Response
+_RAG_ONLY_MODULES = ("anthropic", "pymupdf", "chromadb", "sentence_transformers")
 
-    def page(name):
-        calls.append(name)
-        return Response(f"stamped {name}", media_type="text/html; charset=utf-8")
 
-    app = FastAPI()
-    sim_routes.mount(app, page=page)
-    return app
+class _Stub(types.ModuleType):
+    """Stands in for a RAG-stack package the sim venv lacks; any attribute is a dummy."""
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return type(name, (), {"__init__": lambda self, *a, **k: None})
+
+
+@pytest.fixture
+def main_app(monkeypatch):
+    """The real rag.server app (its route table, page helper and /static), with only the
+    RAG-stack packages stubbed. The lifespan (retriever, Claude client, data/) is never entered,
+    because the TestClient is not used as a context manager. Modules imported here and the
+    environment (rag.config reads .env) are restored afterwards, so nothing leaks into other tests."""
+    import importlib
+
+    for name in _RAG_ONLY_MODULES:
+        monkeypatch.setitem(sys.modules, name, _Stub(name))
+    before = set(sys.modules)
+    env = dict(os.environ)
+    try:
+        server = importlib.import_module("rag.server")
+        yield server.app
+    finally:
+        for name in set(sys.modules) - before:
+            del sys.modules[name]
+        import rag
+        if "rag.server" not in before and hasattr(rag, "server"):
+            delattr(rag, "server")
+        os.environ.clear()
+        os.environ.update(env)
 
 
 @pytest.mark.parametrize("url", list(MIR_PAGES))
-def test_mounted_pages_go_through_page_helper(url):
-    calls = []
-    r = TestClient(_mounted_app(calls)).get(url, follow_redirects=False)
-    assert r.status_code == 200 and calls == [MIR_PAGES[url]] and r.text == f"stamped {MIR_PAGES[url]}"
+def test_main_server_serves_mir_pages_with_stamped_assets(main_app, url):
+    r = TestClient(main_app).get(url, follow_redirects=False)
+    assert r.status_code == 200, r.text[:200]
+    assets = re.findall(r"""/static/[\w.-]+\.(?:js|css)[^"']*""", r.text)
+    assert assets, "page references no /static assets"
+    unstamped = [a for a in assets if "?v=" not in a]
+    assert not unstamped
 
 
-def test_mount_keeps_api_routes():
-    r = TestClient(_mounted_app([])).get("/api/sim/library")
-    assert r.status_code in (200, 503)
+@need_mock
+def test_main_server_serves_sim_api(main_app):
+    r = TestClient(main_app).get("/api/sim/library")
+    assert r.status_code == 200 and r.headers.get("X-Sim-Mock")
 
 
 @pytest.mark.parametrize("name", sorted(set(MIR_PAGES.values())))
@@ -635,8 +665,3 @@ def test_mir_pages_load_the_rail(name):
 
 def test_no_mir_tab_in_top_bar():
     assert "Mir fire" not in (sim_routes.STATIC_DIR / "ww.js").read_text(encoding="utf-8")
-
-
-def test_server_mounts_sim_routes_with_page_helper():
-    src = (ROOT / "rag" / "server.py").read_text(encoding="utf-8")
-    assert "mount_sim(app, page=_page)" in src
