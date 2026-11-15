@@ -247,7 +247,7 @@
       try { document.dispatchEvent(new CustomEvent("mir:question", { detail: { question: question } })); } catch (e) { /* ignore */ }
 
       var t = turnEl(question), statusEl = t.querySelector(".mqa-status");
-      statusEl.textContent = "Thinking…"; statusEl.hidden = false;
+      statusEl.textContent = "Searching PSI datasets…"; statusEl.hidden = false;
       thread.scrollTop += t.getBoundingClientRect().top - thread.getBoundingClientRect().top - 8;   // the new turn at the top, page not scrolled
 
       var text = "", sources = [], studies = [], cards = [], paintQueued = false;
@@ -263,7 +263,7 @@
         return rec;
       }
       var on = {
-        sources: function (d) { if (!live()) return; setSources(d); statusEl.textContent = "Reading " + sources.length + " excerpts…"; },
+        sources: function (d) { if (!live()) return; setSources(d); statusEl.textContent = "Searching PSI datasets… " + sources.length + " excerpts found"; },
         more_sources: function (d) { if (live()) setSources(d); },
         delta: function (d) {
           if (!live()) return;
@@ -325,7 +325,10 @@
         });
     }
 
-    try { saved = JSON.parse(sessionStorage.getItem(key) || "[]"); } catch (e) { saved = []; }
+    // Every visit starts with an empty chat: earlier turns are not brought back (turns still go to sessionStorage, so a
+    // later version can choose to restore them)
+    try { sessionStorage.removeItem(key); } catch (e) { /* nothing stored */ }
+    saved = [];
     if (!Array.isArray(saved)) saved = [];
     saved.forEach(function (rec) { if (rec && rec.q) redraw(rec); });
     thread.scrollTop = thread.scrollHeight;

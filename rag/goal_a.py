@@ -31,6 +31,9 @@ from . import config
 SIMDIR = config.ROOT / "simulation" / "mir" / "simulation"
 AIMS = ("+x", "-x", "+y", "-y", "+z", "-z")
 MODES = ("discharge", "none", "fan_off", "hatch_closed")
+# The sim Main page's assistant answers from the PSI data only: it is not shown the run library (simulation results,
+# KPIs, pass / fail), and its cards carry no library match or KPI. False restores the run-library context.
+PSI_ONLY = True
 TIMING = "continuous"          # the Goal A timing rule; library runs under any other rule never match exactly
 # the KPI targets a user can state (all optional): heat release left <= X % of baseline, crew CO2 < Y %, crew min O2 > Z %
 TARGET_KEYS = ("hrr_vs_baseline_pct", "crew_co2_pct", "crew_min_o2_pct")
@@ -330,7 +333,12 @@ def _pf(p):
 
 def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | None) -> str:
     """What the agent sees on every Goal A question: the targets, the current setup, every library run with every
-    KPI field and the server's pass / fail."""
+    KPI field and the server's pass / fail. With PSI_ONLY, the current setup and the rule to answer from PSI data only."""
+    if PSI_ONLY:
+        return ("\nMir Kvant-1 page. " + f"Current setup on the page: {describe(setup) if setup else 'not given'}.\n"
+                "Answer from the NASA PSI data only (the excerpts, the test database, psi_evidence_goal_a). You are not given any "
+                "simulation results: never quote or estimate run results, KPIs, heat-release or crew numbers from simulations, "
+                "and do not refer to simulated runs or preset ids (P1, P5 ...). When PSI has no number for something, say so.")
     tb = library_table(lib, presets, targets)
     t = tb["targets"]
     stated = [f"heat release left <= {t['hrr_vs_baseline_pct']:g}% of the no-discharge baseline" if "hrr_vs_baseline_pct" in t else "",
@@ -468,6 +476,8 @@ def evidence(flex_points: dict, flex_notes: dict | None = None, C: dict | None =
 
 def guide(C: dict | None = None) -> str:
     """The setup guide for the model, with the inputs and their bounds from conditions.json."""
+    if PSI_ONLY:
+        return psi_guide(C)
     sch = schema(C)
     flow, start = _inp(sch, "flow_l_s"), _inp(sch, "start_s")
     ag = sch["agents"]
@@ -549,6 +559,32 @@ EVIDENCE_TOOL = {
     "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}}
 
 
+def psi_guide(C: dict | None = None) -> str:
+    """The guide when the assistant answers from PSI data only: it proposes nozzle setups, reasoned from PSI tests."""
+    sch = schema(C)
+    flow, start = _inp(sch, "flow_l_s"), _inp(sch, "start_s")
+    agents = "; ".join(f"{k} ({v.get('label')}{', crew-toxic' if v.get('crew_toxic') else ''}{', PSI-backed' if v.get('psi') else ', NO PSI data'})"
+                       for k, v in sch["agents"].items())
+    return f"""
+
+You are the fire-safety assistant on the Mir Kvant-1 3D page. You have read the NASA PSI combustion investigations (FLEX
+droplets PSI-69, BASS and BASS-II solids PSI-26 / PSI-25, Saffire, ACME gas flames and the rest) and you answer from them:
+every claim comes from a PSI test or document, cited with the study and test ids (e.g. FLEX PSI-69 test C07M201). Call
+psi_evidence_goal_a and the test-database tools to get the numbers; say plainly when PSI has no data for something.
+You do not have simulation results: never quote run results, KPIs or preset ids.
+When the user asks where to put an extinguisher or what to try, propose setups with propose_setup_runs (3 to 6 cards):
+- nozzle: an explicit xyz in metres in the Kvant-1 frame (x along the module from the core hatch at 0 to the Soyuz hatch at
+  5.8, y to the left looking aft, z up; the TGK candle face is at x 2.8, y 1.1, z -0.7 and its flame jets toward -y; the open
+  aisle is about -1.5 < y < 1.5, -0.85 < z < 1.0), aim one of +x -x +y -y +z -z;
+- agent: {agents}. Only CO2, N2 and He have PSI (FLEX) data; mention crew toxicity;
+- flow_l_s: {flow["min"]:g} to {flow["max"]:g} L/s; start_s: {start["min"]:g}-{start["max"]:g} s after ignition.
+Give each card a plain name for the spot (e.g. "aisle, upstream of the jet"), not a preset id, and a reason from PSI.
+Order of work: gather the evidence first, writing no answer text; then call propose_setup_runs; then write the answer ONCE
+(about 200 words) that explains the reasoning from the PSI tests. The engineer puts a card in the 3D view and runs it.
+
+"""
+
+
 def run_tool(name: str, args: dict, ctx: dict):
     """-> (result text for the model, [(event, data)] for the browser). ctx: lib, presets, targets, check_point,
     nearest_spot, flex_points, flex_notes."""
@@ -564,6 +600,15 @@ def run_tool(name: str, args: dict, ctx: dict):
                          ctx.get("nearest_spot"), str(c.get("name") or "")[:60] or None)
             cards.append({"name": str(c.get("name") or "run")[:60], "why": str(c.get("why") or "")[:500], "edits": c.get("edits"),
                           "targets": targets, **v})
+        if PSI_ONLY:   # no simulation results anywhere: the cards carry the setup and its geometry check only
+            for c in cards:
+                for k in ("kpi", "library", "card_library", "fds_minutes"):
+                    c.pop(k, None)
+            for_model = [{"name": c["name"], "accepted": c["accepted"], **({"reason": c["reason"]} if not c["accepted"] else {
+                "setup": c["describe"], "geometry": c.get("geometry")})} for c in cards]
+            return json.dumps({"cards": for_model, "note": "The engineer now sees these cards and can put one in the 3D view. "
+                                                           "Refused cards show their reason; propose a corrected card if one was refused."},
+                              ensure_ascii=False, default=str), [("setup_runs", cards)]
         for_model = [{"name": c["name"], "accepted": c["accepted"], **({"reason": c["reason"]} if not c["accepted"] else {
             "setup": c["describe"], "library": c["card_library"], "match": c["library"], "geometry": c.get("geometry"),
             "kpi": c.get("kpi"), "fds_minutes": c.get("fds_minutes")})} for c in cards]

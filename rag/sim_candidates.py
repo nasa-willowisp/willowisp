@@ -143,7 +143,6 @@ def _tool() -> dict:
 
 def _system(index: dict, cards: list) -> str:
     c, _ = _frame(index)
-    pos = "\n".join(f"  {pid} {p.get('label', pid)}: u, v, w = {p.get('uvw')}, blows {p.get('aim') or p.get('dir')}" for pid, p in sorted((index.get("positions") or {}).items()))
     cd = "\n".join(f"  - {x['name']}: u {x['u']}, v {x['v']}, w {x['w']}, aim {x['aim']}, {x['agent']} {x['flow_l_s']} L/s; {x['why']}" for x in cards) or "  (none)"
     return ("You read one answer from a fire-safety assistant on a simulation page of the 1997 Mir Kvant-1 oxygen-candle fire and turn "
             f"it into data. Call {TOOL} once.\n\n"
@@ -161,7 +160,9 @@ def _system(index: dict, cards: list) -> str:
             f"hatch and the fan are at x = 0), v along the flame jet (out from the left wall across the aisle, toward -y), w up. The candle "
             f"face is at x = {c[0]}, y = {c[1]}, z = {c[2]} m. The open aisle is about v 0..2.6, w -0.15..1.7; the floor equipment top is at "
             "w = -0.17, side walls at v = -0.4 and v = 2.6. Each point is snapped to a 0.2 m cell in open air.\n"
-            f"Simulated library spots, for reference:\n{pos}\n\nRun cards of this answer:\n{cd}")
+            "Name each candidate by where it is (e.g. 'aisle, upstream of the jet'), never by a preset id like P1-P7, and take its "
+            "reason from the PSI evidence in the answer, not from any simulation result.\n\n"
+            f"Run cards of this answer:\n{cd}")
 
 
 def _ask(system: str, user: str):

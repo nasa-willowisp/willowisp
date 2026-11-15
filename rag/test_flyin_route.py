@@ -175,6 +175,13 @@ def test_embedded_viewer_hides_presets_and_draws_the_agents_candidates():
     ga = (ROOT / "rag" / "static" / "mir_goal_a.js").read_text()
     assert "onCards" in ga and "applyId" in ga
     main = (ROOT / "rag" / "static" / "mir_main.js").read_text()
-    assert "window.MirGoalA.onCards((list) => viewer.setCandidates(list, null))" in main
+    assert "window.MirGoalA.onCards(() => viewer.setCandidates(null))" in main and "viewer.setCandidates(one.length ? one : null, id)" in main
     from rag import goal_a
     assert goal_a.propose_tool()["input_schema"]["properties"]["cards"]["maxItems"] == 6
+
+
+def test_chat_starts_empty_and_searches_psi():
+    qa = (ROOT / "rag" / "static" / "mir_qa.js").read_text()
+    assert "sessionStorage.removeItem(key);" in qa and "saved = [];" in qa and "Searching PSI datasets…" in qa
+    cfg = (ROOT / "rag" / "static" / "sim_config.js").read_text()
+    assert "return x ? [null, x.position] : [null];" in cfg   # no P1-P7 chips

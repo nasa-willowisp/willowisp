@@ -207,7 +207,8 @@ def test_recorded_cards_accepted(client, edits):
     assert j["accepted"] is True, j
 
 
-def test_run_tool_propose_setup_runs(client):
+def test_run_tool_propose_setup_runs(client, monkeypatch):
+    monkeypatch.setattr(goal_a, "PSI_ONLY", False)   # the run-library mode: cards carry the library match
     ctx = mir_routes.goal_a_ctx(None, lib=LIB)
     cards = [{"name": "P5 CO2", "why": "w", "edits": {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}},
              {"name": "bad", "why": "w", "edits": {"nozzle": P5, "agent": "Xe", "flow_l_s": 20}},
@@ -250,9 +251,10 @@ def test_inputs_endpoint_and_tool_schema_from_conditions(client):
     assert set(t["agent"]["enum"]) == set(j["agents"])
 
 
-def test_run_tool_targets_from_the_conversation(client):
-    """The agent passes the goals the user stated; without them the cards carry values only."""
+def test_run_tool_targets_from_the_conversation(client, monkeypatch):
+    """The agent passes the goals the user stated; without them the cards carry values only (run-library mode)."""
     import json
+    monkeypatch.setattr(goal_a, "PSI_ONLY", False)
     ctx = mir_routes.goal_a_ctx(None, lib=LIB)
     cards = [{"name": "P5 CO2", "why": "w", "edits": {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}}]
     text, ev = goal_a.run_tool("propose_setup_runs", {"cards": cards}, ctx)
@@ -265,7 +267,8 @@ def test_run_tool_targets_from_the_conversation(client):
     assert set(t["targets"]["properties"]) == set(goal_a.TARGET_KEYS)
 
 
-def test_context_without_targets_has_no_pass_fail(client):
+def test_context_without_targets_has_no_pass_fail(client, monkeypatch):
+    monkeypatch.setattr(goal_a, "PSI_ONLY", False)
     text = goal_a.context_text(LIB, mir_routes._presets(), None, None)
     assert "No KPI targets were given" in text and "PASS" not in text and "FAIL" not in text
     text = goal_a.context_text(LIB, mir_routes._presets(), {"crew_co2_pct": 2}, None)
@@ -284,3 +287,17 @@ def test_clear_conversation_keeps_runs_and_history(client, tmp_path, monkeypatch
     assert r["cleared"] == 1
     after = client.get("/api/mir/store").json()
     assert after["conversation"] == [] and after["history"] == before["history"] and after["runs"] == store["runs"]
+
+
+def test_psi_only_gives_the_agent_no_simulation_results(client):
+    import json
+    assert goal_a.PSI_ONLY is True
+    text = goal_a.context_text(LIB, mir_routes._presets(), {"crew_co2_pct": 2}, None)
+    assert "PSI data only" in text and "ga_P5" not in text and "PASS" not in text and "Run library" not in text
+    g = goal_a.guide()
+    assert "never quote run results" in g and "propose_setup_runs" in g and "library" not in g.lower().replace("run library", "")
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    out, ev = goal_a.run_tool("propose_setup_runs", {"cards": [{"name": "aisle", "why": "w", "edits": {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}}]}, ctx)
+    card = ev[0][1][0]
+    assert card["accepted"] and "kpi" not in card and "library" not in card and "card_library" not in card
+    assert "kpi" not in out and "library" not in json.loads(out)["cards"][0]

@@ -319,11 +319,11 @@
       lastCard = { card, devices: JSON.stringify(SimState.get().devices) };
       form.setName(String(card.name || "").slice(0, 40));
       syncViewer(); renderContext();
-      viewer.setCandidates(window.MirGoalA.candidates(), window.MirGoalA.activeId());   // the applied one stands out
+      // only the candidate put in the geometry is shown (with its label), not the whole list
+      const id = window.MirGoalA.activeId(), one = window.MirGoalA.candidates().filter((c) => c.id === id);
+      viewer.setCandidates(one.length ? one : null, id);
     });
-    // every candidate of the latest answer in the 3D view; a marker clicked there applies its card
-    window.MirGoalA.onCards((list) => viewer.setCandidates(list, null));
-    viewer.on("pickCandidate", (id) => window.MirGoalA.applyId(id));
+    window.MirGoalA.onCards(() => viewer.setCandidates(null));   // a new answer: nothing is placed until a card is pressed
   }
 
   // ---- reactions

@@ -52,14 +52,15 @@
   ];
 
   function levels(f) {
-    if (f === "ext_position") return [null].concat(SimLibrary.positions().map((p) => p.id));
+    // no P1-P7 chips: the nozzle is placed from the chat's candidates; the bar shows None and the placed nozzle, if any
+    if (f === "ext_position") { const x = SimState.get().devices.ext; return x ? [null, x.position] : [null]; }
     const out = (DECLARED[f] || []).slice();
     (SimLibrary.levels(f) || []).forEach((v) => { if (v !== null && typeof v !== "object" && out.indexOf(v) < 0) out.push(v); });
     return out;
   }
 
   function chipText(f, v) {
-    if (f === "ext_position") return v === null ? "None" : String(v);
+    if (f === "ext_position") return v === null ? "None" : "Placed";
     if (f === "ext_flow_l_s") return String(v);
     if (f === "discharge_start_s") return v + " s";
     return SimState.levelText(f, v, SimLibrary.index);
