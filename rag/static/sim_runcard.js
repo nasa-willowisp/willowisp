@@ -2,6 +2,8 @@
 // no-discharge control and the tracer note. Classic script; load after sim_state.js.
 //   SimRunCard.render(host, {run, control, mock})   replaces host's content; run and control carry "series"
 //                                                   (control may be null); mock adds the Synthetic data badge
+//   SimRunCard.renderHead(host, {run, mock, title?}) title line, badges, tiles, tracer note (no chart)
+//   SimRunCard.renderChart(host, {run, control})    the heat-release chart alone
 //   SimRunCard.notSimulated(host, settingText)      "<settingText> not simulated yet", nothing else
 //   SimRunCard.outcomeOf(run)                       "out" | "relit" | "reduced" | "none" | null
 (function () {
@@ -63,23 +65,32 @@
     return s;
   }
 
-  function render(host, opts) {
+  function head(opts) {
     const run = opts.run, ext = run.params && run.params.ext;
     const out = outcomeOf(run), o = SimState.OUTCOME[out];
     const badge = !ext ? `<span class="mir-badge none">No discharge</span>`
       : o ? `<span class="mir-badge ${o.badge}">${esc(o.label)}</span>` : "";
-    host.innerHTML = `<div class="sim-card">
-      <div class="mir-row">${badge}${opts.mock ? '<span class="mir-badge mock">Synthetic data</span>' : ""}</div>
-      <h3>${esc(run.label || run.id)}</h3>
-      <div class="mir-kv">${tiles(run)}</div>
-      ${chart(run, opts.control)}
-      <div class="sim-note">${esc(TRACER)}</div>
-    </div>`;
+    return `<div class="mir-row">${badge}${opts.mock ? '<span class="mir-badge mock">Synthetic data</span>' : ""}</div>
+      <h3>${esc(opts.title || run.label || run.id)}</h3>
+      <div class="mir-kv">${tiles(run)}</div>`;
+  }
+
+  // The whole card: head, chart, tracer note.
+  function render(host, opts) {
+    host.innerHTML = `<div class="sim-card">${head(opts)}${chart(opts.run, opts.control)}<div class="sim-note">${esc(TRACER)}</div></div>`;
+  }
+  // The head alone (title, badges, one row of tiles, tracer note); opts.title replaces the run's label.
+  function renderHead(host, opts) {
+    host.innerHTML = `<div class="sim-card">${head(opts)}<div class="sim-note">${esc(TRACER)}</div></div>`;
+  }
+  // The heat-release chart alone (this run against the no-discharge control).
+  function renderChart(host, opts) {
+    host.innerHTML = chart(opts.run, opts.control);
   }
 
   function notSimulated(host, settingText) {
     host.innerHTML = `<div class="sim-empty">${esc(settingText)} not simulated yet</div>`;
   }
 
-  window.SimRunCard = { render, notSimulated, outcomeOf };
+  window.SimRunCard = { render, renderHead, renderChart, notSimulated, outcomeOf };
 })();
