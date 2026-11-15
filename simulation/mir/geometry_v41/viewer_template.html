@@ -413,7 +413,11 @@ const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 // fit the whole scene (x from -4.3 to 9.1 m) to the current aspect
 const HOME = { dir: new THREE.Vector3(0.08, 0.42, 0.9).normalize(), target: new THREE.Vector3(2.45, -0.2, 0), span: 13.8 };
+// Reset view must land exactly: the damping keeps the last drag's spin going for a moment, which turned the camera
+// again right after it was placed. stopSpin() applies and drops that leftover motion first.
+function stopSpin() { const d = controls.enableDamping; controls.enableDamping = false; controls.update(); controls.enableDamping = d; }
 function home() {
+  stopSpin();
   const vh = THREE.MathUtils.degToRad(camera.fov);
   const hh = 2 * Math.atan(Math.tan(vh / 2) * camera.aspect);
   const d = Math.max((HOME.span / 2) / Math.tan(hh / 2), 4.5 / Math.tan(vh / 2)) * 1.02;
@@ -1296,29 +1300,18 @@ const AV = (() => {
   const lab = (text, pos, cls) => { const d = label(text, pos, G); if (cls) d.dataset.av = cls; return labels[labels.length - 1]; };
 
   // ---- framing
-  // HOME stays the whole stack (Reset view and "Whole stack"); the agent framing fits its span with a lower minimum height
+  // HOME stays the whole stack; the agent framing (Reset view) fits its span with a lower minimum height
   const AGENT = { dir: new THREE.Vector3(0.12, 0.5, 0.86).normalize(), target: W(4.6, 0, -0.1), span: 10.4 };
-  let wide = false;
+  const wide = false;   // the "Whole station" view was dropped from the HUD (Main and run tabs); the framing stays the agent's
   function agentHome() {
+    stopSpin();
     const vh = THREE.MathUtils.degToRad(camera.fov), hh = 2 * Math.atan(Math.tan(vh / 2) * camera.aspect);
     const d = Math.max((AGENT.span / 2) / Math.tan(hh / 2), 2.6 / Math.tan(vh / 2)) * 1.02;
     camera.position.copy(AGENT.target).addScaledVector(AGENT.dir, d);
     controls.target.copy(AGENT.target); controls.update();
   }
-  function stationHome() {   // the whole station once its model is in, else the sim team's whole stack
-    if (!station.box) { home(); return; }
-    const c = station.box.getCenter(new THREE.Vector3()), sz = station.box.getSize(new THREE.Vector3());
-    const vh = THREE.MathUtils.degToRad(camera.fov), hh = 2 * Math.atan(Math.tan(vh / 2) * camera.aspect);
-    const d = Math.max((sz.x * 0.55) / Math.tan(hh / 2), (sz.y * 0.55) / Math.tan(vh / 2)) + sz.z / 2;
-    camera.position.copy(c).addScaledVector(AGENT.dir, d); controls.target.copy(c); controls.update();
-  }
-  const frameView = () => { if (el.clientWidth <= 0) return; if (wide) stationHome(); else agentHome(); };
+  const frameView = () => { if (el.clientWidth <= 0) return; agentHome(); };
   const homeBtn = document.getElementById('home');
-  const wideBtn = document.createElement('button');
-  wideBtn.className = 'chip'; wideBtn.type = 'button'; wideBtn.id = 'wide'; wideBtn.textContent = 'Whole station';
-  wideBtn.title = 'Show the whole Mir station'; wideBtn.setAttribute('aria-pressed', 'false');
-  homeBtn.before(wideBtn);
-  wideBtn.addEventListener('click', () => { wide = !wide; wideBtn.setAttribute('aria-pressed', String(wide)); frameView(); update(); });
   homeBtn.addEventListener('click', frameView);   // Reset view: back to the framing chosen (runs after the sim team's home())
   let framed = false;   // framed once the pane has a real size (a hidden pane starts at 0)
   new ResizeObserver(() => { if (!framed && el.clientWidth > 0) { framed = homed = true; frameView(); } }).observe(el);
