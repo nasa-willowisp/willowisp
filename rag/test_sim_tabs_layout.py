@@ -84,6 +84,7 @@ def test_move_reorders_tabs_and_keeps_a_moved_preview():
     assert [x["id"] for x in out[2]["tabs"]] == ["b", "c", "a"]
 
 
+@needs_node
 def test_close_activates_a_neighbour_and_main_last():
     out = _node("""
       const t = SimTabs.create({});
