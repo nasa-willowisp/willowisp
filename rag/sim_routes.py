@@ -32,7 +32,8 @@ Shared demo workspace (data/sim/store.json; one workspace for everyone, so judge
   POST /api/sim/place                 {setup, question?} -> {candidates: [{id, xyz, aim, label, why, in_air, nearest_spot, ...}], note, source}
                                       explicit nozzle coordinates from the LLM, checked against the voxel grid (simulation/inputs/fds_grid.npz)
   GET  /api/sim/coordinates           every saved run's nozzle coordinate, for the simulation team
-  GET  /api/sim/flex                  FLEX (PSI-69) droplet tests on the axes the simulation shares: O2 fraction vs diluent added beyond air
+  GET  /api/sim/bass                  BASS (PSI-26) and BASS-II (PSI-25) burns on the axes the simulation shares: air speed vs O2, with the
+                                      nitrogen-jet attempts and how each burn ended; library runs carry air_cm_s from the fan flow
   POST /api/sim/reset                 team-only (this machine): back to the seeded demo workspace
 """
 import functools
@@ -208,7 +209,7 @@ def nearest(setup: dict, runs: list[dict]) -> tuple[dict | None, float]:
 
 @router.get("/api/sim/library")
 def api_library():
-    return library()
+    return _with_air(library())
 
 
 @router.get("/api/sim/library/{run}/series")
@@ -721,59 +722,96 @@ def api_coordinates():
     return {"frame": FRAME, "runs": rows}
 
 
-# ---------------------------------------------------------------- model next to measurement: FLEX (PSI-69) on the simulation's axes
+# ---------------------------------------------------------------- model next to measurement: BASS and BASS-II on the simulation's axes
+# Both experiments burned solid samples in a small wind tunnel on the ISS while the crew changed the air speed, lowered the
+# oxygen, and (BASS, 2012) fired a nitrogen jet at the flame. Their axes, air speed and oxygen, are ones a simulation run also has:
+# the fan sets the cabin air speed at the fire, and the run reports the oxygen near the fire.
 
-FLEX_CSV = config.ROOT / "data_preprocessed" / "psi-69_preprocess.csv"
-
-
-def _num(x):
-    try:
-        return float(x)
-    except (TypeError, ValueError):
-        return None
+BASS_JSON = config.ROOT / "graph" / "data" / "psi-26.json"
+FAN_M3_S = 0.1          # simulation/conditions.json boundaries.cabin_fan.volume_flow_m3_s
+FIRE_X_M = 2.8
 
 
 @functools.lru_cache(maxsize=1)
-def flex_points() -> dict:
-    """Each FLEX table test as (O2 fraction, diluent added beyond air) with what the flame did.
-    Added diluent = the test's CO2 or He fraction, or for N2-only tests the N2 beyond what air at that O2 would carry
-    (N2 - 0.79 * O2 / 0.21): the same meaning as the simulation's AGENT fraction at the flame base."""
-    import csv
+def cabin_air_cm_s() -> float | None:
+    """Mean cabin air speed at the fire with the fan on: fan flow over the free cross-section of the module there (voxel grid)."""
+    g = _grid()
+    if g is None:
+        return None
+    ix = int((FIRE_X_M - g["origin"][0]) / g["dx"])
+    area = float(g["fluid"][:, :, ix].sum()) * g["dx"] ** 2
+    return round(FAN_M3_S / area * 100, 1) if area > 0 else None
+
+
+def _with_air(lib: dict) -> dict:
+    v = cabin_air_cm_s()
+    for r in lib["runs"]:
+        r["metrics"]["air_cm_s"] = 0.0 if not r["setup"].get("fan", True) else v
+    return lib
+
+
+@functools.lru_cache(maxsize=1)
+def bass_points() -> dict:
+    from . import testdb
     pts = []
-    if not FLEX_CSV.is_file():
-        return {"points": pts, "source": "data_preprocessed/psi-69_preprocess.csv is missing"}
-    for r in csv.DictReader(open(FLEX_CSV, encoding="utf-8-sig")):
-        if r.get("in_table") != "yes":
+    if BASS_JSON.is_file():   # BASS (PSI-26): the Lab's per-burn records, read from the as-run log, with the nitrogen-jet attempts
+        for t in json.loads(BASS_JSON.read_text())["tests"]:
+            o2, air = t.get("o2"), t.get("air")
+            if o2 is None or air is None:
+                continue
+            out, end, n2 = t.get("out"), (t.get("endMode") or ""), (t.get("n2") or "")
+            if out == "none":
+                what = "no flame"
+            elif end == "n2":
+                what = "went out: nitrogen jet"
+            elif end in ("low flow", "flow off"):
+                what = "went out: air slowed or stopped"
+            elif end == "self extinguished":
+                what = "went out by itself"
+            elif end.startswith("burnout"):
+                what = "burned out"
+            else:
+                what = "kept burning"
+            jet = None
+            if n2:
+                jet = "out" if n2.startswith("extinguished") else "partial" if n2.startswith("partial") else "survived"
+            pts.append({"src": "BASS", "test": t.get("id"), "sample": t.get("geometry") or t.get("material") or "", "o2": round(float(o2), 2),
+                        "air": round(float(air), 1), "what": what, "jet": jet, "jet_note": n2[:120] if n2 else None, "note": (t.get("comment") or "")[:160]})
+    rows = []
+    try:   # BASS-II (PSI-25): the hand-verified per-test records in the database
+        con = testdb.connect()
+        try:
+            rows = testdb.query_all_tests(con, "PSI-25")
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001
+        rows = []
+    for r in rows:
+        o2, air, oc = r.get("o2_pct"), r.get("flow_cm_s"), str(r.get("outcome") or "").lower()
+        if o2 is None or air is None:
             continue
-        o2 = _num(r.get("X_O2_mixture")) or _num(r.get("O initial ambient composition; mole fraction"))
-        n2 = _num(r.get("X_N2_mixture")) or _num(r.get("N initial ambient composition; mole fraction")) or 0
-        co2 = _num(r.get("X_CO2_mixture")) or _num(r.get("CO initial ambient composition; mole fraction")) or 0
-        he = _num(r.get("X_He_mixture")) or _num(r.get("He initial ambient composition; mole fraction")) or 0
-        p_atm = _num(r.get("p_atm"))
-        if o2 is None or p_atm is None:
-            continue
-        agent = "CO2" if co2 > 0.005 else "He" if he > 0.005 else "N2"
-        added = co2 if agent == "CO2" else he if agent == "He" else max(0.0, n2 - 0.79 * o2 / 0.21)
-        d0, de = _num(r.get("Droplet initial diameter; mm")), _num(r.get("Visible flame extinction diameter; mm"))
-        ratio = de / d0 if d0 and de else None
-        end = (r.get("end_mode") or "").lower()
-        if "completion" in end:
-            what = "burned out"                     # the droplet burned to completion
-        elif ratio is not None and ratio >= 0.8:
-            what = "died at once"                   # extinguished almost at ignition: at or past the limit
-        elif ratio is not None:
-            what = "burned, then went out"          # radiative / diffusive extinction after a burn
+        air = float(air)
+        m = re.search(r"extinguished at (\d+(?:\.\d+)?)", oc)
+        if m:
+            what, air = "went out: air slowed or stopped", float(m.group(1))
+        elif oc.startswith("extinguished") or oc == "flow off":
+            what = "went out: air slowed or stopped"
+        elif "blowoff" in oc:
+            what = "blew off: air too fast"
+        elif oc == "burned out":
+            what = "burned out"
+        elif oc == "no flame":
+            what = "no flame"
         else:
-            what = "burned out" if "disrupt" in end else "unknown"
-        if what == "unknown":
-            continue
-        pts.append({"test": r.get("FLEX Identifier") or r.get("test_id"), "fuel": r.get("fuel") or "", "p_atm": round(p_atm, 2), "o2": round(o2, 3),
-                    "agent": agent, "added": round(added, 3), "dext_d0": round(ratio, 2) if ratio is not None else None, "what": what})
-    return {"points": pts, "source": "FLEX (PSI-69) experimental table, data_preprocessed/psi-69_preprocess.csv · droplet flames in microgravity, 0.5-3 atm",
-            "axes": {"x": "diluent added beyond air (mole fraction)", "y": "O2 mole fraction"},
-            "note": "FLEX measured droplet flames, not a jet fire at Kvant-1 scale: context, not validation."}
+            what = "kept burning"
+        pts.append({"src": "BASS-II", "test": r.get("test_id"), "sample": r.get("sample") or "", "o2": round(float(o2), 2), "air": round(air, 1),
+                    "what": what, "jet": None, "jet_note": None, "note": str(r.get("notes") or "")[:160]})
+    return {"points": pts, "cabin_air_cm_s": cabin_air_cm_s(),
+            "source": "BASS (PSI-26, ISS 2012) from the as-run log and BASS-II (PSI-25, ISS 2014) from the verified test records",
+            "axes": {"x": "air speed past the sample (cm/s); for a simulation run, the fan's mean cabin air speed at the fire", "y": "O2 (%); for a simulation run, the minimum near the fire"},
+            "note": "BASS burned acrylic spheres, rods, films and candles, not a jet fire: context, not validation."}
 
 
-@router.get("/api/sim/flex")
-def api_flex():
-    return flex_points()
+@router.get("/api/sim/bass")
+def api_bass():
+    return bass_points()
