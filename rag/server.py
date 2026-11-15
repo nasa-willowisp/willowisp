@@ -370,7 +370,10 @@ SIM_CACHE_DIR = config.DATA / "answer_cache" / "sim"
 
 
 def _sim_qkey(q: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (q or "").lower()).strip()
+    """The question as typed: the page's " [Context: ...]" suffix (the current setup, ask_client.js withContext) is
+    dropped, and case, spaces and punctuation do not matter."""
+    q = re.sub(r"\s*\[Context:[^\]]*\]\s*$", "", q or "")
+    return re.sub(r"[^a-z0-9]+", " ", q.lower()).strip()
 
 
 def _sim_cache_file(q: str):
