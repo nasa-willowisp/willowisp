@@ -24,6 +24,7 @@
 //   toQuery(state)        the run library factor query, every factor pinned
 //   encode/decode         base64url JSON; encodeFactors/decodeFactors for the DoE "f" parameter
 //   esc, FACTOR_NAME, levelText(factor, value, index), OUTCOME{label, rank, badge, color}, outcomeColor(key)
+//   reloaded              true when this page load is a reload: the question is dropped and the chat starts empty
 //
 // URL: ?s=<base64url {question?, devices, run?}>; a plain ?q= is read as the question when s has none,
 // then dropped from the URL (the question lives in s).
@@ -256,9 +257,14 @@
 
   let state = fromUrl();
   try { if (new URLSearchParams(location.search).has("q")) writeUrl(); } catch (e) { /* URL left as it is */ }
+  // A reload starts clean: the carried question is dropped (so it is not asked again) and the chat and the helper start
+  // empty (mir_qa.js and sim_helper.js read SimState.reloaded). Moving between the sim pages keeps them.
+  let reloaded = false;
+  try { const nav = performance.getEntriesByType("navigation")[0]; reloaded = !!nav && nav.type === "reload"; } catch (e) { /* not a browser */ }
+  if (reloaded && state.question) { state.question = ""; writeUrl(); }
 
   window.SimState = {
     KNOBS, FIXED, get, set, on, url, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
-    esc, FACTOR_NAME, levelText, OUTCOME, outcomeColor,
+    esc, FACTOR_NAME, levelText, OUTCOME, outcomeColor, reloaded,
   };
 })();

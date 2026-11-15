@@ -454,3 +454,12 @@ def test_main_page_takes_a_point_position():
     assert "isPoint(cur.position)" in cfg
     helper = (STATIC / "sim_helper.js").read_text()
     assert "/api/sim/helper/ask" in helper and "viewer.setPosition({ u: p.u" in helper and "data-place" in helper
+
+
+def test_a_reload_starts_with_an_empty_chat_and_helper():
+    state = (STATIC / "sim_state.js").read_text()
+    assert 'nav.type === "reload"' in state and 'if (reloaded && state.question) { state.question = ""; writeUrl(); }' in state
+    qa = (STATIC / "mir_qa.js").read_text()
+    assert "window.SimState.reloaded" in qa and "sessionStorage.removeItem(key)" in qa
+    helper = (STATIC / "sim_helper.js").read_text()
+    assert "SimState.reloaded" in helper and "sessionStorage.removeItem(KEY)" in helper

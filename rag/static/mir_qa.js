@@ -8,7 +8,8 @@
                         else put in the input
      exploreHref(a)     the "Explore data" target for an answer a = {text, sources, studies, lab}; default a.lab, the
                         Lab on the answer's main study (needs window.WW_DATASETS from /graph/datasets.js, else /lab)
-     storageKey         sessionStorage key of the thread (default "mir-qa-thread"), so Main, 4a and DoE share it
+     storageKey         sessionStorage key of the thread (default "mir-qa-thread"), so Main, 4a and DoE share it;
+                        a page reload (SimState.reloaded) clears it: the chat starts empty
    Each ask appends a turn (question bubble, answer with citation links, folded sources, Explore data). Citation
    numbers link to the cited PDF page or PSI table. Fires document event "mir:question" {detail:{question}}. */
 (function () {
@@ -295,6 +296,9 @@
         });
     }
 
+    if (window.SimState && window.SimState.reloaded) {   // a reload starts with an empty chat
+      try { sessionStorage.removeItem(key); } catch (e) { /* nothing stored */ }
+    }
     try { saved = JSON.parse(sessionStorage.getItem(key) || "[]"); } catch (e) { saved = []; }
     if (!Array.isArray(saved)) saved = [];
     saved.forEach(function (rec) { if (rec && rec.q) redraw(rec); });

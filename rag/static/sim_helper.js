@@ -7,7 +7,7 @@
 //     onClose()   the user left the helper (back to Main's setup);  onRun()  "Place and run": Main's own Run
 //   h.open(state)   show the view for state = {question, devices}; asks at once when the question is new
 //   h.render()      redraw;  h.result  the last answer (or null)
-// sessionStorage "sim-helper" keeps the last question and answer.
+// sessionStorage "sim-helper" keeps the last question and answer while moving between pages; a reload clears it.
 (function () {
   "use strict";
   const esc = SimState.esc, KEY = "sim-helper";
@@ -39,6 +39,7 @@
     centre.appendChild(host);
     let result = null, question = "", loading = false, error = "", viewer = null, seq = 0, placed = false;
 
+    if (SimState.reloaded) { try { sessionStorage.removeItem(KEY); } catch (e) { /* nothing stored */ } }   // a reload starts empty
     try { const d = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (d && d.result) { result = d.result; question = d.question || ""; } } catch (e) { /* none stored */ }
     const store = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ question, result })); } catch (e) { /* this page only */ } };
 
