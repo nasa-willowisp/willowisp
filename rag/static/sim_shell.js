@@ -39,8 +39,7 @@
     shell.innerHTML =
       `<header class="sim-top">
         <a class="back" href="/">&larr; Start</a><span class="sim-title">${esc(title)}</span><span class="env">Mir 1997 &middot; Kvant-1</span>
-        <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span>
-        <button class="btn present-btn" type="button" title="Presentation mode (P)">Present</button></span>
+        <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span></span>
       </header>
       <aside class="sim-left" aria-label="Run">
         <section class="panel sim-runbox">
@@ -120,16 +119,14 @@
       }
     });
 
-    // ---- Present (same key and storage as ww.js)
-    const presentBtn = shell.querySelector(".present-btn");
-    const syncPresent = () => presentBtn.classList.toggle("on", "present" in document.documentElement.dataset);
+    // ---- Presentation mode (everything ~22 % larger for a projector; same key and storage as ww.js): the P key only,
+    // no button in the sim screens' top bar
     const togglePresent = () => {
       const on = !("present" in document.documentElement.dataset);
       if (on) document.documentElement.dataset.present = ""; else delete document.documentElement.dataset.present;
       try { localStorage.setItem("ww-present", on ? "1" : "0"); } catch (e) { /* not persisted */ }
-      syncPresent(); window.dispatchEvent(new Event("resize"));
+      window.dispatchEvent(new Event("resize"));
     };
-    presentBtn.onclick = togglePresent; syncPresent();
     document.addEventListener("keydown", (e) => {
       if ((e.key === "p" || e.key === "P") && !e.metaKey && !e.ctrlKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) togglePresent();
     });
