@@ -1483,10 +1483,14 @@ const AV = (() => {
   // Cutaway (camera side, three z > 0), so Kvant-1's interior shows and the far half is the backdrop.
   const station = { root: null, box: null, mats: [] };
   const stClip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
-  // The station model has its own Kvant-1 and Soyuz where ours are, so its walls and parts poked into our cabin. Its
-  // fragments are dropped inside the envelope of our own modules: per 0.1 m of x, the largest distance from the module
-  // axis of any of our parts (three coords: axis = x, radius = |(y, z)|), plus a small margin. Display only: the FDS model
-  // never sees the station, so the solver is not affected.
+  // The station model has its own core, Kvant-1 and Soyuz where ours are, and they are drawn a little larger than ours
+  // (its Kvant-1 and core hulls sit at r ~2.5 m against our 1.9 to 2.1 m), with truss roots and array mounts on them; with
+  // our near walls cut away all of that read as station poking into the open cabin. So the station is carved along the
+  // whole x span of our parts (core PrK end to the Soyuz end): per 0.1 m of x, everything closer to the module axis than
+  // the largest radius of any of our parts within 0.5 m along x (three coords: axis = x, radius = |(y, z)|), plus 1.6 m:
+  // enough to take the station's Kvant-1 hull, its aft ring behind our PK (r up to 3.5 m) and the array roots, so the
+  // array stacks start clear of our hull instead of running up into the cut. What stays is the context around the
+  // ends: the core module beyond our core stub, the arrays further out, the Soyuz service module beyond our Soyuz. Display only: the FDS model never sees the station, so the solver is not affected.
   const ENV = (() => {
     const dx = 0.1, pts = [];
     Object.entries(meshes).forEach(([n, mesh]) => {
@@ -1498,9 +1502,11 @@ const AV = (() => {
     for (let i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); }
     const n = Math.min(256, Math.max(1, Math.ceil((x1 - x0) / dx) + 1)), r = new Array(n).fill(0);
     for (let i = 0; i < pts.length; i += 2) { const k = Math.min(n - 1, Math.floor((pts[i] - x0) / dx)); r[k] = Math.max(r[k], pts[i + 1]); }
-    // fill gaps between parts and take the larger neighbour, so a cone or a step leaves no slit
-    const g = r.map((v, k) => Math.max(v, r[k - 1] || 0, r[k + 1] || 0));
-    return { x0, dx, n, r: g.map(v => (v > 0 ? v + 0.06 : 0)) };
+    // the largest radius within 0.5 m along x, so a cone, a step or a docking ring of the station's own modules leaves no
+    // slit; every bin inside the span counts (a gap between our parts still gets its neighbours' radius)
+    const W5 = Math.round(0.5 / dx);
+    const g = r.map((_, k) => { let m = 0; for (let j = Math.max(0, k - W5); j <= Math.min(n - 1, k + W5); j++) m = Math.max(m, r[j]); return m; });
+    return { x0, dx, n, r: g.map(v => (v > 0 ? v + 1.6 : 0)) };
   })();
   function carveEnvelope(m) {
     m.onBeforeCompile = (sh) => {
