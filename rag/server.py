@@ -363,7 +363,8 @@ def ask(req: AskRequest, request: Request):
 
 
 # Demo questions whose sim-assistant answer is kept: computed live the first time, then replayed (status log included).
-SIM_CACHED_QUESTIONS = ("How should I design my fire extinguisher?",)
+# Each states a goal: without one the answer agent only asks for it (goal_a.guide), which is not worth replaying.
+SIM_CACHED_QUESTIONS = ("How should I design my fire extinguisher to halve the heat release while keeping crew CO2 under 3%?",)
 SIM_CACHE_DIR = config.DATA / "answer_cache" / "sim"
 
 
@@ -404,7 +405,9 @@ def sim_ask(req: AskRequest, request: Request):
         if cache is not None:   # keep a complete answer (a "final" event, no error) for the next time
             evs = [(m.group(1), json.loads(m.group(2))) for m in (re.match(rb"event: (\w+)\ndata: (.*)\n\n", c, re.S) for c in kept) if m]
             evs = [(e.decode(), d) for e, d in evs]
-            if any(e == "final" for e, _ in evs) and not any(e == "error" for e, _ in evs):
+            fin = next((d for e, d in evs if e == "final"), None)
+            # only a full answer: the final agent ran (no fallback note) and it placed candidates
+            if fin and fin.get("candidates") and not fin.get("note") and not any(e == "error" for e, _ in evs):
                 SIM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 cache.write_text(json.dumps({"question": req.question, "saved": time.strftime("%Y-%m-%d %H:%M"),
                                              "events": [[e, d] for e, d in evs if e != "done"]}, ensure_ascii=False))

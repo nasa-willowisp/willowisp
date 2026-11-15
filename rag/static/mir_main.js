@@ -39,7 +39,9 @@
     // drawn as summary, candidates, graph, DAG, answer, citations (mir_goal_a.js draws the middle three)
     pipeline: !!window.MirGoalA,
     welcome: "Ask anything about fire safety in this module. I search NASA's PSI flight-test data and can place an extinguisher for you.",
-    examples: ["How should I design my fire extinguisher?", "Where should I put the extinguisher?", "Does the cabin fan make the fire worse?"],
+    examples: ["How should I design my fire extinguisher to halve the heat release while keeping crew CO2 under 3%?",
+      "Where should the nozzle go to knock the fire down while keeping crew O2 above 19%?",
+      "Should the cabin fan stay on to knock the fire down and keep crew CO2 under 2%?"],   // each states a goal: without one the agent asks for it first
     renderFinal: window.MirGoalA ? (host, f) => window.MirGoalA.drawFinal(host, f) : undefined,
     // History drawer: this browser's runs (the jobs), each opening as a kept tab
     historyRuns: () => SimJobs.list().map((j) => ({ id: j.id, name: j.name, detail: ptxt(j.devices, j), at: j.created,
