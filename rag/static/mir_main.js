@@ -65,7 +65,7 @@
       if (my !== seq) return;
       if (r.status === "done" && r.run) {
         SimState.remember(r.run, s.devices);
-        if (SimState.get().run === r.run.id) showRun(r.run.id);
+        if (SimState.get().run === r.run.id) { showRun(r.run.id); renderTabs(); }
         else SimState.set({ run: r.run.id });
       } else {
         SimState.set({ run: null });
