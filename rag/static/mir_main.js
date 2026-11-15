@@ -15,6 +15,9 @@
     onRun: () => runCurrent(),
     onMain: () => { if (SimState.get().run) SimState.set({ run: null }); return true; },
     onOpen: (e) => { SimState.set({ run: e.run.id }); return true; },
+    getContextLabel: contextLabel,
+    // exploreHref: (a) => url for an answer's "Explore data" (a = {text, sources, studies, lab}); DoE passes
+    // its dashboard link here later. Unset, the answer links to the Lab on its main study (a.lab).
     getSettings: () => {
       const s = SimState.get(), ext = viewing && s.run ? viewing.ext : s.devices.ext;
       return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: s.devices.fan_on, hrr_kw: FIXED.hrr_kw };
@@ -94,16 +97,16 @@
     else sh.setStatus(settingText(s) + " not simulated yet", afterRun ? "warn" : "");
   }
 
-  function renderContext() {
+  function contextLabel() {
     const s = SimState.get();
     if (s.run && viewing && viewing.id === s.run) {
       const e = SimState.saved().find((x) => x.run.id === s.run);
-      sh.setContext((e ? "EXP" + e.n : viewing.label) + " · " + (viewing.ext ? viewing.ext.position : "none"));
-    } else {
-      const x = s.devices.ext;
-      sh.setContext(x ? `${x.position} · CO₂ ${x.flow_l_s} L/s · fan ${s.devices.fan_on ? "on" : "off"}` : "No extinguisher");
+      return (e ? "EXP" + e.n : viewing.label) + " · " + (viewing.ext ? viewing.ext.position : "none");
     }
+    const x = s.devices.ext;
+    return x ? `${x.position} · CO₂ ${x.flow_l_s} L/s · fan ${s.devices.fan_on ? "on" : "off"}` : "No extinguisher";
   }
+  const renderContext = () => sh.refreshContext();
 
   function renderSaved() {
     const s = SimState.get();

@@ -8,7 +8,8 @@
 //   sh.mode()      "current" | "recommended" ("recommended" exists only when window.MirSweep is loaded)
 //   sh.setView(v)  sets the centre's data-view
 //   sh.renderSaved({main: bool, run: id|null, sweep: id|null})   redraws the left list
-//   sh.setContext(text)   the chip above the chat input        sh.setMock(bool)   Synthetic data badge
+//   sh.refreshContext()   redraws the chat's context chip (its text comes from opts.getContextLabel)
+//   sh.setMock(bool)   Synthetic data badge
 //   sh.qa          MirQA handle ({ask}) or null
 //
 // Options. onMain() / onOpen(entry): called on a plain click of the pinned ⌂ Main entry / an EXPn
@@ -16,6 +17,8 @@
 // Without a handler the entry is an ordinary link carrying the setup in ?s=, so it works from any sim page.
 // onRun(): the Run button. extra(): more list entries [{label, href, on, mark}] (DoE adds SWEEPn).
 // getSettings(): what the chat sends with a question (see mir_qa.js). mock: show the badge at once.
+// getContextLabel(): text of the context chip, which MirQA draws above the chat input (mir_qa.js).
+// exploreHref(a): the "Explore data" target of an answer; default is the Lab (mir_qa.js). DoE passes its own.
 (function () {
   "use strict";
   const esc = SimState.esc;
@@ -43,11 +46,10 @@
       </aside>
       <main class="sim-centre" id="simCentre" data-view="setup"></main>
       <section class="panel sim-chat" id="qa" aria-label="Questions">
-        <div class="sim-ctx" id="qaCtx"></div>
       </section>`;
     root.appendChild(shell);
     const $ = (id) => shell.querySelector("#" + id);
-    const runBtn = $("runBtn"), status = $("runStatus"), list = $("exp"), centre = $("simCentre"), chat = $("qa"), ctx = $("qaCtx");
+    const runBtn = $("runBtn"), status = $("runStatus"), list = $("exp"), centre = $("simCentre"), chat = $("qa");
     let last = { main: true, run: null, sweep: null };
 
     // ---- Run box: the mode radios exist only when the sweep popup is on the page
@@ -104,11 +106,12 @@
     // chip sits above its input
     let qa = null;
     if (window.MirQA) {
-      qa = window.MirQA.mount(chat, { getSettings: opts.getSettings, initialQuestion: SimState.get().question, autoAsk: !!SimState.get().question });
+      qa = window.MirQA.mount(chat, {
+        getSettings: opts.getSettings, getContextLabel: opts.getContextLabel, exploreHref: opts.exploreHref,
+        initialQuestion: SimState.get().question, autoAsk: !!SimState.get().question,
+      });
       const ta = chat.querySelector("textarea");
       if (ta) { ta.setAttribute("aria-label", "Ask a follow-up"); ta.placeholder = "Ask a follow-up…"; }
-      const form = chat.querySelector(".mqa-form");
-      if (form) form.parentNode.insertBefore(ctx, form);
     }
 
     function setMock(on) { $("simMock").hidden = !on; }
@@ -119,7 +122,7 @@
       mode: () => mode,
       setView: (v) => { centre.dataset.view = v; },
       setStatus(text, kind) { status.textContent = text || ""; status.className = "sim-status" + (kind ? " " + kind : ""); },
-      setContext: (text) => { ctx.textContent = text || ""; ctx.hidden = !text; },
+      refreshContext: () => { if (qa) qa.refresh(); },
     };
   }
 
