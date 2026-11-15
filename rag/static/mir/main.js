@@ -539,7 +539,9 @@
   // one card per proposed run: its edits, PSI reason, library status; "Apply in 3D" uses the device panel's set()
   function renderCards(el, cards) {
     let box = $(".cards", el); if (!box) { box = document.createElement("div"); box.className = "cards"; el.append(box); }
-    box.innerHTML = `<div class="ch">proposed runs · apply one, then name it and press Run</div>`;
+    const sw = (cards.find((c) => c.sweep) || {}).sweep;   // a one-variable sweep: only this input changes from card to card
+    const swTxt = sw ? ` · sweep of ${{ agent: "agent", flow_l_s: "flow", nozzle: "nozzle position" }[sw.vary] || sw.vary}, everything else as the reference` : "";
+    box.innerHTML = `<div class="ch">proposed runs${esc(swTxt)} · apply one, then name it and press Run</div>`;
     cards.forEach((c) => { const d = document.createElement("div"); d.className = "card" + (c.accepted ? "" : " refused");
       const g = c.geometry || {};
       const flags = !c.accepted ? `<span class="bad">✕ refused: ${esc(c.reason)}</span>`

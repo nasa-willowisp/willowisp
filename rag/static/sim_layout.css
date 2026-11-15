@@ -305,3 +305,17 @@ body:has(> .sim-shell) .sw-head .mir-kv > div + div { border-left-color: var(--l
 .sj-tip b { font-weight: 600; color: var(--ink); }
 .sj-tip span { color: var(--muted); }
 .sj-tip[hidden] { display: none; }
+
+/* Main's Final report button (mir_main.js): at the foot of the left column */
+.sim-report { margin-top: auto; display: grid; gap: 6px; padding-top: 10px; }
+.sim-report-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px 12px; border-radius: 10px; cursor: pointer;
+  font: 600 13px var(--sans, system-ui); color: #1a0b03; border: 1px solid rgba(255, 160, 80, .7);
+  background: linear-gradient(135deg, #ffb347, #ff7a2e 60%, #ff5a36); box-shadow: 0 0 0 1px rgba(255, 122, 46, .15), 0 6px 22px -8px rgba(255, 122, 46, .7); }
+.sim-report-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.sim-report-btn:disabled { opacity: .65; cursor: progress; }
+.sim-report-btn.busy span { display: inline-block; animation: sim-report-spin 1s linear infinite; }
+@keyframes sim-report-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sim-report-btn.busy span { animation: none; } }
+.sim-report-note { font: 11px/1.45 var(--mono, ui-monospace); color: var(--muted, #8a929c); }
+.sim-report-note.warn { color: var(--warn, #ffbe55); }
+.sim-shell.left-folded .sim-left > .sim-report { display: none; }

@@ -44,7 +44,7 @@
     // drawn as summary, candidates, graph, DAG, answer, citations (mir_goal_a.js draws the middle three)
     pipeline: !!window.MirGoalA,
     welcome: "Ask anything about fire safety in this module. I search NASA's PSI flight-test data and can place an extinguisher for you.",
-    examples: ["How should I design my fire extinguisher?"],   // the first example is a committed demo answer (rag/demo_answers/)
+    examples: ["How should I design my fire extinguisher?", "How much flow does a CO2 nozzle need to put out the candle fire?"],   // both are committed demo answers (rag/demo_answers/)
     renderFinal: window.MirGoalA ? (host, f) => window.MirGoalA.drawFinal(host, f) : undefined,
     // History drawer: this browser's runs (the jobs), each opening as a kept tab
     historyRuns: () => SimJobs.list().map((j) => ({ id: j.id, name: j.name, detail: ptxt(j.devices, j), at: j.created,
@@ -60,9 +60,11 @@
   // the Result tab ("page:result") is framed the same way: the demo answer's candidates, their FDS runs and the PSI tests
   // on one page (/mir/result, rag/sim_result.py)
   const RESULT = "page:result", RESULT_SRC = "/mir/result";
-  const isLab = (id) => typeof id === "string" && (id.indexOf("lab:") === 0 || id === RESULT);
+  // a Final report tab ("report:<id>", rag/sim_report.py) is framed the same way too
+  const isReport = (id) => typeof id === "string" && id.indexOf("report:") === 0;
+  const isLab = (id) => typeof id === "string" && (id.indexOf("lab:") === 0 || id === RESULT || isReport(id));
   const labKey = (id) => id.slice(4);
-  const labName = (id) => { if (id === RESULT) return "Result"; const d = (window.WW_DATASETS || {})[labKey(id)]; return (d && (d.name || d.id) || labKey(id)) + " lab"; };
+  const labName = (id) => { if (id === RESULT) return "Result"; if (isReport(id)) return "Final report"; const d = (window.WW_DATASETS || {})[labKey(id)]; return (d && (d.name || d.id) || labKey(id)) + " lab"; };
   // the Dashboard tab (the Lab page, /lab, framed in the centre) has this id; every other tab is a job
   const DASH = "dashboard", DASH_SRC = "/lab";
   const tabs = SimTabs.create({ exists: (id) => id === DASH || isLab(id) || !!SimJobs.get(id) });
@@ -160,6 +162,11 @@
   // Enter in the name box runs, as on /mir; typing clears the "Enter a run name first" prompt
   form.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); runCurrent(); } });
   form.input.addEventListener("input", () => { if (form.input.value.trim()) sh.setStatus(""); });
+  let savedReports = [];   // [{id, created, title, headline, ...}] newest first, from GET /api/sim/reports
+  async function loadReports() {
+    try { const r = await fetch("/api/sim/reports?limit=8"); if (r.ok) savedReports = (await r.json()).reports || []; } catch (e) { /* the list still works */ }
+    if (typeof jobList !== "undefined" && jobList) { jobList.render(); tabBar.render(); }
+  }
   // left list: a single click opens the job in the preview tab, a double click keeps it (VS Code)
   const jobList = SimJobs.mountList(sh.list, {
     active: () => active,
@@ -169,7 +176,9 @@
     // under the saved runs: Dashboard opens the Lab page with the runs' rule, a single click in the preview tab and a
     // double click as a kept tab
     extra: () => [{ id: DASH, label: "▦ Dashboard", href: DASH_SRC, on: active === DASH, onOpen: () => openTab(DASH, false), onPin: () => openTab(DASH, true) },
-      { id: RESULT, label: "◆ Result", href: RESULT_SRC, on: active === RESULT, onOpen: () => openTab(RESULT, false), onPin: () => openTab(RESULT, true) }],
+      { id: RESULT, label: "◆ Result", href: RESULT_SRC, on: active === RESULT, onOpen: () => openTab(RESULT, false), onPin: () => openTab(RESULT, true) }]
+      .concat(savedReports.slice(0, 8).map((r) => { const id = "report:" + r.id;
+        return { id, label: "★ " + (r.title || "Final report"), href: "/mir/report?id=" + r.id, on: active === id, onOpen: () => openTab(id, false), onPin: () => openTab(id, true) }; })),
     onRemove: (j) => {
       const next = tabs.has(j.id) ? tabs.close(j.id) : tabs.active();
       if (active === j.id) active = null;            // nothing to save for a job that is going away
@@ -188,6 +197,7 @@
   const tabBar = tabs.mountBar(tabRow, {
     label(id) {
       if (id === RESULT) return { name: "◆ Result", detail: "Simulation + PSI", mark: "", status: "done" };
+      if (isReport(id)) { const r = savedReports.find((x) => "report:" + x.id === id); return { name: "★ " + (r && r.title || "Final report"), detail: "PSI vs simulation", mark: "", status: "done" }; }
       if (isLab(id)) return { name: labName(id), detail: "PSI data", mark: "", status: "done" };
       if (id === DASH) return { name: "▦ Dashboard", detail: "Lab" };
       const j = SimJobs.get(id);
@@ -255,12 +265,38 @@
   labHost.className = "sim-lab"; labHost.setAttribute("aria-label", "PSI dataset"); labHost.hidden = true;
   centre.appendChild(labHost);
   function showLab(id) {   // the Lab page of one dataset, in the centre
-    const src = id === RESULT ? RESULT_SRC : "/lab?pane=1&d=" + encodeURIComponent(labKey(id));
+    const src = id === RESULT ? RESULT_SRC : isReport(id) ? "/mir/report?id=" + encodeURIComponent(id.slice(7)) : "/lab?pane=1&d=" + encodeURIComponent(labKey(id));
     const f = labHost.querySelector("iframe");
     if (!f || f.dataset.src !== src) labHost.innerHTML = `<iframe title="${esc(labName(id))}" src="${esc(src)}" data-src="${esc(src)}"></iframe>`;
     labHost.hidden = false;
   }
   window.SimLabTabs = { open(key, acr) { const id = "lab:" + key; tabs.pin(id); goTab(id); } };
+
+  // ---- Final report: every finished run compared with the PSI data, written by the AI (POST /api/sim/report), as a tab.
+  // Every report is kept on the server (data/answer_cache/reports); the left list shows the latest ones (GET /api/sim/reports).
+  const repBox = document.createElement("div");
+  repBox.className = "sim-report";
+  repBox.innerHTML = `<button type="button" class="sim-report-btn" id="reportBtn"><span>★</span> Final report</button>
+    <div class="sim-report-note" id="reportNote">Your finished runs, compared with NASA PSI flight data.</div>`;
+  (sh.root.querySelector(".sim-left") || sh.root).appendChild(repBox);
+  const repBtn = repBox.querySelector("#reportBtn"), repNote = repBox.querySelector("#reportNote");
+  repBtn.addEventListener("click", async () => {
+    const seen = new Set(), runs = SimJobs.list().filter((j) => j.status === "done" && j.run && !seen.has(j.run) && seen.add(j.run)).map((j) => ({ id: j.run, name: j.name }));
+    if (!runs.length) { repNote.textContent = "Run at least one setting first: the report needs finished runs."; repNote.className = "sim-report-note warn"; return; }
+    repBtn.disabled = true; repBtn.classList.add("busy");
+    repNote.className = "sim-report-note"; repNote.textContent = `Writing the report on ${runs.length} run${runs.length > 1 ? "s" : ""}… this takes up to a minute.`;
+    try {
+      const r = await fetch("/api/sim/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runs: runs.slice(0, 12) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.id) throw new Error(j.detail || "HTTP " + r.status);
+      repNote.textContent = j.writer === "ai" ? "Report ready." : "Report ready, written from the numbers (the AI was not available).";
+      await loadReports();
+      const id = "report:" + j.id; tabs.pin(id); goTab(id);
+    } catch (e) {
+      repNote.className = "sim-report-note warn"; repNote.textContent = "The report could not be made: " + e.message;
+    } finally { repBtn.disabled = false; repBtn.classList.remove("busy"); }
+  });
+  loadReports();
 
   // the Dashboard: the Lab page in a frame, made once and kept while other tabs are shown (it keeps its own state)
   const dashHost = $("dashHost");
@@ -500,15 +536,17 @@
   }
   // "recommended": the name first (sweep1 …), then the sweep popup (mir_sweep.js); Run selected adds one run per picked
   // row under the sweep, named by what it varies ("sweep1 · N₂ · 35 L/s"), the first opening as a kept tab
-  function runRecommended() {
+  // given ({rationale, rows: [{name, devices, hint}]}, the chat's ▶ Run sweep): the popup shows those rows instead of
+  // asking for a recommendation; each run keeps its row's free nozzle point (hint)
+  function runRecommended(given) {
     // the name box holds the next runN by default: a sweep takes the next sweepN instead, a typed name stays
-    let name = form.name();
+    let name = given ? "" : form.name();
     if (!name || /^run\d+$/i.test(name)) name = SimJobs.nextSweepName();
     if (SimJobs.list().some((j) => j.sweep && String(j.sweep.name).toLowerCase() === name.toLowerCase())) {
       sh.setStatus(name + " is taken", "warn"); form.input.focus(); return;
     }
     window.MirSweep.openRecommended(SimState.get(), {
-      name,
+      name, rows: given ? given.rows : undefined, rationale: given ? given.rationale : undefined,
       onRun: async ({ rows }) => {
         sh.runBtn.disabled = true;
         try {
@@ -517,7 +555,7 @@
           for (const r of rows) {
             let nm = (name + " · " + r.label).slice(0, 40);
             if (SimJobs.nameTaken(nm)) nm = (nm.slice(0, 36) + " " + Date.now().toString(36).slice(-3));
-            const j = await addJob(nm, r.devices, null, { fds: true });
+            const j = await addJob(nm, r.devices, r.hint || null, { fds: true });
             SimJobs.patch(j.id, { sweep, label: r.label });
             if (!first) first = j;
           }
@@ -560,6 +598,8 @@
       cfg.el.classList.remove("flash"); void cfg.el.offsetWidth; cfg.el.classList.add("flash");
       sh.setStatus("Change the setup below, then press Run", "");
     });
+    // ▶ Run sweep under the candidates: the same sweep popup as the Setup panel's Sweep run, filled with the candidates
+    if (window.MirGoalA.onSweep && window.MirSweep) window.MirGoalA.onSweep((given) => runRecommended(given));
     window.MirGoalA.onCards(() => viewer.setCandidates(null));   // a new answer: nothing is placed until a card is pressed
     window.MirGoalA.onClear(() => { viewer.setCandidates(null); form.reset(); syncViewer(); renderContext(); });   // pressed again: taken out
   }

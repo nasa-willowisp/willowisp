@@ -2,10 +2,13 @@
 candidates, and the PSI (FLEX) tests the answer's graph drew.
 
     GET /mir/result        the page (rag/static/mir_result.html), opened in Main's "Result" tab or on its own
-    GET /api/sim/result    {question, saved, summary, candidates, studies, sources, flex, runs, caveat, missing}
+    GET /api/sim/result    {question, saved, summary, candidates, studies, sources, flex, runs, flex_series, caveat, missing}
+    GET /api/psi/flex/series/{test id}   one FLEX test's time series read from its plot PDF (rag/flex_series.py)
 
     flex  [[o2 %, co2 %, test end, tests at the point, tip], ...]  (the FLEX graph of the saved answer)
     runs  [{id, short, label, agent, flow_l_s, xyz, aim, ref, metrics, hrr: [[t s, kW], ...]}]  (index order of RUNS)
+    flex_series  [{agent, test, series: {d2, flame, rad}, d0_mm}]  picked automatically: for each agent the runs use,
+                 the FLEX tests with that diluent nearest cabin air (rag.flex_series.nearest)
 
 Everything comes from files in the repository: rag/demo_answers/ (the recorded answer) and the run library
 (sim_routes.load_index: the committed sample bundle unless WILLOWISP_SIM_DIR points elsewhere). A run the library lacks
@@ -16,7 +19,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
-from . import sim_routes as SR
+from . import flex_series, sim_routes as SR
 
 router = APIRouter()
 DEMO = Path(__file__).resolve().parent / "demo_answers" / "how_should_i_design_my_fire_extinguisher.json"
@@ -40,10 +43,7 @@ def build() -> dict:
         if not r or r.get("status") != "done":
             missing.append(rid)
             continue
-        x = (r.get("params") or {}).get("ext") or {}
-        runs.append({"id": rid, "short": short, "label": r.get("label") or rid, "agent": x.get("agent"), "flow_l_s": x.get("flow_l_s"),
-                     "xyz": x.get("xyz"), "aim": x.get("aim"), "ref": rid == "ext360_P5", "metrics": r.get("metrics") or {},
-                     "hrr": (r.get("series") or {}).get("hrr") or []})
+        runs.append(run_entry(r, short, ref=rid == "ext360_P5"))
     return {"question": demo.get("question"), "saved": demo.get("saved"), "summary": final.get("summary") or "",
             "candidates": [{k: c.get(k) for k in ("id", "name", "agent", "flow_l_s", "aim", "xyz", "why", "mount_label")}
                            for c in final.get("candidates") or []],
@@ -51,12 +51,41 @@ def build() -> dict:
             "sources": [{"n": s.get("n"), "title": s.get("title"), "page": s.get("page")} for s in final.get("sources") or []],
             "flex": [[p.get("x"), p.get("y"), p.get("c"), p.get("n", 1), p.get("tip", "")] for p in graph.get("points") or []
                      if isinstance(p.get("x"), (int, float)) and isinstance(p.get("y"), (int, float))],
-            "flex_title": graph.get("title") or "", "runs": runs, "missing": missing, "caveat": index.get("caveat") or ""}
+            "flex_title": graph.get("title") or "", "runs": runs, "missing": missing, "caveat": index.get("caveat") or "",
+            "flex_series": _flex_series(runs)}
+
+
+def run_entry(r: dict, short: str, ref: bool = False) -> dict:
+    """One library run as the Result and report pages draw it."""
+    p = r.get("params") or {}
+    x = p.get("ext") or {}
+    return {"id": r.get("id"), "short": short, "label": r.get("label") or r.get("id"), "agent": x.get("agent"), "flow_l_s": x.get("flow_l_s"),
+            "start_s": x.get("start_s"), "xyz": x.get("xyz"), "aim": x.get("aim"), "fan_on": p.get("fan_on"), "ref": ref,
+            "metrics": r.get("metrics") or {}, "hrr": (r.get("series") or {}).get("hrr") or []}
+
+
+def _flex_series(runs: list) -> list:
+    """The FLEX tests to draw beside the runs: up to three per agent the candidates use, in the runs' order."""
+    out = []
+    for agent in dict.fromkeys(r["agent"] for r in runs if not r["ref"] and r["agent"]):
+        try:
+            out += flex_series.nearest(agent, 3)
+        except Exception as e:   # noqa: BLE001  the result still shows without them
+            SR.log.warning("result: FLEX series for %s: %s", agent, e)
+    return out
 
 
 @router.get("/api/sim/result")
 def sim_result():
     return SR.SimJSON(build(), headers=SR.NO_CACHE)
+
+
+@router.get("/api/psi/flex/series/{test_id}")
+def flex_test_series(test_id: str):
+    try:
+        return SR.SimJSON(flex_series.series(test_id), headers=SR.NO_CACHE)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @router.get("/mir/result")

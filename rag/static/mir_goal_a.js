@@ -62,11 +62,19 @@
 .gc-top{margin:2px 0 12px;display:grid;gap:8px}
 .gc-h{display:flex;align-items:baseline;gap:8px;font:600 11px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
 .gc-h span{font-weight:500;text-transform:none;letter-spacing:0}
+.gc-sw{margin:4px 0 2px;font-size:12px;color:var(--ink-2)}
+.gc-sw b{color:var(--ink)}
+.gc-sweep{margin-top:8px;width:100%;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--ink);border-radius:7px;padding:7px 10px;font:600 12.5px var(--sans);cursor:pointer}
+.gc-sweep:hover{border-color:var(--accent)}
+.gc-tag.ed{border-color:var(--warn);color:var(--warn)}
+.gc-ed{color:var(--warn)}
+.gc-tag{margin-left:auto;padding:0 6px;border:1px solid var(--line);border-radius:8px;font:500 10px var(--mono);color:var(--muted);white-space:nowrap}
 .gc-wait{font:12px var(--mono);color:var(--muted);padding:6px 0}
 .gc-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
 .gc-c{position:relative;border:1px solid var(--line-2);border-radius:10px;padding:10px 11px 10px 14px;background:var(--panel);display:grid;gap:6px;overflow:hidden;transition:border-color .15s,box-shadow .15s}
 .gc-c::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--gc)}
 .gc-c:hover{border-color:var(--gc)}
+.gc-c{cursor:pointer}.gc-c:focus-visible{outline:2px solid var(--gc);outline-offset:2px}
 .gc-c.on{border-color:var(--gc);box-shadow:0 0 0 1px var(--gc)}
 .gc-n{display:flex;gap:7px;align-items:center}
 .gc-id{flex:none;min-width:24px;height:20px;padding:0 6px;border-radius:999px;background:var(--gc);color:var(--paper);font:700 11px/20px var(--mono);text-align:center}
@@ -117,7 +125,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   }
 
   // ---------------------------------------------------------------- state
-  let point = null, applyFn = null, runFn = null, modifyFn = null, mode = null, cardsFn = null, clearFn = null, shown = [], activeId = null;
+  let point = null, applyFn = null, runFn = null, modifyFn = null, sweepFn = null, mode = null, cardsFn = null, clearFn = null, shown = [], activeId = null;
   const KEY = "pt";   // ext.position of a free point that no library position is near
   const subs = [];
   const changed = () => subs.slice().forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
@@ -233,8 +241,9 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     if (!x) return;
     document.querySelectorAll(".ga-card.on, .gc-c.on").forEach((e) => e.classList.remove("on"));
     document.querySelectorAll(".gc-go").forEach((b) => { b.textContent = "Modify run"; });
+    if (editId !== id) editId = null;   // another card goes into the setup: the one being modified lets go of it
     if (activeId === id) {
-      activeId = null; point = null; changed();
+      activeId = null; point = null; editId = null; changed();
       const d = SimState.get().devices;
       SimState.set({ devices: Object.assign({}, d, { ext: null }) });
       if (clearFn) clearFn();
@@ -249,22 +258,40 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
 
   // the card's two actions: ▶ Run (put it in the setup and start the run at once: mir_main.js onRun) and Modify run (put it in
   // the setup, then the user changes the Setup panel and presses its Run). Neither takes a placed card out again.
+  // A card being modified (editId) whose Setup now differs: Modify run ("Save edits ↻") saves the Setup into the card,
+  // and ▶ Run saves it and runs the edited setup; neither puts the agent's original values back.
+  function keepEdits(id) {
+    const x = shown.find((y) => y.id === id);
+    if (!x || editId !== id || !setupDiffers(x)) return false;
+    saveEdits(x);
+    document.querySelectorAll(".ga-card.on, .gc-c.on").forEach((e) => e.classList.remove("on"));
+    x.el.classList.add("on");
+    activeId = id;
+    paintCand(x);
+    return true;
+  }
   function modifyId(id) {
+    if (keepEdits(id)) return;
     if (activeId !== id) applyId(id);
-    if (activeId === id && modifyFn) modifyFn(id);
+    if (activeId === id) {
+      editId = id;
+      const x = shown.find((y) => y.id === id); if (x) paintCand(x);
+      if (modifyFn) modifyFn(id);
+    }
   }
   function runId(id) {
+    if (keepEdits(id)) { if (runFn) runFn(id); return; }
     if (activeId !== id) applyId(id);
     if (activeId === id && runFn) runFn(id);
   }
 
   // a card -> the page's devices (SimState) and its nozzle point (card.nozzle_xyz / nozzle_aim) for the viewer
-  function apply(c) {
+  // a card -> {devices, pt}: the page's devices with the card's extinguisher, and its nozzle point (null: no nozzle)
+  function setupOf(c) {
     const a = c.apply || {}, cur = SimState.get().devices;
     // a.hatch is the core-module hatch; the page's dm_hatch (Soyuz descent module) is left as it is
     const devices = { fan_on: a.fan !== false, hrr_kw: cur.hrr_kw, burn_s: cur.burn_s, dm_hatch: cur.dm_hatch, ext: null,
       core_hatch: a.hatch === "closed" ? "closed" : undefined };
-    mode = a.mode || null;
     const nz = a.nozzle || {}, xyz = Array.isArray(c.nozzle_xyz) ? c.nozzle_xyz : nz.xyz;
     let pt = null;
     if (Array.isArray(xyz) && xyz.length === 3 && a.mode !== "none") {
@@ -273,6 +300,11 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
       devices.ext = { position: key, agent: a.agent || "CO2", flow_l_s: a.flow || 20, start_s: a.start_s != null ? a.start_s : SimState.FIXED.discharge_start_s };
       pt = { xyz, uvw: toViewer(xyz), aim, label: c.name, key };
     }
+    return { devices, pt };
+  }
+  function apply(c) {
+    mode = (c.apply || {}).mode || null;
+    const { devices, pt } = setupOf(c);
     point = pt;
     if (applyFn) applyFn(c, devices, pt);
     changed();
@@ -299,6 +331,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   // (placed on the v4.1 grid), and the answer reformatted. The row goes right under the question; each card puts its
   // candidate in the geometry through the same apply as "Apply in 3D", so Run simulates it.
   const PAL = ["--o2", "--ok", "--fire", "--accent", "--agent", "--warn"];
+  const SWEEP_LABEL = { agent: "agent", flow_l_s: "flow", position: "nozzle position" };
   const ARROW = { "+x": "→ aft", "-x": "← fwd", "+y": "↑ +y", "-y": "↓ −y", "+z": "⤒ up", "-z": "⤓ down" };
   const m1 = (v) => (Math.abs(v) < 0.05 ? "0" : (+v).toFixed(1)).replace("-", "−");
   function topBox(t) {
@@ -312,24 +345,80 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
       apply: { fan: d.fan_on !== false, hatch: hatch(), agent: c.agent, flow: c.flow_l_s, start_s: SimState.FIXED.discharge_start_s, nozzle: true } };
   }
   function drawTop(t, data) { drawCands(topBox(t), data, t); }
+  // one candidate card's content (drawn again when the Setup panel's edits are saved back into it)
+  function paintCand(x) {
+    const c = x.cand, on = activeId === x.id;
+    x.el.innerHTML = `<div class="gc-n"><span class="gc-id">${esc(c.id)}</span><b>${esc(c.name)}</b>${c.edited ? '<span class="gc-tag ed">edited</span>' : ""}${x.tag ? `<span class="gc-tag">${esc(x.tag)}</span>` : ""}</div>
+        <div class="gc-f"><span>${esc(AG[c.agent] || c.agent)} ${esc(String(c.flow_l_s))} L/s</span><span>${esc(ARROW[c.aim] || c.aim)}</span></div>
+        <div class="gc-f"><span class="mv" title="metres from the candle face: u aft, v along the jet, w up">u ${m1(c.u)} · v ${m1(c.v)} · w ${m1(c.w)} m</span>${c.mount_label && !c.edited ? `<span class="mv">${esc(c.mount_label)}</span>` : ""}${c.moved_m && !c.edited ? `<span class="mv">moved ${c.moved_m} m onto a surface</span>` : ""}</div>
+        ${c.why ? `<div class="gc-w">${esc(c.why)}</div>` : ""}${c.edited ? `<div class="gc-w gc-ed">${esc(c.edited)}</div>` : ""}
+        <div class="gc-acts"><button type="button" class="gc-run">&#9654; Run</button><button type="button" class="gc-go">${editId === x.id && setupDiffers(x) ? "Save edits ↻" : on ? "In Setup ✓" : "Modify run"}</button></div>`;
+    x.el.querySelector(".gc-run").onclick = () => runId(x.id);
+    x.el.querySelector(".gc-go").onclick = () => modifyId(x.id);
+  }
+  // the Setup panel's current extinguisher as a candidate's values {agent, flow_l_s, xyz, aim}, or null (no nozzle)
+  function setupNow() {
+    const d = SimState.get().devices, e = d && d.ext;
+    if (!e) return null;
+    const nz = nozzleOf(e, null);
+    return nz ? { agent: e.agent, flow_l_s: e.flow_l_s, xyz: nz.xyz.map((v) => +v), aim: nz.aim || "auto" } : null;
+  }
+  function setupDiffers(x) {
+    const s = setupNow(), c = x.cand;
+    if (!s) return false;
+    return s.agent !== c.agent || +s.flow_l_s !== +c.flow_l_s || s.aim !== c.aim || dist(s.xyz, c.xyz) > 0.01;
+  }
+  // Save edits: the Setup panel's agent, flow and nozzle point become the candidate's (the card, its 3D marker, its runs)
+  function saveEdits(x) {
+    const s = setupNow(), c = x.cand;
+    if (!s) return;
+    const was = `${AG[c.agent] || c.agent} ${c.flow_l_s} L/s at (${m1(c.u)}, ${m1(c.v)}, ${m1(c.w)}) ${c.aim}`;
+    // a sweep card's name ends with the value it varies ("… · N2", "… · 6 L/s"): follow the edit
+    c.name = c.name.replace(new RegExp(` · ${c.agent}$`), ` · ${s.agent}`).replace(new RegExp(` · ${c.flow_l_s} L/s$`), ` · ${s.flow_l_s} L/s`);
+    Object.assign(c, { agent: s.agent, flow_l_s: s.flow_l_s, xyz: s.xyz, aim: s.aim }, toViewer(s.xyz));
+    if (!c.edited) c.edited = `Edited in Setup (the agent proposed ${was}).`;   // the first edit keeps what the agent proposed
+    x.card = asCard(c);
+    paintCand(x);
+    if (cardsFn) cardsFn(candidates());
+  }
+  // while a card is the one being modified, its button says when the Setup panel differs from it
+  let editId = null;
+  if (window.SimState && SimState.on) SimState.on(() => { const x = editId && shown.find((y) => y.id === editId); if (x) paintCand(x); });
   function drawCands(box, data, t) {
     if (!data || !data.candidate_question || !(data.candidates || []).length) { box.remove(); return; }
     style();
-    box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · ▶ Run starts one now · Modify run puts it in Setup to change first</span></div><div class="gc-row"></div>`;
+    // a one-variable sweep (rag/sim_pipeline.py one_variable): C1 is the reference, every other candidate changes only `vary`
+    const sw = data.sweep && SWEEP_LABEL[data.sweep.vary] ? data.sweep : null;
+    const swTxt = sw ? `<div class="gc-sw"><b>Sweep of ${esc(SWEEP_LABEL[sw.vary])}</b> · only the ${esc(SWEEP_LABEL[sw.vary])} changes; everything else is as in ${esc(data.candidates[0].id)} (the reference)${sw.next ? ` · ${esc(sw.next)}` : ""}</div>` : "";
+    box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · click a card to place it in the geometry · ▶ Run starts one now · Modify run puts it in Setup to change first</span></div>${swTxt}<div class="gc-row"></div>`;
     const row = box.querySelector(".gc-row"), list = [];
     data.candidates.forEach((c, n) => {
       const el = document.createElement("div");
       el.className = "gc-c"; el.dataset.cand = c.id; el.style.setProperty("--gc", `var(${PAL[n % PAL.length]})`);
-      el.innerHTML = `<div class="gc-n"><span class="gc-id">${esc(c.id)}</span><b>${esc(c.name)}</b></div>
-        <div class="gc-f"><span>${esc(AG[c.agent] || c.agent)} ${esc(String(c.flow_l_s))} L/s</span><span>${esc(ARROW[c.aim] || c.aim)}</span></div>
-        <div class="gc-f"><span class="mv" title="metres from the candle face: u aft, v along the jet, w up">u ${m1(c.u)} · v ${m1(c.v)} · w ${m1(c.w)} m</span>${c.mount_label ? `<span class="mv">${esc(c.mount_label)}</span>` : ""}${c.moved_m ? `<span class="mv">moved ${c.moved_m} m onto a surface</span>` : ""}</div>
-        ${c.why ? `<div class="gc-w">${esc(c.why)}</div>` : ""}
-        <div class="gc-acts"><button type="button" class="gc-run">&#9654; Run</button><button type="button" class="gc-go">Modify run</button></div>`;
-      el.querySelector(".gc-run").onclick = () => runId(c.id);
-      el.querySelector(".gc-go").onclick = () => modifyId(c.id);
+      const x = { id: c.id, cand: c, card: asCard(c), el, tag: sw ? (n === 0 ? "reference" : SWEEP_LABEL[sw.vary]) : "" };
+      paintCand(x);
+      // a click anywhere else on the card places it in the geometry (a second click on the placed card takes it out)
+      el.tabIndex = 0; el.setAttribute("role", "button"); el.title = "Click to place this candidate in the geometry";
+      el.addEventListener("click", (e) => { if (!e.target.closest("button")) applyId(c.id); });
+      el.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); applyId(c.id); } });
       row.appendChild(el);
-      list.push({ id: c.id, card: asCard(c), el });
+      list.push(x);
     });
+    // ▶ Run sweep: every candidate as one run of a sweep, through the Setup panel's sweep popup (mir_main.js onSweep)
+    if (list.length > 1) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "gc-sweep";
+      b.innerHTML = `&#9654; Run sweep (${list.length} runs)`;
+      b.title = "Open the sweep popup with these candidates as its runs; pick, edit, then Run selected";
+      b.onclick = () => {
+        if (!sweepFn) return;
+        const label = sw ? "Sweep of " + SWEEP_LABEL[sw.vary] : "Candidates";
+        sweepFn({ rationale: label + ": " + list.map((y) => `${y.id} ${y.cand.name}`).join(" · "),
+          rows: list.map((y) => { const s = setupOf(y.card); return { name: y.id + " " + y.cand.name, devices: s.devices,
+            hint: s.pt ? { xyz: s.pt.xyz, aim: s.pt.aim } : null }; }) });
+      };
+      box.appendChild(b);
+    }
     if (data.note) box.insertAdjacentHTML("beforeend", `<div class="gc-note">${esc(data.note)}</div>`);
     const old = t && t.querySelector(".ga-cards"); if (old) old.hidden = true;   // the row replaces the answer's own card list
     shown = list; activeId = null;
@@ -340,7 +429,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     style();
     if (f.candidates && f.candidates.length) {
       const c = document.createElement("div"); c.className = "gc-top"; host.appendChild(c);
-      drawCands(c, { candidate_question: true, candidates: f.candidates }, null);
+      drawCands(c, { candidate_question: true, candidates: f.candidates, sweep: f.sweep }, null);
     }
     if (f.graph) drawGraph(host, f.graph, f.candidates || []);
     if (f.path) drawDag(host, f.path);
@@ -528,6 +617,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     onApply: (fn) => { applyFn = fn; },
     onRun: (fn) => { runFn = fn; },          // a card's ▶ Run, after it is applied: fn(id)
     onModify: (fn) => { modifyFn = fn; },    // a card's Modify run, after it is applied: fn(id)
+    onSweep: (fn) => { sweepFn = fn; },      // ▶ Run sweep under the candidates: fn({rationale, rows: [{name, devices, hint}]})
     onCards: (fn) => { cardsFn = fn; },   // fn([{id, u, v, w, aim, label}]) whenever an answer's cards are drawn
     onClear: (fn) => { clearFn = fn; },   // fn() when the placed candidate is taken out again (a second press)
     candidates, applyId, activeId: () => activeId,

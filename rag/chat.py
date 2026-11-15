@@ -566,7 +566,10 @@ def trace_line(name: str, args: dict, text: str) -> dict:
         acc = [c for c in cards if c.get("accepted")]
         ref = [c for c in cards if not c.get("accepted")]
         ex = sum(1 for c in acc if c.get("library") == "exists")
-        return {"kind": "cards", "label": f"{len(cards)} cards validated", "ok": not ref,
+        if out.get("error"):
+            return {"kind": "cards", "label": "no cards", "ok": False, "detail": _short(out["error"], 120)}
+        sw = out.get("sweep")
+        return {"kind": "cards", "label": f"{len(cards)} cards validated" + (f" · sweep of {sw['vary']}" if sw else ""), "ok": not ref,
                 "detail": f"{len(acc)} accepted ({ex} reuse a finished run), {len(ref)} refused"
                           + (f": {_short(ref[0].get('reason'), 80)}" if ref else "")}
     elif name == "show_answer_path" and isinstance(out, dict):

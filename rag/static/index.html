@@ -344,6 +344,9 @@ body:has(#empty) .hist-side { position: fixed; left: 0; width: 300px; background
 .hs-item .bar { grid-column: 2; height: 3px; border-radius: 2px; background: var(--sunk); } .hs-item .bar i { display: block; height: 100%; background: var(--accent); }
 .hs-foot { font: 11px var(--mono); color: var(--faint); }
 body:not(.side-folded) .col:has(#empty) .side-toggle { display: none; }
+.to-start { position: fixed; left: 12px; bottom: 10px; z-index: 9; font: 500 11px var(--mono); color: var(--muted); text-decoration: none; padding: 4px 9px; border: 1px solid var(--line-2); border-radius: 6px; background: rgba(13, 14, 18, .85); }
+.to-start:hover { color: var(--ink); border-color: var(--accent); }
+.hist-side { padding-bottom: 44px; }
 .ww-mark-fixed { display: none; position: fixed; left: 18px; top: 12px; z-index: 7; color: #fff; text-decoration: none; font: 400 28px/1.1 "Great Vibes", cursive; text-shadow: 0 0 16px rgba(255, 120, 40, .4); }
 body.side-folded .ww-mark-fixed { display: block; }
 body.side-folded .side-toggle { top: 56px; }
@@ -376,6 +379,7 @@ body.side-folded .side-toggle { top: 56px; }
 <script src="/static/rail.js" defer></script>
 
 <a class="ww-mark-fixed" href="/" title="Willowisp · start">Willowisp</a>
+<a class="to-start" href="/" title="Back to the very first screen">← Start screen</a>
 <div class="app">
   <aside class="side hist-side" id="side" aria-label="History">
     <div class="hs-top"><a class="hs-mark" href="/">Willowisp</a><button class="hs-fold" id="hs-fold" type="button" title="Fold the history" aria-label="Fold the history">«</button></div>

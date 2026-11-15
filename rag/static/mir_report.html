@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willowisp · Final report</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23ff7a2e' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%23ff7a2e' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%23ff7a2e'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* The Final report (rag/sim_report.py). A mission debrief: a fire-lit hero with the verdict, then the evidence in
+   order of weight: PSI + simulation on one chart, the run ranking, the time histories, the recommendation. Dark only,
+   like the Mir Main page it opens in. */
+:root {
+  --bg: #050608; --panel: #0e1116; --panel-2: #131820; --ink: #eef1f4; --ink-2: #b8c0c9; --muted: #7f8995; --line: #222a33; --grid: #171c23;
+  --fire: #ff7a2e; --fire-2: #ffb347; --ember: rgba(255, 122, 46, .22); --out: #6f86ad; --burned: #ff7a2e; --disrupted: #59616c;
+  --good: #52d18a; --warn: #ffbe55; --bad: #ff6378; --co2: #63a2ff; --n2: #b394ff; --he: #3fd1c0;
+  --display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif; --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.6 var(--sans); }
+.wrap { max-width: 1060px; margin: 0 auto; padding: 0 20px 64px; display: grid; gap: 40px; }
+h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; text-wrap: balance; }
+p { margin: 0; color: var(--ink-2); max-width: 72ch; }
+b { color: var(--ink); font-weight: 600; }
+.mono { font-family: var(--mono); }
+
+/* hero */
+.hero { position: relative; padding: 34px 24px 28px; overflow: hidden; border-bottom: 1px solid var(--line);
+  background: radial-gradient(120% 90% at 92% -10%, rgba(255, 122, 46, .30), transparent 55%), radial-gradient(70% 70% at 70% 120%, rgba(255, 179, 71, .10), transparent 60%), linear-gradient(180deg, #0b0d11, var(--bg)); }
+.hero::after { content: ""; position: absolute; inset: auto -10% -60% 45%; height: 120%; background: radial-gradient(closest-side, rgba(255, 122, 46, .16), transparent); filter: blur(10px); pointer-events: none; }
+.hero > * { position: relative; z-index: 1; }
+.hero-in { max-width: 1060px; margin: 0 auto; display: grid; gap: 14px; }
+.eyebrow { font: 500 11px/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--fire-2); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.eyebrow .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fire); box-shadow: 0 0 12px var(--fire); }
+.title { font-size: 15px; font-weight: 600; color: var(--ink-2); font-family: var(--display); letter-spacing: .01em; }
+.headline { font-size: clamp(26px, 4.2vw, 44px); line-height: 1.06; font-weight: 700; max-width: 22ch; }
+.pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pill { font: 600 12px/1 var(--mono); padding: 7px 11px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--ink-2); display: inline-flex; gap: 7px; align-items: center; }
+.pill i { width: 8px; height: 8px; border-radius: 50%; }
+.pill.v-out { color: var(--good); border-color: rgba(82, 209, 138, .45); } .pill.v-out i { background: var(--good); box-shadow: 0 0 10px var(--good); }
+.pill.v-partial { color: var(--warn); border-color: rgba(255, 190, 85, .45); } .pill.v-partial i { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+.pill.v-burning { color: var(--bad); border-color: rgba(255, 99, 120, .45); } .pill.v-burning i { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+.best { border: 1px solid rgba(255, 122, 46, .45); border-radius: 12px; background: rgba(14, 17, 22, .92); padding: 14px 16px; display: grid; gap: 8px; max-width: 860px; }
+.best .k { font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--fire-2); }
+.best h2 { font-size: clamp(19px, 2.4vw, 24px); font-weight: 600; }
+.best .where { font: 13px/1.5 var(--mono); color: var(--ink-2); }
+.best .why { font-size: 14px; color: var(--ink); }
+.best .stats { display: flex; flex-wrap: wrap; gap: 6px; }
+.best .stats span { font: 12px var(--mono); color: var(--ink-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+.best .stats b { color: var(--ink); }
+.best .alt { font: 12px var(--mono); color: var(--muted); }
+.summary { font-size: 16px; line-height: 1.6; color: var(--ink); max-width: 68ch; }
+.note { font: 12px/1.5 var(--mono); color: var(--warn); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-top: 6px; }
+.kpi { background: rgba(14, 17, 22, .92); padding: 13px 15px 14px; display: grid; gap: 2px; }
+.kpi b { font: 600 clamp(22px, 2.8vw, 28px)/1.1 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.kpi b small { font: 500 13px var(--mono); color: var(--muted); margin-left: 3px; }
+.kpi span { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.kpi.hot b { color: var(--fire-2); } .kpi.bad b { color: var(--bad); }
+
+/* sections */
+section { display: grid; gap: 14px; }
+.sh { display: grid; gap: 6px; }
+.sh .k { font: 600 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.sh h2 { font-size: clamp(19px, 2.4vw, 24px); font-weight: 600; }
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.find { background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line); border-radius: 12px; padding: 14px 15px; display: grid; gap: 7px; align-content: start; }
+.find h3 { font-size: 15px; font-weight: 600; line-height: 1.3; }
+.find p { font-size: 13.5px; }
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 10px; min-width: 0; }
+.fig .scroll { overflow-x: auto; }
+.fig svg { display: block; width: 100%; height: auto; min-width: 560px; }
+.cap { font: 11.5px/1.5 var(--mono); color: var(--muted); margin-top: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 12px var(--mono); color: var(--ink-2); margin-bottom: 8px; align-items: center; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.legend i.dia { border-radius: 1px; transform: rotate(45deg); width: 9px; height: 9px; }
+.legend i.sq { border-radius: 2px; }
+.legend .sep { color: var(--line); }
+.comp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.quote { border-left: 2px solid var(--fire); padding: 2px 0 2px 14px; color: var(--ink); font-size: 15px; line-height: 1.6; max-width: 80ch; }
+svg text { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+svg .lab { fill: var(--ink-2); font-family: var(--sans); font-size: 12px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; }
+.pair .fig svg { min-width: 0; }
+.pair h3 { font: 600 13px/1.4 var(--sans); margin-bottom: 2px; }
+.pair .sub { font: 11.5px/1.45 var(--mono); color: var(--muted); margin-bottom: 4px; }
+.agent-h { display: flex; align-items: baseline; gap: 10px; margin-top: 4px; }
+.agent-h b { font: 600 15px var(--display); }
+.agent-h span { font: 11.5px var(--mono); color: var(--muted); }
+.rec { position: relative; overflow: hidden; border-radius: 14px; border: 1px solid rgba(255, 122, 46, .45); padding: 18px 20px; display: grid; gap: 8px;
+  background: radial-gradient(90% 140% at 100% 0%, rgba(255, 122, 46, .20), transparent 60%), var(--panel); }
+.rec .k { font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--fire-2); }
+.rec h3 { font-size: clamp(18px, 2.4vw, 23px); font-weight: 600; }
+.rec p { color: var(--ink); }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 9px 11px; text-align: left; border-bottom: 1px solid var(--grid); }
+th { font: 500 11px var(--mono); color: var(--muted); background: var(--panel-2); white-space: nowrap; }
+td.num, th.num { text-align: right; font: 12.5px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.nm { white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+tr.ref td { color: var(--muted); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; transform: rotate(45deg); }
+.over { color: var(--bad); font-weight: 600; } .near { color: var(--warn); font-weight: 600; }
+ul.cav { margin: 0; padding-left: 18px; display: grid; gap: 5px; color: var(--ink-2); font-size: 13px; max-width: 86ch; }
+.foot { border-top: 1px solid var(--line); padding-top: 16px; font: 12px/1.6 var(--mono); color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.msg[hidden] { display: none; }
+.msg { min-height: 60vh; display: grid; place-content: center; gap: 10px; text-align: center; color: var(--muted); font: 13px var(--mono); }
+.msg .flame { width: 14px; height: 14px; border-radius: 50%; margin: 0 auto; background: var(--fire); box-shadow: 0 0 22px 6px rgba(255, 122, 46, .45); }
+@media (prefers-reduced-motion: no-preference) { .msg .flame { animation: flick 1.2s ease-in-out infinite alternate; } }
+@keyframes flick { from { transform: scale(.8); opacity: .7; } to { transform: scale(1.15); opacity: 1; } }
+:focus-visible { outline: 2px solid var(--fire); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="msg" id="msg"><div class="flame"></div><span id="msgText">Loading the report…</span></div>
+<div id="page" hidden>
+  <header class="hero"><div class="hero-in">
+    <div class="eyebrow"><span class="dot"></span><span>Final report</span><span>·</span><span>Mir 1997 · Kvant-1 oxygen-candle fire</span><span>·</span><span id="when"></span></div>
+    <div class="title" id="title"></div>
+    <h1 class="headline" id="headline"></h1>
+    <div class="pills" id="pills"></div>
+    <div class="best" id="best" hidden></div>
+    <p class="summary" id="summary"></p>
+    <p class="note" id="note" hidden></p>
+    <div class="kpis" id="kpis"></div>
+  </div></header>
+
+  <main class="wrap">
+    <section>
+      <div class="sh"><span class="k">Findings</span><h2>What the runs show</h2></div>
+      <div class="findings" id="findings"></div>
+    </section>
+
+    <section>
+      <div class="sh"><span class="k">PSI + simulation</span><h2>Your runs among the FLEX flight tests</h2>
+        <p>Each dot is a FLEX droplet flame flown on the ISS (PSI-69), placed by the oxygen and the agent in its chamber. Each diamond is one of your FDS runs, placed at cabin oxygen and the peak agent it brought to the flame base.</p></div>
+      <div class="fig">
+        <div class="legend" id="mix-legend"></div>
+        <div class="scroll"><svg id="mix" role="img" aria-label="FLEX tests and FDS runs by oxygen and agent fraction"></svg></div>
+        <div class="cap">FLEX: “went out” = the flame died before the fuel was used up; “burned away” = the droplet burned out with the flame alive; “disrupted” = the droplet broke up. Circles = CO₂ tests, squares = He tests, N₂-only tests sit at 0 %. Hover a mark for its values.</div>
+      </div>
+      <div class="comp"><p class="quote" id="comparison"></p></div>
+    </section>
+
+    <section>
+      <div class="sh"><span class="k">Simulation</span><h2>How much fire each run left</h2>
+        <p>Mean heat release after discharge started, with the agent that reached the flame base and the CO₂ the crew would breathe at the core hatch.</p></div>
+      <div class="fig"><div class="scroll"><svg id="rank" role="img" aria-label="Heat release left per run"></svg></div>
+        <div class="cap" id="rank-cap"></div></div>
+    </section>
+
+    <section id="ts-sec" hidden>
+      <div class="sh"><span class="k">Over time</span><h2>How the flame dies, in orbit and in the cabin</h2>
+        <p>The heat release of all your runs, then for each agent up to three FLEX flights with that agent nearest cabin air, read from their flight plots, beside your runs with the same agent. A 3 mm droplet burns for seconds and the cabin fire for minutes: compare the shapes.</p></div>
+      <div id="ts"></div>
+    </section>
+
+    <section>
+      <div class="rec"><span class="k">Next run to try</span><h3 id="rec-title"></h3><p id="rec-text"></p></div>
+    </section>
+
+    <section>
+      <div class="sh"><span class="k">The runs</span><h2>Setups and results</h2></div>
+      <div class="tbl"><table id="runs"></table></div>
+      <div class="cap">Crew values at the core-module hatch. Red = over 3 % CO₂ or under 18 % O₂; amber = at 3 % CO₂ or under 19.5 % O₂.</div>
+    </section>
+
+    <section>
+      <div class="sh"><span class="k">Limits</span><h2>How far to trust this</h2></div>
+      <ul class="cav" id="caveats"></ul>
+    </section>
+
+    <div class="foot" id="foot"></div>
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const AG = { CO2: "CO₂", N2: "N₂", He: "He", Ar: "Ar", SF6: "SF₆" };
+  const PAL = ["#ff9a52", "#63a2ff", "#c39bff", "#3fd1c0", "#ffd166", "#ff7aa8", "#9be15d", "#7dd3fc", "#f4a261", "#a3b1ff", "#e9c46a", "#80ffdb"];
+  const pct = (v, d = 1) => v == null ? "—" : (100 * v).toFixed(d) + " %";
+  const kw = (v) => v == null ? "—" : (+v).toFixed(1) + " kW";
+  const fl = (v) => v == null ? "—" : (+v).toString();
+
+  function draw(D) {
+    const R = D.runs.map((r, i) => Object.assign({}, r, { color: PAL[i % PAL.length] }));
+    const ctl = D.control;
+    document.title = "Willowisp · " + (D.title || "Final report");
+    $("when").textContent = D.created || "";
+    $("title").textContent = D.title || "";
+    $("headline").textContent = D.headline || "";
+    const V = { out: ["v-out", "Fire put out"], partial: ["v-partial", "Fire cut back"], burning: ["v-burning", "Fire kept burning"] }[D.verdict] || ["", ""];
+    $("pills").innerHTML = `<span class="pill ${V[0]}"><i></i>${V[1]}</span><span class="pill">${R.length} run${R.length > 1 ? "s" : ""} · ${D.flex.length} FLEX tests</span>` +
+      `<span class="pill">${D.writer === "ai" ? "Written by Claude" : "Written from the numbers"}</span>`;
+    $("summary").textContent = D.summary || "";
+    if (D.best) {
+      const B = D.best, br = R.find((r) => r.id === B.id) || {}, bm = br.metrics || {};
+      $("best").innerHTML = `<span class="k">Best place found</span><h2><span style="color:${br.color || "inherit"}">◆</span> ${esc(B.short)} · ${AG[B.agent] || esc(B.agent || "")} ${fl(B.flow_l_s)} L/s</h2>
+        <div class="where">${esc(B.place && B.place.text || "")}${B.place && B.place.xyz ? ` · x, y, z = ${B.place.xyz.map((v) => (+v).toFixed(1)).join(", ")} m` : ""}</div>
+        <div class="why">It ${esc(B.why)}.</div>
+        <div class="stats"><span>heat release left <b>${kw(bm.mean_hrr_after_discharge_kw)}</b></span><span>lowest <b>${kw(bm.min_hrr_after_discharge_kw)}</b></span>
+          <span>crew hatch max <b>${bm.core_hatch_max_temp_c == null ? "—" : (+bm.core_hatch_max_temp_c).toFixed(0) + " °C"}</b></span>
+          <span>module centre max <b>${bm.module_center_max_temp_c == null ? "—" : (+bm.module_center_max_temp_c).toFixed(0) + " °C"}</b></span>
+          <span>agent at flame <b>${pct(bm.flame_base_max_agent)}</b></span><span>crew CO₂ <b>${pct(bm.core_hatch_max_co2)}</b></span></div>
+        ${B.coolest ? `<div class="alt">Coolest crew position: ${esc(B.coolest.short)} (${(+B.coolest.core_hatch_max_temp_c).toFixed(0)} °C at the core hatch).</div>` : ""}`;
+      $("best").hidden = false;
+    }
+    if (D.note) { $("note").hidden = false; $("note").textContent = D.note; }
+    const best = R.slice().sort((a, b) => (a.metrics.mean_hrr_after_discharge_kw ?? 1e9) - (b.metrics.mean_hrr_after_discharge_kw ?? 1e9))[0];
+    const reach = R.slice().sort((a, b) => (b.metrics.flame_base_max_agent || 0) - (a.metrics.flame_base_max_agent || 0))[0];
+    const worst = R.slice().sort((a, b) => (b.metrics.core_hatch_max_co2 || 0) - (a.metrics.core_hatch_max_co2 || 0))[0];
+    const near = (D.flex_stats || []).reduce((s, x) => s + x.tests, 0);
+    $("kpis").innerHTML = [
+      [kw(best.metrics.mean_hrr_after_discharge_kw).replace(" kW", "<small>kW</small>"), `lowest mean heat release after discharge · ${esc(best.short)}`, "hot"],
+      [pct(reach.metrics.flame_base_max_agent).replace(" %", "<small>%</small>"), `most agent at the flame base · ${esc(reach.short)}`, ""],
+      [pct(worst.metrics.core_hatch_max_co2).replace(" %", "<small>%</small>"), `highest crew CO₂ at the core hatch · ${esc(worst.short)}`, (worst.metrics.core_hatch_max_co2 || 0) > 0.03 ? "bad" : ""],
+      [String(near), "FLEX flights near cabin oxygen with your agents", ""],
+    ].map(([v, l, c]) => `<div class="kpi ${c}"><b>${v}</b><span>${l}</span></div>`).join("");
+    $("findings").innerHTML = (D.findings || []).map((f) => `<div class="find"><h3>${esc(f.title)}</h3><p>${esc(f.text)}</p></div>`).join("");
+    $("comparison").textContent = D.comparison || "";
+    $("rec-title").textContent = (D.recommendation || {}).title || "";
+    $("rec-text").textContent = (D.recommendation || {}).text || "";
+    $("caveats").innerHTML = (D.caveats || []).concat(["FLEX burned single 2–4 mm droplets in a filled chamber; its agent levels show how much agent a flame tolerates, not a threshold for a 20 kW cabin fire."])
+      .map((c) => `<li>${esc(c)}</li>`).join("");
+    $("foot").innerHTML = [`report ${esc(D.id)}`, D.writer === "ai" ? "story written by Claude from the numbers on this page" : "story written by rules from the numbers on this page",
+      "FDS 6.11.1 runs · NASA PSI-69 FLEX", D.missing && D.missing.length ? `not found: ${esc(D.missing.join(", "))}` : ""].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
+
+    mix(D, R);
+    rank(R, ctl);
+    series(D, R);
+    table(R, ctl);
+    $("msg").hidden = true; $("page").hidden = false;
+  }
+
+  // ---- PSI + simulation on one chart
+  function mix(D, R) {
+    const OUTC = { out: css("--out"), burned: css("--burned"), disrupted: css("--disrupted") };
+    $("mix-legend").innerHTML = `<span style="color:var(--muted)">FLEX:</span>` + [["out", "went out"], ["burned", "burned away"], ["disrupted", "disrupted"]].map(([k, t]) => `<span><i style="background:${OUTC[k]}"></i>${t}</span>`).join("") +
+      `<span class="sep">|</span><span style="color:var(--muted)">Your runs:</span>` + R.map((r) => `<span><i class="dia" style="background:${r.color}"></i>${esc(r.short)} · ${AG[r.agent] || ""} ${fl(r.flow_l_s)} L/s</span>`).join("");
+    const svg = $("mix"), W = 960, H = 460, L = 56, Rr = 170, T = 16, B = 42;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+    const pts = D.flex.filter((p) => p[2] !== "mix");
+    const ymaxData = Math.max(40, ...pts.map((p) => p[1]), ...R.map((r) => 100 * (r.metrics.flame_base_max_agent || 0)));
+    const x0 = 10, x1 = 45, y1 = Math.ceil(ymaxData / 10) * 10 + 5;
+    const X = (v) => L + (W - L - Rr) * (v - x0) / (x1 - x0), Y = (v) => H - B - (H - B - T) * v / y1;
+    const defs = el("defs", {}); const g = el("radialGradient", { id: "glow" }); g.append(el("stop", { offset: "0%", "stop-color": css("--fire"), "stop-opacity": .35 }), el("stop", { offset: "100%", "stop-color": css("--fire"), "stop-opacity": 0 })); defs.append(g); svg.append(defs);
+    for (let v = 10; v <= x1; v += 5) svg.append(el("line", { x1: X(v), x2: X(v), y1: T, y2: H - B, stroke: css("--grid") }), el("text", { x: X(v), y: H - B + 16, "text-anchor": "middle" }, v));
+    for (let v = 0; v <= y1; v += 10) svg.append(el("line", { x1: L, x2: X(x1), y1: Y(v), y2: Y(v), stroke: css("--grid") }), el("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, v));
+    svg.append(el("text", { x: (L + X(x1)) / 2, y: H - 6, "text-anchor": "middle", class: "lab" }, "Oxygen, %"));
+    svg.append(el("text", { x: 14, y: (T + H - B) / 2, "text-anchor": "middle", class: "lab", transform: `rotate(-90 14 ${(T + H - B) / 2})` }, "Agent in the gas, %"));
+    svg.append(el("rect", { x: X(20), y: T, width: X(22) - X(20), height: H - B - T, fill: "rgba(255,122,46,.08)" }));
+    svg.append(el("text", { x: X(22) + 5, y: T + 12, fill: css("--fire-2") }, "cabin air"));
+    const order = { disrupted: 0, out: 1, burned: 2 };
+    for (const [o2, a, ag, oc, fuel, id] of pts.filter((p) => p[0] >= x0 && p[0] <= x1).sort((p, q) => order[p[3]] - order[q[3]])) {
+      const c = OUTC[oc], cx = X(o2) + (Math.random() - .5) * 6, cy = Y(a) + (Math.random() - .5) * 6;
+      const m = ag === "He" ? el("rect", { x: cx - 3.5, y: cy - 3.5, width: 7, height: 7, rx: 1.5, fill: c, "fill-opacity": .6, stroke: c })
+        : el("circle", { cx, cy, r: 3.6, fill: c, "fill-opacity": oc === "burned" ? .85 : .5, stroke: c, "stroke-opacity": .9 });
+      m.append(el("title", {}, `FLEX ${String(id).split("_")[0]} · ${fuel} · ${o2} % O₂ · ${a} % ${AG[ag] || ag} · ${oc === "out" ? "went out" : oc === "burned" ? "burned away" : "disrupted"}`)); svg.append(m);
+    }
+    const runs = R.filter((r) => r.metrics.flame_base_max_agent != null).map((r) => ({ r, y: Y(100 * r.metrics.flame_base_max_agent) })).sort((a, b) => b.y - a.y);
+    let last = Infinity; runs.forEach((o) => { o.ly = Math.min(o.y, last - 16); last = o.ly; });
+    const lx = X(x1) + 16, cx = X(21);
+    svg.append(el("circle", { cx, cy: Y(3), r: 60, fill: "url(#glow)" }));
+    for (const o of runs) {
+      const { r } = o;
+      svg.append(el("path", { d: `M${cx} ${o.y} C${(cx + lx) / 2} ${o.y} ${(cx + lx) / 2} ${o.ly} ${lx - 4} ${o.ly}`, stroke: r.color, "stroke-width": 1, opacity: .55, fill: "none" }));
+      const d = el("rect", { x: cx - 6.5, y: o.y - 6.5, width: 13, height: 13, transform: `rotate(45 ${cx} ${o.y})`, fill: r.color, stroke: "#fff", "stroke-width": 1.4 });
+      d.append(el("title", {}, `${r.short}: ${AG[r.agent]} ${fl(r.flow_l_s)} L/s · peak ${pct(r.metrics.flame_base_max_agent)} at the flame base · mean ${kw(r.metrics.mean_hrr_after_discharge_kw)} after discharge`));
+      svg.append(d, el("text", { x: lx, y: o.ly + 4, fill: r.color, "font-weight": 600 }, `${r.short} · ${pct(r.metrics.flame_base_max_agent)}`));
+    }
+  }
+
+  // ---- heat release left per run, with agent at the flame and crew CO2
+  function rank(R, ctl) {
+    const svg = $("rank"), rows = R.slice().sort((a, b) => (a.metrics.mean_hrr_after_discharge_kw ?? 1e9) - (b.metrics.mean_hrr_after_discharge_kw ?? 1e9));
+    const W = 960, rh = 34, T = 26, B = 30, L = 150, mid = 560, H = T + rows.length * rh + B;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+    const ref = ctl ? ctl.metrics.mean_hrr_after_discharge_kw : 20, kmax = Math.max(ref * 1.15, ...rows.map((r) => r.metrics.mean_hrr_after_discharge_kw || 0)) ;
+    const X = (v) => L + (mid - L - 30) * v / kmax;
+    const amax = Math.max(0.1, ...rows.map((r) => Math.max(r.metrics.flame_base_max_agent || 0, r.metrics.core_hatch_max_co2 || 0))) * 1.1;
+    const A = (v) => mid + 30 + (W - mid - 70) * v / amax;
+    svg.append(el("text", { x: L, y: 14, class: "lab" }, "Mean heat release after discharge, kW"), el("text", { x: mid + 30, y: 14, class: "lab" }, "Agent at flame base ◆   crew CO₂ ●, %"));
+    for (let v = 0; v <= kmax; v += 5) svg.append(el("line", { x1: X(v), x2: X(v), y1: T - 4, y2: H - B + 4, stroke: css("--grid") }), el("text", { x: X(v), y: H - 10, "text-anchor": "middle" }, v));
+    const step = amax > 0.2 ? 0.1 : 0.02;
+    for (let v = 0; v <= amax + 1e-9; v += step) svg.append(el("line", { x1: A(v), x2: A(v), y1: T - 4, y2: H - B + 4, stroke: css("--grid") }), el("text", { x: A(v), y: H - 10, "text-anchor": "middle" }, Math.round(v * 100)));
+    svg.append(el("line", { x1: A(0.03), x2: A(0.03), y1: T - 4, y2: H - B + 4, stroke: css("--bad"), "stroke-dasharray": "3 3", opacity: .8 }), el("text", { x: A(0.03) + 4, y: T + 6, fill: css("--bad") }, "3 % CO₂"));
+    svg.append(el("line", { x1: X(ref), x2: X(ref), y1: T - 4, y2: H - B + 4, stroke: css("--fire-2"), "stroke-dasharray": "4 3" }), el("text", { x: X(ref) + 4, y: T + 6, fill: css("--fire-2") }, ctl ? "no extinguisher" : "20 kW design fire"));
+    rows.forEach((r, i) => {
+      const y = T + i * rh + 8, m = r.metrics, v = m.mean_hrr_after_discharge_kw || 0;
+      svg.append(el("text", { x: L - 10, y: y + 13, "text-anchor": "end", class: "lab" }, r.short));
+      const gid = "g" + i, gr = el("linearGradient", { id: gid, x1: 0, x2: 1 }); gr.append(el("stop", { offset: "0%", "stop-color": r.color, "stop-opacity": .35 }), el("stop", { offset: "100%", "stop-color": r.color, "stop-opacity": .95 }));
+      svg.append(gr, el("rect", { x: L, y, width: Math.max(2, X(v) - L), height: 18, rx: 4, fill: `url(#${gid})` }));
+      svg.append(el("text", { x: X(v) + 6, y: y + 13, fill: css("--ink") }, kw(v)));
+      svg.append(el("line", { x1: A(0), x2: A(Math.max(m.flame_base_max_agent || 0, m.core_hatch_max_co2 || 0)), y1: y + 9, y2: y + 9, stroke: css("--line"), "stroke-width": 2 }));
+      if (m.flame_base_max_agent != null) svg.append(el("rect", { x: A(m.flame_base_max_agent) - 5, y: y + 4, width: 10, height: 10, transform: `rotate(45 ${A(m.flame_base_max_agent)} ${y + 9})`, fill: r.color }));
+      if (m.core_hatch_max_co2 != null && r.agent === "CO2") svg.append(el("circle", { cx: A(m.core_hatch_max_co2), cy: y + 9, r: 5, fill: m.core_hatch_max_co2 > 0.03 ? css("--bad") : css("--ink-2") }));
+    });
+    $("rank-cap").textContent = (ctl ? `Dashed line: the library's run with no extinguisher (${kw(ctl.metrics.mean_hrr_after_discharge_kw)}).` : "Dashed line: the 20 kW design fire; the library has no no-extinguisher run to compare with.") + " Crew CO₂ is drawn for CO₂ runs.";
+  }
+
+  // ---- FLEX histories beside the runs, per agent
+  function lines(svg, o) {
+    const W = o.W || 460, H = o.H || 230, L = 46, Rr = o.y2 ? 46 : 14, T = 12, B = 34;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+    const all = o.series.filter((q) => !q.y2).flatMap((q) => q.pts);
+    const xmax = o.xmax || Math.max(1, ...o.series.flatMap((q) => q.pts.map((p) => p[0])));
+    const ys98 = all.map((p) => p[1]).sort((a, b) => a - b), q98 = ys98.length ? ys98[Math.floor(.98 * (ys98.length - 1))] : 1;
+    const ymax = o.ymax || Math.max(1, o.robust ? q98 * 1.15 : Math.max(...ys98)) * (o.robust ? 1 : 1.08), y2max = o.y2max || 1;   // robust: a rare spike (ignition) is clipped
+    const X = (v) => L + (W - L - Rr) * v / xmax, Y = (v) => H - B - (H - B - T) * v / ymax, Y2 = (v) => H - B - (H - B - T) * v / y2max;
+    const nice = (m) => { const s = Math.pow(10, Math.floor(Math.log10(m / 4))); return [1, 2, 5, 10].map((k) => k * s).find((k) => m / k <= 6); };
+    const xs = nice(xmax), ys = nice(ymax);
+    for (let v = 0; v <= xmax + 1e-9; v += xs) svg.append(el("line", { x1: X(v), x2: X(v), y1: T, y2: H - B, stroke: css("--grid") }), el("text", { x: X(v), y: H - B + 14, "text-anchor": "middle" }, +v.toFixed(2)));
+    for (let v = 0; v <= ymax + 1e-9; v += ys) svg.append(el("line", { x1: L, x2: W - Rr, y1: Y(v), y2: Y(v), stroke: css("--grid") }), el("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end" }, +v.toFixed(2)));
+    if (o.y2) for (const v of [0, .25, .5, .75, 1].map((k) => k * y2max)) svg.append(el("text", { x: W - Rr + 6, y: Y2(v) + 4 }, +v.toFixed(2)));
+    svg.append(el("text", { x: (L + W - Rr) / 2, y: H - 4, "text-anchor": "middle", class: "lab" }, o.xLabel));
+    svg.append(el("text", { x: 11, y: (T + H - B) / 2, "text-anchor": "middle", class: "lab", transform: `rotate(-90 11 ${(T + H - B) / 2})` }, o.yLabel));
+    if (o.y2) svg.append(el("text", { x: W - 8, y: (T + H - B) / 2, "text-anchor": "middle", class: "lab", transform: `rotate(90 ${W - 8} ${(T + H - B) / 2})` }, o.y2));
+    for (const m of o.vmarks || []) svg.append(el("line", { x1: X(m.x), x2: X(m.x), y1: T, y2: H - B, stroke: css("--fire"), "stroke-dasharray": "4 4" }), el("text", { x: X(m.x) + 4, y: T + 10, fill: css("--fire") }, m.label));
+    for (const q of o.series) {
+      if (!q.pts.length) continue;
+      const Yq = q.y2 ? Y2 : Y, pts = q.pts.slice().sort((a, b) => a[0] - b[0]);
+      svg.append(el("path", { d: pts.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Yq(Math.min(q.y2 ? y2max : ymax, Math.max(0, p[1]))).toFixed(1)).join(""), fill: "none", stroke: q.color, "stroke-width": q.w || 1.8, "stroke-dasharray": q.dash || "", opacity: q.opacity || 1 }));
+      if (q.endMark) { const e = pts[pts.length - 1]; svg.append(el("text", { x: X(e[0]), y: Yq(e[1]) + 4, "text-anchor": "middle", fill: q.color, "font-size": 13, "font-weight": 700 }, "×")); }
+    }
+  }
+  function series(D, R) {
+    const TS = D.flex_series || [];
+    const host = $("ts"), smooth = (s) => s.map((p, i) => { const w = s.slice(Math.max(0, i - 2), i + 3); return [p[0], w.reduce((a, q) => a + q[1], 0) / w.length]; });
+    const AGC = { CO2: css("--co2"), N2: css("--n2"), He: css("--he") };
+    const t0 = R.find((r) => r.start_s != null), disc = [{ x: t0 ? t0.start_s : 60, label: "discharge" }];
+    // all runs: one heat-release chart
+    const all = document.createElement("div"); all.className = "fig";
+    all.innerHTML = `<h3 style="font:600 13px var(--sans);margin:0 0 2px">Heat release, all runs</h3><div class="legend" style="margin:4px 0">${R.map((r) => `<span><i style="background:${r.color}"></i>${esc(r.short)} · ${AG[r.agent] || ""} ${fl(r.flow_l_s)} L/s</span>`).join("")}</div><div class="scroll"><svg></svg></div>`;
+    host.appendChild(all);
+    const sv = all.querySelector("svg"); sv.style.minWidth = "560px";
+    lines(sv, { series: R.map((r) => ({ pts: smooth(r.hrr), color: r.color, w: 1.7 })), xLabel: "Time, s", yLabel: "Heat release, kW", ymax: 30, vmarks: disc, W: 940, H: 300 });
+    // per agent: FLEX flights beside the runs with that agent
+    const dashes = ["", "5 3", "2 3"];
+    for (const agent of [...new Set(TS.map((t) => t.agent))]) {
+      const tests = TS.filter((t) => t.agent === agent), runs = R.filter((r) => r.agent === agent), c = AGC[agent] || css("--ink");
+      const dil = (t) => agent === "CO2" ? `${t.co2} % CO₂` : agent === "He" ? `${t.he} % He` : "N₂ balance";
+      const head = document.createElement("div"); head.className = "agent-h";
+      head.innerHTML = `<b style="color:${c}">${AG[agent]}</b><span>${tests.length} FLEX flight${tests.length > 1 ? "s" : ""} · ${runs.length} of your runs</span>`;
+      host.appendChild(head);
+      const pair = document.createElement("div"); pair.className = "pair"; host.appendChild(pair);
+      const fx = document.createElement("div"); fx.className = "fig";
+      fx.innerHTML = `<h3>FLEX in orbit · flame diameter (droplet size, grey)</h3><div class="sub">${tests.map((t, i) => `${["solid", "dashed", "dotted"][i] || "dashed"}: ${esc(t.test.id.split("_")[0])} · ${esc(t.test.fuel)} · ${t.test.o2} % O₂ · ${dil(t.test)} · ${esc(t.test.endMode || "")}`).join("<br>")}</div><svg></svg>`;
+      pair.appendChild(fx);
+      const ser = [];
+      tests.forEach((t, i) => { const s = t.series || {}, dash = dashes[i] || "5 3"; if (s.flame) ser.push({ pts: s.flame, color: c, dash, endMark: true }); if (s.d2) ser.push({ pts: s.d2, color: css("--muted"), dash, w: 1.1, opacity: .8, y2: true }); });
+      lines(fx.querySelector("svg"), { series: ser, xLabel: "Time, s", yLabel: "Flame diameter, mm", y2: "Droplet (D/D₀)²", y2max: 1.1, robust: true });
+      const sx = document.createElement("div"); sx.className = "fig";
+      sx.innerHTML = `<h3>Your ${AG[agent]} runs in Kvant-1 · heat release</h3><div class="sub">${runs.map((r) => `<span style="color:${r.color}">■</span> ${esc(r.short)}: ${fl(r.flow_l_s)} L/s, peak ${pct(r.metrics.flame_base_max_agent)} at the flame base`).join("<br>")}</div><svg></svg>`;
+      pair.appendChild(sx);
+      lines(sx.querySelector("svg"), { series: runs.map((r) => ({ pts: smooth(r.hrr), color: r.color })), xLabel: "Time, s", yLabel: "Heat release, kW", ymax: 30, vmarks: disc });
+    }
+    $("ts-sec").hidden = false;
+  }
+
+  function table(R, ctl) {
+    const lvl = (v) => v == null ? "" : v < 0.18 ? "over" : v < 0.195 ? "near" : "";
+    const rows = ctl ? R.concat([Object.assign({}, ctl, { color: css("--muted") })]) : R;
+    $("runs").innerHTML = `<thead><tr><th>Run</th><th>Agent · flow</th><th class="num">Nozzle x, y, z (m) · aim</th><th class="num">Mean HRR after discharge</th><th class="num">Lowest HRR</th><th class="num">Agent at flame base</th><th class="num">Agent used</th><th class="num">Crew CO₂ max</th><th class="num">Crew O₂ min</th></tr></thead><tbody>` +
+      rows.map((r) => { const m = r.metrics, co2 = m.core_hatch_max_co2, co2c = co2 > 0.03 ? "over" : co2 >= 0.0295 ? "near" : "";
+        return `<tr class="${r.ref ? "ref" : ""}"><td class="nm"><span class="sw" style="background:${r.color}"></span><b>${esc(r.short)}</b></td><td>${r.agent ? `${AG[r.agent] || esc(r.agent)} · ${fl(r.flow_l_s)} L/s` : "none"}</td>
+          <td class="num">${r.xyz ? r.xyz.map((v) => (+v).toFixed(1)).join(", ") + " · " + esc(r.aim || "") : "—"}</td><td class="num">${kw(m.mean_hrr_after_discharge_kw)}</td><td class="num">${kw(m.min_hrr_after_discharge_kw)}</td>
+          <td class="num">${pct(m.flame_base_max_agent)}</td><td class="num">${m.agent_kg == null ? "—" : (+m.agent_kg).toFixed(2) + " kg"}</td><td class="num ${co2c}">${pct(co2)}</td><td class="num ${lvl(m.core_hatch_min_o2)}">${pct(m.core_hatch_min_o2)}</td></tr>`; }).join("") + `</tbody>`;
+  }
+
+  const id = new URLSearchParams(location.search).get("id");
+  if (!id) { $("msgText").textContent = "No report chosen. Use the Final report button on the Mir page."; return; }
+  fetch("/api/sim/report/" + encodeURIComponent(id)).then((r) => r.ok ? r.json() : Promise.reject(new Error(r.status === 404 ? "this report is not on the server" : "HTTP " + r.status)))
+    .then(draw).catch((e) => { $("msgText").textContent = "The report could not be loaded: " + e.message + "."; });
+})();
+</script>
+</body>
+</html>

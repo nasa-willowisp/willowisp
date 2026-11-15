@@ -2,7 +2,8 @@
 demo answer's candidate runs (C1-C4 and C1 modified, runs/demo_cache, added by export.py --extra)."""
 import json
 
-RUNS = ["ext360_P5", "ext360_C2_CO2q3", "ext360_C3_N2q4", "ext360_C4_Heq3", "ext360_C1mod_N2q15", "ext360_C1_CO2q5"]
+RUNS = ["ext360_P5", "ext360_C2_CO2q3", "ext360_C3_N2q4", "ext360_C4_Heq3", "ext360_C1mod_N2q15", "ext360_C1_CO2q5",
+        "ext360_FS_CO2q20", "ext360_FS_CO2q40", "ext360_FS_CO2q80", "ext360_FS_CO2q160"]
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient

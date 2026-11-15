@@ -499,6 +499,121 @@ def agent_kg_per_s(molar_mass_g_mol: float, flow_l_s: float) -> float:
     return flow_l_s / 1000 * 101325 * molar_mass_g_mol / 1000 / (8.314462618 * 298.15)
 
 
+# ---------------------------------------------------------------- one-variable sweeps
+
+SWEEP_VARS = ("agent", "flow_l_s", "nozzle")   # the inputs a sweep may vary, one at a time
+MAX_CARDS = 6
+SWEEP_LABEL = {"agent": "agent", "flow_l_s": "flow", "nozzle": "nozzle"}
+# differences() words -> the input they belong to (a nozzle move and an aim change are both the nozzle)
+DIFF_VAR = {"nozzle": "nozzle", "aim": "nozzle", "agent": "agent", "flow": "flow_l_s", "start": "start_s",
+            "mode": "mode", "timing": "timing"}
+
+
+def _sweep_value_txt(vary: str, v) -> str:
+    if vary == "nozzle":
+        return f"{xyz_txt(v['xyz'])} {v['aim']}"
+    if vary == "flow_l_s":
+        return f"{_num(v)} L/s"
+    return str(v)
+
+
+def _check_sweep_value(vary: str, v):
+    if vary == "agent" and not isinstance(v, str):
+        raise Refused(f"sweep of agent: value {v!r} is not an agent key")
+    if vary == "flow_l_s" and (isinstance(v, bool) or not isinstance(v, (int, float))):
+        raise Refused(f"sweep of flow_l_s: value {v!r} is not a number in L/s")
+    if vary == "nozzle" and not (isinstance(v, dict) and isinstance(v.get("xyz"), list) and len(v["xyz"]) == 3
+                                 and all(isinstance(c, (int, float)) for c in v["xyz"]) and isinstance(v.get("aim"), str)):
+        raise Refused(f"sweep of nozzle: value {v!r} is not an {{xyz: [x, y, z], aim}} point")
+
+
+def expand_sweep(sw) -> list[dict]:
+    """A sweep {base, vary, values, why, include_baseline} -> cards: the reference (the base), one card per value with only
+    `vary` changed, then the no-discharge baseline when asked. Raises Refused with the reason."""
+    if isinstance(sw, str):   # the model sometimes sends objects as JSON text
+        try:
+            sw = json.loads(sw)
+        except ValueError:
+            raise Refused("sweep is not valid JSON") from None
+    if not isinstance(sw, dict):
+        raise Refused("sweep must be an object {base, vary, values, why}")
+    base, vary, values = sw.get("base"), sw.get("vary"), sw.get("values")
+    if isinstance(base, str):
+        try:
+            base = json.loads(base)
+        except ValueError:
+            base = None
+    if isinstance(values, str):
+        try:
+            values = json.loads(values)
+        except ValueError:
+            values = None
+    if not isinstance(base, dict):
+        raise Refused("sweep.base must be the reference setup's edits")
+    if vary not in SWEEP_VARS:
+        raise Refused(f"sweep.vary must be one of {', '.join(SWEEP_VARS)}")
+    if not isinstance(values, list) or not values:
+        raise Refused("sweep.values must list at least one value of the varied input")
+    base = dict(base)
+    if "flow" in base and "flow_l_s" not in base:
+        base["flow_l_s"] = base.pop("flow")
+    if base.get("mode") == "none":
+        raise Refused("sweep.base must be a discharge setup; set include_baseline for the no-discharge run")
+    if not isinstance(base.get("nozzle"), dict):
+        raise Refused("sweep.base needs a nozzle {xyz, aim}")
+    for v in values:
+        _check_sweep_value(vary, v)
+    why = str(sw.get("why") or "")
+    label = SWEEP_LABEL[vary]
+    ref = base.get(vary)
+    ref_txt = _sweep_value_txt(vary, ref) if ref is not None else "default"
+    cards = [{"name": f"Reference · {label} {ref_txt}", "why": why, "edits": base,
+              "sweep": {"vary": vary, "role": "reference", "value": ref}}]
+    seen = [ref]
+    room = MAX_CARDS - 1 - (1 if sw.get("include_baseline") else 0)
+    for v in values:
+        if v in seen:
+            continue
+        seen.append(v)
+        if len(cards) > room:
+            break
+        cards.append({"name": f"{label} {_sweep_value_txt(vary, v)}", "why": why, "edits": {**base, vary: v},
+                      "sweep": {"vary": vary, "role": "variant", "value": v}})
+    if len(cards) < 2:
+        raise Refused(f"sweep.values only repeat the base's {label}; give at least one other value")
+    if sw.get("include_baseline"):
+        cards.append({"name": "Baseline · no discharge", "why": "The no-discharge run every card's heat release is compared with.",
+                      "edits": {"mode": "none"}, "sweep": {"vary": vary, "role": "baseline", "value": None}})
+    return cards
+
+
+def changed_inputs(a: dict, b: dict) -> list[str]:
+    """The inputs (agent, flow_l_s, nozzle, start_s, mode, timing) that differ between two normalised setups."""
+    out = []
+    for txt in differences(a, b):
+        k = DIFF_VAR.get(txt.split()[0], txt.split()[0])
+        if k not in out:
+            out.append(k)
+    return out
+
+
+def one_variable_check(cards: list[dict]) -> None:
+    """Plain cards (no sweep): refuse, in place, every accepted discharge card that changes more than one input from the
+    first accepted discharge card, so no card set mixes two inputs. Baseline (mode none) cards are always kept."""
+    ref = next((c for c in cards if c.get("accepted") and c["setup"]["mode"] != "none"), None)
+    if ref is None:
+        return
+    for c in cards:
+        if c is ref or not c.get("accepted") or c["setup"]["mode"] == "none":
+            continue
+        ch = changed_inputs(c["setup"], ref["setup"])
+        if len(ch) > 1:
+            c.update({"accepted": False, "reason": f"changes {' and '.join(ch)} at once from the first card '{ref['name']}': "
+                                                   "change one input per card, or use sweep"})
+            for k in ("apply", "kpi", "metrics", "nozzle_xyz", "nozzle_aim"):
+                c.pop(k, None)
+
+
 # ---------------------------------------------------------------- PSI evidence (fallback while the test DB is not local)
 
 BASS_II = {"source": "BASS-II (Burning and Suppression of Solids II), Summary Report NASA/TM-20210011385, PMMA flames in the MSG flow duct",
@@ -596,11 +711,20 @@ Conversation:
    distance to the flame, and the crew at the core hatch. Compute points from the coordinates in the situation below
    (e.g. "20 cm toward the hatch" = x - 0.2). Check each candidate with check_nozzle_point before proposing it; move it
    if the point is in a wall or a panel. A fixed head is mounted on structure, so a point next to a panel ("wall
-   adjacent") is fine, often preferable. For a position question, propose 2-3 different points.
-5. Call propose_setup_runs with 2-4 cards, writing at most one short line before the call. Prefer a card that reuses a
-   finished run (within {MATCH_M} m, same aim, same other inputs); each new run costs about {FDS_MINUTES_PER_RUN} min.
-   The server validates each card and tells you which were refused and why; fix a refused card and call again.
-6. After the cards are accepted, write the answer ONCE (about 200 words): what PSI says, why these runs, the trade-off.
+   adjacent") is fine, often preferable. For a position question, sweep the nozzle: 2-3 points with the same aim.
+5. Propose runs as a ONE-VARIABLE SWEEP, so the engineer sees each input's own effect and never two inputs changed at
+   once. Call propose_setup_runs with "sweep", writing at most one short line before the call: a base setup (prefer one
+   that reuses a finished run, within {MATCH_M} m, same aim, same other inputs, so the reference costs nothing), the
+   ONE input to vary ("agent", "flow_l_s" or "nozzle") and 1-4 values for it. The server builds the cards: the
+   reference (the base) first, then one card per value with every other input copied from the base.
+   Vary the input the question is about. If it names none, vary the one PSI says matters most for the stated goal and,
+   in one line at the end of the answer, offer the next sweep (e.g. "Next: the same nozzle and agent, flow 6 / 20 /
+   60 L/s"). Set include_baseline when the no-discharge baseline is not in the conversation yet.
+   Plain "cards" are for one setup only (or a correction); a card that changes more than one input from the first card
+   is refused. Each new run costs about {FDS_MINUTES_PER_RUN} min. The server validates each card and tells you which
+   were refused and why; fix the sweep and call again.
+6. After the cards are accepted, write the answer ONCE (about 200 words): what PSI says, which input the sweep varies
+   and why those values, what to compare across the cards.
    The reader sees the text from every round, so never restate it. Quote the server's values; never compute KPI
    numbers yourself.
 You never start a run: the engineer applies a card in 3D and runs it.
@@ -620,31 +744,48 @@ def propose_tool(C: dict | None = None) -> dict:
     mode, aim, agent = _inp(sch, "mode"), _inp(sch, "nozzle.aim"), _inp(sch, "agent")
     flow, start = _inp(sch, "flow_l_s"), _inp(sch, "start_s")
     xyz = _inp(sch, "nozzle.xyz")
+    nozzle = {"type": "object", "additionalProperties": False, "required": ["xyz", "aim"], "properties": {
+        "xyz": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
+                "description": f"Nozzle position in {xyz.get('unit', 'm')} ({xyz.get('frame', '')})"},
+        "aim": {"type": "string", "enum": list(aim["enum"])}}}
+    edits = {"type": "object", "additionalProperties": False, "properties": {
+        "nozzle": nozzle,
+        "agent": {"type": "string", "enum": list(agent["enum"])},
+        "flow_l_s": {"type": "number", "minimum": flow["min"], "maximum": flow["max"], "description": f"{flow.get('unit')}; default {flow['default']:g}"},
+        "start_s": {"type": "number", "minimum": start["min"], "maximum": start["max"], "description": f"{start.get('unit')}; default {start['default']:g}"},
+        "mode": {"type": "string", "enum": list(mode["enum"])}}}
     return {
         "name": "propose_setup_runs",
-        "description": "Propose 2-4 runs as cards the engineer can apply to the 3D view with one click. The server validates each "
+        "description": "Propose runs as cards the engineer can apply to the 3D view with one click. Give 'sweep' (preferred): a base "
+                       "setup, the ONE input to vary and its values; the server builds the reference card and one card per value with "
+                       "every other input copied from the base, so each card isolates that input's effect. 'cards' is for a single "
+                       "setup; a card that changes more than one input from the first card is refused. The server validates each "
                        "card's edits (bounds, nozzle xyz against the cabin geometry, snapping within 0.5 m), matches it to the run "
                        f"library by coordinates (within {MATCH_M} m, same aim, other inputs equal: exists = reuse a finished run / "
                        "new FDS run) and returns the KPI pass / fail for library matches.",
-        "input_schema": {"type": "object", "additionalProperties": False, "required": ["cards"], "properties": {
+        "input_schema": {"type": "object", "additionalProperties": False, "properties": {
             "targets": {"type": "object", "additionalProperties": False,
                         "description": "Only the goals the user stated in the conversation, as numbers; omit when none were stated",
                         "properties": {
                             "hrr_vs_baseline_pct": {"type": "number", "description": "heat release LEFT <= this % of the no-discharge baseline ('cut by half' = 50)"},
                             "crew_co2_pct": {"type": "number", "description": "crew CO2 at the core hatch below this %"},
                             "crew_min_o2_pct": {"type": "number", "description": "crew minimum O2 at the core hatch above this %"}}},
-            "cards": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": False,
+            "sweep": {"type": "object", "additionalProperties": False, "required": ["base", "vary", "values", "why"],
+                      "description": "A one-variable sweep: the reference setup plus one card per value of the varied input",
+                      "properties": {
+                          "base": {**edits, "description": "The reference setup (a discharge setup with a nozzle); prefer one that reuses a finished run"},
+                          "vary": {"type": "string", "enum": list(SWEEP_VARS), "description": "The one input that changes from card to card"},
+                          "values": {"type": "array", "minItems": 1, "maxItems": MAX_CARDS - 2,
+                                     "description": "Values of the varied input other than the base's: agent keys for 'agent', numbers in L/s "
+                                                    "for 'flow_l_s', {xyz, aim} points for 'nozzle'",
+                                     "items": {"anyOf": [{"type": "string", "enum": list(agent["enum"])},
+                                                         {"type": "number", "minimum": flow["min"], "maximum": flow["max"]}, nozzle]}},
+                          "include_baseline": {"type": "boolean", "description": "Also add the no-discharge baseline card"},
+                          "why": {"type": "string", "description": "The PSI reason for varying this input over these values, with study and test ids"}}},
+            "cards": {"type": "array", "minItems": 1, "maxItems": MAX_CARDS, "items": {"type": "object", "additionalProperties": False,
                 "required": ["name", "edits", "why"], "properties": {
                     "name": {"type": "string", "description": "Short run name, e.g. 'N2 upstream, with the fan'"},
-                    "edits": {"type": "object", "additionalProperties": False, "properties": {
-                        "nozzle": {"type": "object", "additionalProperties": False, "required": ["xyz", "aim"], "properties": {
-                            "xyz": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
-                                    "description": f"Nozzle position in {xyz.get('unit', 'm')} ({xyz.get('frame', '')})"},
-                            "aim": {"type": "string", "enum": list(aim["enum"])}}},
-                        "agent": {"type": "string", "enum": list(agent["enum"])},
-                        "flow_l_s": {"type": "number", "minimum": flow["min"], "maximum": flow["max"], "description": f"{flow.get('unit')}; default {flow['default']:g}"},
-                        "start_s": {"type": "number", "minimum": start["min"], "maximum": start["max"], "description": f"{start.get('unit')}; default {start['default']:g}"},
-                        "mode": {"type": "string", "enum": list(mode["enum"])}}},
+                    "edits": edits,
                     "why": {"type": "string", "description": "The PSI reason, with the study and test ids, in one or two sentences; say when an agent has no PSI backing"}}}}}}}
 
 
@@ -687,13 +828,20 @@ def run_tool(name: str, args: dict, ctx: dict):
         cards = []
         targets = targets_of(args.get("targets") if isinstance(args.get("targets"), dict) else ctx.get("targets")) or None
         al = run_alias(ctx["lib"], ctx["presets"])
-        raw = args.get("cards") or []
+        sweep = args.get("sweep")
+        if sweep:
+            try:
+                raw = expand_sweep(sweep)
+            except Refused as e:   # the whole sweep is unusable: tell the model why, so it calls again
+                return json.dumps({"cards": [], "error": f"Sweep refused: {e}. Call propose_setup_runs again with a corrected sweep."}), []
+        else:
+            raw = args.get("cards") or []
         if isinstance(raw, str):   # the model sometimes sends the list as JSON text
             try:
                 raw = json.loads(raw)
             except ValueError:
                 raw = []
-        for c in (raw if isinstance(raw, list) else [])[:6]:
+        for c in (raw if isinstance(raw, list) else [])[:MAX_CARDS]:
             if isinstance(c, str):
                 try:
                     c = json.loads(c)
@@ -704,16 +852,25 @@ def run_tool(name: str, args: dict, ctx: dict):
             v = validate(c.get("edits") or {}, ctx["lib"], ctx["presets"], targets, ctx.get("check_point"),
                          str(c.get("name") or "")[:60] or None)
             cards.append({"name": str(c.get("name") or "run")[:60], "why": str(c.get("why") or "")[:500], "edits": c.get("edits"),
-                          "targets": targets, **v})
+                          "targets": targets, **({"sweep": c["sweep"]} if c.get("sweep") else {}), **v})
         if not cards:   # nothing readable: say so, so the model calls again instead of telling the user there are cards
-            return json.dumps({"cards": [], "error": "No card could be read. Call propose_setup_runs again with 'cards' as a JSON array "
-                                                     "of objects {name, edits, why}."}), []
-        for_model = [{"name": c["name"], "accepted": c["accepted"], **({"reason": c["reason"]} if not c["accepted"] else {
+            return json.dumps({"cards": [], "error": "No card could be read. Call propose_setup_runs again with a 'sweep' "
+                                                     "{base, vary, values, why}, or 'cards' as a JSON array of objects {name, edits, why}."}), []
+        if not sweep:
+            one_variable_check(cards)
+        for_model = [{"name": c["name"], "accepted": c["accepted"],
+                      **({"sweep_role": c["sweep"]["role"]} if c.get("sweep") else {}),
+                      **({"reason": c["reason"]} if not c["accepted"] else {
             "setup": c["describe"], "library": c["card_library"], "match": {**c["library"], "run": al.get(c["library"].get("run"), c["library"].get("run"))},
             "geometry": c.get("geometry"), "kpi": c.get("kpi"), "fds_minutes": c.get("fds_minutes")})} for c in cards]
         note = ("The engineer now sees these cards with 'Apply in 3D'. Refused cards are shown with their reason; "
-                "propose a corrected card if one was refused.")
+                "propose a corrected sweep or card if one was refused.")
         out = {"cards": for_model, "targets_used": targets, "note": note}
+        if sweep:
+            vary = cards[0]["sweep"]["vary"]
+            out["sweep"] = {"vary": vary, "held_fixed": [k for k in ("nozzle", "agent", "flow_l_s", "start_s", "mode") if k != vary],
+                            "compare": f"every card differs from the reference only in {SWEEP_LABEL[vary]}: read the card-to-card "
+                                       f"change as the effect of {SWEEP_LABEL[vary]} alone"}
         if targets:   # the library judged against the user's stated goals, so the answer can quote pass / fail
             tb = library_table(ctx["lib"], ctx["presets"], targets)
             out["library_against_targets"] = [{"id": al.get(r["id"], r["id"]), "setup": r["setup"], "all_pass": r["kpi"]["all_pass"],

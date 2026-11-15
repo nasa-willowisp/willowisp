@@ -32,6 +32,7 @@ def test_result_data_has_the_runs_the_candidates_and_flex(client):
         assert r["hrr"] and r["metrics"]["flame_base_max_agent"] is not None and r["agent"] in ("CO2", "N2", "He")
     assert len(j["flex"]) > 200 and all(len(p) == 5 for p in j["flex"])
     assert {s["acr"] for s in j["studies"]} >= {"BASS", "FLEX"} and j["sources"]
+    assert isinstance(j["flex_series"], list)   # FLEX histories when the PDFs are on the machine (rag/test_flex_series.py)
 
 
 def test_a_run_the_library_lacks_is_listed_as_missing(client, monkeypatch):
@@ -43,6 +44,7 @@ def test_a_run_the_library_lacks_is_listed_as_missing(client, monkeypatch):
 def test_the_page_is_served_and_draws_both_kinds_of_data(client):
     r = client.get("/mir/result")
     assert r.status_code == 200 and "/api/sim/result" in r.text
+    assert 'id="ts"' in r.text and "/api/psi/flex/series" in r.text
     assert 'id="mix"' in r.text and "FLEX" in r.text and "FDS runs" in r.text and 'id="reading"' in r.text
 
 
