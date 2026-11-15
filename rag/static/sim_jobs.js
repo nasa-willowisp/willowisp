@@ -10,6 +10,10 @@
 //
 //   list(), get(id), add({name, devices, run, status}), rename(id, name) -> bool, remove(id)
 //   nextName()            "run-1", "run-2", ... (one past the highest run-N in the list)
+//   seedRuns(runs)        the done runs (index runs[]) that carry field data, in index order
+//   seed(runs)            first visit: fill an empty list with one done job per seedRuns(runs) entry, named
+//                         "P5 · CO₂ 20" ("Control" for the run without an extinguisher); returns the jobs added.
+//                         Once per browser ("sim-jobs-seeded", next to the jobs): removed entries are not added back.
 //   nameTaken(name, exceptId?)     case-insensitive
 //   paramText(devices)    "P2" | "none" (+ " · fan off")
 //   progress(id)          0..1 (1 when done, 0 when queued or missing)
@@ -68,6 +72,35 @@
     change();
     return clone(j);
   }
+  // ---------------------------------------------------------------- first visit: the library's runs as finished jobs
+  const SEED_KEY = "sim-jobs-seeded";
+  let seededMem = false;
+  function seeded() {
+    try { return localStorage.getItem(SEED_KEY) === "1" || seededMem; } catch (e) { return seededMem; }
+  }
+  const seedRuns = (runs) => (Array.isArray(runs) ? runs : []).filter((r) => r && r.status === "done" && typeof r.id === "string" && r.fields && r.fields.data);
+  function seedName(r) {
+    const F = SimState.FIXED, x = r.params && r.params.ext;
+    if (!x || !x.position) return String(r.label || r.id).split(" · ")[0];
+    return x.position + " · " + SimState.levelText("ext_agent", x.agent || F.ext_agent) + " " + (x.flow_l_s != null ? x.flow_l_s : F.ext_flow_l_s);
+  }
+  function seed(runs) {
+    const pick = seedRuns(runs);
+    if (jobs.length || !pick.length || seeded()) return [];
+    seededMem = true;
+    try { localStorage.setItem(SEED_KEY, "1"); } catch (e) { /* memory only */ }
+    const t = Date.now(), added = [];
+    pick.forEach((r, i) => {
+      const name = cap(seedName(r)), j = {
+        id: "j" + (t + i).toString(36) + Math.random().toString(36).slice(2, 6),
+        name: nameTaken(name) ? cap(r.id) : name, devices: SimState.devicesOf(r.params), run: r.id, status: "done", created: t + i,
+      };
+      jobs.push(j); added.push(clone(j));
+    });
+    change();
+    return added;
+  }
+
   function rename(id, name) {
     const j = jobs.find((x) => x.id === id), n = cap(name);
     if (!j || !n || nameTaken(n, id)) return false;
@@ -354,7 +387,7 @@
     };
   }
 
-  Object.assign(api, { list, get, add, rename, remove, patch, nextName, nameTaken, paramText, progress, on, onTick, loadSolve, mountForm, mountList, monitor, knobs: knobsOf });
+  Object.assign(api, { list, get, add, seed, seedRuns, rename, remove, patch, nextName, nameTaken, paramText, progress, on, onTick, loadSolve, mountForm, mountList, monitor, knobs: knobsOf });
   window.SimJobs = api;
   runner();
 })();

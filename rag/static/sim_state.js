@@ -13,6 +13,7 @@
 //                         fn(newState, oldState) on each call, even when nothing changed
 //   on(fn)                subscribe; returns the unsubscribe function
 //   url(path, state?)     path + "?s=..." carrying the state (default: the current one)
+//   linked                true when the page was opened with an ?s= state (a link), false for a bare URL
 //   saved()               EXP tabs of this browser session: [{n, run: {id, label}, devices}]
 //   remember(run, devices) add a saved run (or return the entry already saved for run.id)
 //   sweeps()              SWEEPn entries of this browser session: [{n, f (encoded factors), runs}]
@@ -254,11 +255,12 @@
     return v || COLOR_FALLBACK[tok];
   }
 
-  let state = fromUrl();
+  let state = fromUrl(), linked = false;
+  try { linked = new URLSearchParams(location.search).has("s"); } catch (e) { /* no URL: a bare page */ }
   try { if (new URLSearchParams(location.search).has("q")) writeUrl(); } catch (e) { /* URL left as it is */ }
 
   window.SimState = {
-    KNOBS, FIXED, get, set, on, url, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
+    KNOBS, FIXED, get, set, on, url, linked, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
     esc, FACTOR_NAME, levelText, OUTCOME, outcomeColor,
   };
 })();

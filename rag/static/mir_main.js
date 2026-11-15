@@ -251,10 +251,21 @@
   // data-view and shows only a one-line summary (with an expand control) while a job or a result is open
   SimConfig.mount(centre);
 
+  // ---- first visit (a bare /mir/main, no ?s= or job=): a setting with no cached run moves to the first run with
+  // field data, and an empty job list is filled once with the library's runs (SimJobs.seed), the first one open.
+  function firstVisit(idx) {
+    const runs = SimJobs.seedRuns(idx && idx.runs), s = SimState.get();
+    if (!runs.length) return;
+    if (SimLibrary.cached(s.devices) === false) SimState.set({ devices: SimState.devicesOf(runs[0].params) });
+    const added = SimJobs.seed(runs);
+    if (added.length && active === null) { active = added[0].id; tab = "result"; render(); }
+  }
+
   // ---- first view: the job in the URL, else the job of the run in the URL (a link from DoE), else Main
   (function start() {
     let id = null;
     try { id = new URLSearchParams(location.search).get("job"); } catch (e) { /* none */ }
+    if (!id && !SimState.linked) SimLibrary.load().then(firstVisit, () => {});
     const s = SimState.get();
     if (!(id && SimJobs.get(id))) {
       id = null;
