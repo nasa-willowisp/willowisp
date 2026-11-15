@@ -7,8 +7,9 @@
 //   MirGoalA.onApply(fn)            fn(card, devices, point) when a card is applied (mir_main.js sets the state and run name)
 //   MirGoalA.point()                the applied card's nozzle point {xyz, uvw, aim, label} when no sim preset matches, else null
 //   MirGoalA.clearPoint()           drop it (the user picked a preset by hand)
-//   MirGoalA.hatch()                the core-module hatch a card set ("open" | "closed"), null until a card is applied.
-//                                   Not the page's dm_hatch: that is the Soyuz descent-module hatch, a different door.
+//   MirGoalA.on(fn)                 fn() after the point changes (a card applied, clearPoint); returns the unsubscribe
+//   MirGoalA.hatch()                the core-module hatch, "open" | "closed": SimState devices.core_hatch (the setup bar's
+//                                   Cabin card sets it, and so does a card). Not dm_hatch, the Soyuz descent-module hatch.
 //   MirGoalA.toViewer(xyz)          FDS metres -> the v4.1 viewer's {u, v, w} (metres from the candle face centre)
 //   MirGoalA.renderDummy(host, job, f)  the dummy FDS job: progress while it "solves", a placeholder result when done
 //
@@ -60,12 +61,15 @@
   }
 
   // ---------------------------------------------------------------- state
-  let point = null, applyFn = null, hatch = null;
+  let point = null, applyFn = null;
+  const subs = [];
+  const changed = () => subs.slice().forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
+  const hatch = () => (SimState.get().devices.core_hatch === "closed" ? "closed" : "open");
 
   // the page's devices as the Goal A page setup the server reads (rag/goal_a.run_setup): the nozzle as a point
   function goalSetup() {
     const d = SimState.get().devices, x = d.ext;
-    const base = { fan: d.fan_on !== false, hatch: hatch === "closed" ? "closed" : "open", fire: d.hrr_kw || 20, discharge: "continuous" };
+    const base = { fan: d.fan_on !== false, hatch: hatch(), fire: d.hrr_kw || 20, discharge: "continuous" };
     if (!x) return Object.assign(base, { spot: null, nozzle: null, agent: null, flow: null });
     let xyz = null, aim = null;
     if (point) { xyz = point.xyz; aim = point.aim; }
@@ -108,8 +112,8 @@
   function apply(c) {
     const a = c.apply || {}, cur = SimState.get().devices;
     // a.hatch is the core-module hatch; the page's dm_hatch (Soyuz descent module) is left as it is
-    const devices = { fan_on: a.fan !== false, hrr_kw: cur.hrr_kw, burn_s: cur.burn_s, dm_hatch: cur.dm_hatch, ext: null };
-    hatch = a.hatch === "closed" ? "closed" : "open";
+    const devices = { fan_on: a.fan !== false, hrr_kw: cur.hrr_kw, burn_s: cur.burn_s, dm_hatch: cur.dm_hatch, ext: null,
+      core_hatch: a.hatch === "closed" ? "closed" : undefined };
     let pt = null;
     if (c.nozzle_xyz && (a.spot || a.nozzle)) {
       const xyz = c.nozzle_xyz, aim = c.nozzle_aim || "auto", near = nearestPreset(xyz, aim);
@@ -119,6 +123,7 @@
     }
     point = pt;
     if (applyFn) applyFn(c, devices, pt);
+    changed();
   }
 
   // ---------------------------------------------------------------- the dummy FDS job
@@ -143,7 +148,8 @@
     extraBody, renderCards, renderDummy, toViewer, nearestPreset,
     onApply: (fn) => { applyFn = fn; },
     point: () => point,
-    hatch: () => hatch,
-    clearPoint: () => { point = null; },
+    hatch,
+    clearPoint: () => { if (point) { point = null; changed(); } },
+    on: (fn) => { subs.push(fn); return () => { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1); }; },
   };
 })();

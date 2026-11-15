@@ -126,6 +126,7 @@
     if (d.hrr_kw != null && d.hrr_kw !== F.hrr_kw) t.push(d.hrr_kw + " kW");
     if (d.burn_s != null && d.burn_s !== F.burn_s) t.push(SimState.levelText("burn_s", d.burn_s).toLowerCase() + " burn");
     if (d.dm_hatch === "closed") t.push("hatch closed");
+    if (d.core_hatch === "closed") t.push("core hatch closed");
     if (x) {
       if (x.agent && x.agent !== F.ext_agent) t.push(SimState.levelText("ext_agent", x.agent));
       if (x.flow_l_s != null && x.flow_l_s !== F.ext_flow_l_s) t.push(x.flow_l_s + " L/s");
@@ -349,7 +350,7 @@
         ["Soyuz hatch", P.dm_hatch ? P.dm_hatch.charAt(0).toUpperCase() + P.dm_hatch.slice(1) : null]]],
       ["Extinguisher", X ? [
         ["Position", X.position + (pos && pos.label ? " · " + pos.label : "")],
-        ["Agent", X.agent === "CO2" ? "CO₂" : X.agent === "N2" ? "N₂" : X.agent],
+        ["Agent", SimState.levelText("ext_agent", X.agent)],
         ["Flow", fin(X.flow_l_s) ? num(X.flow_l_s, 0) + " L/s" : null],
         ["Discharge", fin(X.start_s) ? num(X.start_s, 0) + "–" + num(X.start_s + (X.duration_s || 0), 0) + " s" : null],
         ["Nozzle", xyz(X.xyz)],

@@ -95,3 +95,24 @@ def test_other_settings_are_not_simulated():
 
 def test_cached_is_null_before_the_library_loads():
     assert _node("return L.cached(S.get().devices)") is None
+
+
+def test_core_hatch_is_kept_only_when_closed_and_round_trips_through_the_url():
+    r = _node("""const base = {fan_on: false, hrr_kw: 20, burn_s: 300, dm_hatch: 'open', ext: S.extAt('P5')};
+      S.set({devices: Object.assign({core_hatch: 'closed'}, base)}); const closed = S.get().devices, url = S.url('/mir/main');
+      S.set({devices: Object.assign({core_hatch: 'open'}, base)}); const open = S.get().devices;
+      return {closed: closed.core_hatch, open: 'core_hatch' in open, url, text: S.levelText('core_hatch', 'closed')}""")
+    assert r["closed"] == "closed" and r["open"] is False and r["text"] == "Closed"
+    back = _node("return S.get().devices", search=r["url"][r["url"].index("?"):])
+    assert back["core_hatch"] == "closed"
+
+
+def test_a_closed_core_hatch_is_not_in_the_library():
+    r = _node("""await L.load(); const d = {fan_on: true, hrr_kw: 20, burn_s: 300, dm_hatch: 'open', ext: S.extAt('P5')};
+      return {open: L.cached(d), closed: L.cached(Object.assign({core_hatch: 'closed'}, d))}""")
+    assert r == {"open": True, "closed": False}
+
+
+def test_goal_a_agents_have_display_text():
+    r = _node("return ['CO2', 'N2', 'He', 'Ar', 'SF6'].map((a) => S.levelText('ext_agent', a))")
+    assert r == ["CO₂", "N₂", "He", "Ar", "SF₆"]

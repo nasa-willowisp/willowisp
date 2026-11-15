@@ -5,7 +5,9 @@
 //
 //   state = {question: string, devices: Devices, run: id | null}
 //   Devices = {fan_on: bool, hrr_kw: 20|40, burn_s: 90|300|840, dm_hatch: "open"|"closed",
-//              ext: {position, agent, flow_l_s, start_s} | null}; every field defaults to the cached family (FIXED)
+//              ext: {position, agent, flow_l_s, start_s} | null, core_hatch?: "closed"}; every field defaults to the
+//              cached family (FIXED). core_hatch is the core-module hatch (Goal A's door, not the Soyuz dm_hatch); it is
+//              present only when closed, so an open-hatch setting reads exactly as before and still matches the library.
 //
 //   get()                 a copy of the state (read from the URL when the script loads)
 //   set(patch)            merge {question?, devices?, run?}; devices is replaced whole (a missing field takes its
@@ -76,6 +78,7 @@
       ext: null,
     };
     if (d.ext && typeof d.ext.position === "string" && d.ext.position) out.ext = extAt(d.ext.position, d.ext);
+    if (d.core_hatch === "closed") out.core_hatch = "closed";
     return out;
   }
 
@@ -94,7 +97,7 @@
   // Devices of a run's params (atmosphere, fan_on, hrr_kw, burn_s, dm_hatch, ext).
   function devicesOf(p) {
     p = p || {};
-    return normDevices({ fan_on: p.fan_on, hrr_kw: p.hrr_kw, burn_s: p.burn_s, dm_hatch: p.dm_hatch,
+    return normDevices({ fan_on: p.fan_on, hrr_kw: p.hrr_kw, burn_s: p.burn_s, dm_hatch: p.dm_hatch, core_hatch: p.core_hatch,
       ext: p.ext && p.ext.position ? { position: p.ext.position, agent: p.ext.agent, flow_l_s: p.ext.flow_l_s, start_s: p.ext.start_s } : null });
   }
 
@@ -216,10 +219,10 @@
   }
 
   const FACTOR_NAME = {
-    atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", burn_s: "Burn time", dm_hatch: "Soyuz hatch", ext_position: "Extinguisher position",
+    atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", burn_s: "Burn time", dm_hatch: "Soyuz hatch", core_hatch: "Core hatch", ext_position: "Extinguisher position",
     ext_agent: "Agent", ext_flow_l_s: "Flow", discharge_start_s: "Burst starts",
   };
-  const AGENT_TEXT = { CO2: "CO₂", N2: "N₂", He: "He" };
+  const AGENT_TEXT = { CO2: "CO₂", N2: "N₂", He: "He", Ar: "Ar", SF6: "SF₆" };
 
   // Display text of one factor level. index = the run library index (for position labels).
   function levelText(f, v, index) {
@@ -228,7 +231,7 @@
       case "atmosphere": return v === "moon" ? "Moon base" : "Mir cabin";
       case "hrr_kw": return v + " kW";
       case "burn_s": return v === 90 ? "Short" : v === 840 ? "Long" : v === 300 ? "Normal" : v + " s";
-      case "dm_hatch": return v === "closed" ? "Closed" : "Open";
+      case "dm_hatch": case "core_hatch": return v === "closed" ? "Closed" : "Open";
       case "ext_flow_l_s": return v + " L/s";
       case "discharge_start_s": return v + " s";
       case "ext_agent": return v == null || v === "none" ? "None" : AGENT_TEXT[v] || String(v);

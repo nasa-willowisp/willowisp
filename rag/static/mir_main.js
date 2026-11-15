@@ -73,9 +73,9 @@
   viewer.on("time", (t) => { clock = t; if (fields) fields.setTime(t); });
   function syncViewer() {
     const s = SimState.get(), x = s.devices.ext;
-    // the jet arrow follows the agent and flow on the bar; the core hatch shows once a Goal A card has set it
+    // the jet arrow follows the agent and flow on the bar; the core hatch follows the bar's Cabin card (open: outline)
     if (viewer.setJet) viewer.setJet(!s.run && x ? { agent: x.agent, flow: x.flow_l_s } : null);
-    if (viewer.setCoreHatch) viewer.setCoreHatch(!s.run && window.MirGoalA ? window.MirGoalA.hatch() : null);
+    if (viewer.setCoreHatch) viewer.setCoreHatch(!s.run ? (s.devices.core_hatch === "closed" ? "closed" : "open") : null);
     if (s.run) {
       viewer.highlight(null); viewer.setScenario(null);          // the workbench has its own 3D view
     } else {
@@ -290,7 +290,8 @@
     sh.runBtn.disabled = true;
     try {
       const pt = window.MirGoalA ? window.MirGoalA.point() : null;
-      const r = pt ? { status: "missing" } : await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
+      // the sim library has neither free nozzle points nor a closed core hatch: those are not in it
+      const r = pt || s.devices.core_hatch === "closed" ? { status: "missing" } : await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
       // a setting the library lacks (or an applied card's free nozzle point) runs as a dummy FDS job: progress, no solver
       const dummy = !ok && !!window.MirGoalA;
       const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok || dummy ? "queued" : "missing" });
@@ -309,6 +310,7 @@
   // ---- Goal A cards (mir_goal_a.js): "Apply in 3D" sets the devices, names the run and shows Main's 3D view
   let lastCard = null, applying = false;
   if (window.MirGoalA) {
+    window.MirGoalA.on(() => { if (!SimState.get().run) syncViewer(); });   // a card point set or dropped: move the 3D nozzle
     window.MirGoalA.onApply((card, devices) => {
       if (active) { saveView(); tabs.activate(null); goTab(null); }
       applying = true;
