@@ -819,7 +819,9 @@ def sim_recommend(request: Request, body=Body(...)):
     if not levels:
         raise HTTPException(503, "the simulation library lists no factors")
 
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if body.get("fast") is True:   # the sweep popup on /mir/main: the built-in rules at once, no model call
+        note = ""
+    elif not os.environ.get("ANTHROPIC_API_KEY"):
         note = "Suggested by built-in rules (no Claude key on this server)."
     elif not _allow_claude(_client_ip(request)):
         note = f"Suggested by built-in rules (limit of {RECOMMEND_PER_HOUR} Claude suggestions per hour reached)."

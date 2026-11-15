@@ -202,8 +202,7 @@ dialog.msw[open] { display: flex; flex-direction: column; }
     dlg.setAttribute("aria-label", "Recommended sweep");
     dlg.innerHTML = `<div class="msw-h"><span>Recommended sweep</span>${opts.name ? `<span class="nm">${esc(opts.name)}</span>` : ""}<span class="msw-src" data-src hidden>default sweep</span>
       <button type="button" class="x" data-x aria-label="Close">&times;</button></div>
-      <div class="msw-goal"><p class="msw-why" data-why>Thinking…</p>
-        <div class="msw-meta"><span class="msw-ev" data-ev></span></div></div>
+      <div class="msw-goal" data-goal><p class="msw-why">Thinking…</p></div>
       <div class="msw-tools" data-tools hidden><span class="lab">Runs</span>
         <button type="button" class="msw-tb" data-addrow hidden>+ Row</button><button type="button" class="msw-tb" data-addcol hidden>+ Column</button>
         <button type="button" class="msw-tb" data-discard hidden>Discard</button><button type="button" class="msw-tb" data-edit>&#9998; Edit</button></div>
@@ -225,27 +224,26 @@ dialog.msw[open] { display: flex; flex-direction: column; }
     dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); });                  // backdrop
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
 
+    // the built-in rule sweep (fast: no model call), shown after a short "Thinking…" (0.5 s); no rationale or evidence line
     let spec;
+    const shown = new Promise((res) => setTimeout(res, 500)), lib = loadLibrary();
+    lib.catch(() => {});   // awaited below; no unhandled rejection while the recommendation is still loading
     try {
       const r = await fetch("/api/sim/recommend", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: st.question || "", settings: { devices: st.devices || null } }) });
+        body: JSON.stringify({ question: st.question || "", settings: { devices: st.devices || null }, fast: true }) });
       try { spec = await r.json(); } catch (_) { spec = null; }
       if (!r.ok) throw new Error((spec && typeof spec.detail === "string" && spec.detail) || "the server answered " + r.status);
-      await loadLibrary();
+      await lib;
+      await shown;
     } catch (e) {
       if (!dlg.isConnected) return;
-      q("data-why").textContent = "";
+      q("data-goal").remove();
       q("data-rows").innerHTML = "";
       const err = q("data-err"); err.hidden = false; err.textContent = "Could not get a recommendation: " + (e && e.message);
       return;
     }
     if (!dlg.isConnected) return;
-    q("data-why").textContent = spec.rationale || "";
-    if (spec.source !== "claude") q("data-src").hidden = false;
-    q("data-ev").innerHTML = (Array.isArray(spec.evidence) ? spec.evidence : []).map((e) => {
-      const href = evidenceHref(e), label = esc(e && e.psi), tip = esc(e && e.text);
-      return href ? `<a href="${esc(href)}" title="${tip}">${label}</a>` : `<span title="${tip}">${label}</span>`;
-    }).join("");
+    q("data-goal").remove();
 
     let { cols, rows } = tableOf(spec, base);
     let draft = null;   // while editing: {cols, rows: [{vals: {key: text|value}, on}]}
