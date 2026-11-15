@@ -10,6 +10,9 @@
                         Lab on the answer's main study (needs window.WW_DATASETS from /graph/datasets.js, else /lab)
      storageKey         sessionStorage key of the thread (default "mir-qa-thread"), so Main, 4a and DoE share it
      extraBody()        optional: fields merged into the /api/ask body at every ask (Main's Goal A context: {goal})
+     afterAnswer(t, {question, text, cards})  optional: called once an answer is complete; may return (a promise of)
+                        {text?, extra?}: text replaces the answer (Main: the formatted answer), extra is saved with the turn
+                        and handed to redrawExtra(t, extra) when the turn is drawn again
      renderCards(t, cards)  optional: draws the answer's proposed runs (the "setup_runs" event) into the turn element t;
                         also called for a saved turn that had cards
    Each ask appends a turn (question bubble, answer with citation links, folded sources, Explore data). Citation
@@ -230,6 +233,7 @@
       if (rec.error) drawError(t, rec.error, rec.q);
       if (rec.text && rec.href) drawLink(t, rec.href);
       if (opts.renderCards && Array.isArray(rec.cards) && rec.cards.length) { try { opts.renderCards(t, rec.cards); } catch (e) { console.error(e); } }
+      if (opts.redrawExtra && rec.extra) { try { opts.redrawExtra(t, rec.extra); } catch (e) { console.error(e); } }
     }
 
     function ask(question) {
@@ -253,8 +257,10 @@
       var errors = [];
       function fail(msg) { dropStatus(); errors.push(msg); drawError(t, msg, question); }
       function save(href) {
-        saved.push({ q: question, text: text, sources: sources, error: errors.join(" "), href: href || "", cards: cards });
+        var rec = { q: question, text: text, sources: sources, error: errors.join(" "), href: href || "", cards: cards };
+        saved.push(rec);
         store();
+        return rec;
       }
       var on = {
         sources: function (d) { if (!live()) return; setSources(d); statusEl.textContent = "Reading " + sources.length + " excerpts…"; },
@@ -293,7 +299,17 @@
             href = explore({ text: text, sources: sources, studies: studies });
             drawLink(t, href);
           }
-          save(href);
+          var rec = save(href);
+          // the second pass (Main: the answer's candidates as the first row, sim_candidates.py); kept with the turn
+          if (text && opts.afterAnswer) {
+            Promise.resolve().then(function () { return opts.afterAnswer(t, { question: question, text: text, cards: cards }); })
+              .then(function (r) {
+                if (!r) return;
+                if (typeof r.text === "string" && r.text.trim()) { rec.raw = rec.text; rec.text = r.text; drawAnswer(t, r.text, sources); }   // the formatted answer
+                if (r.extra) rec.extra = r.extra;
+                store();
+              }, function (e) { console.error(e); });
+          }
         }, function (e) {
           if (e && e.name === "AbortError") {   // replaced by a newer question: drop the turn if it showed no answer yet
             if (!live() && !t.querySelector(".mqa-ans").textContent) t.remove(); else dropStatus();

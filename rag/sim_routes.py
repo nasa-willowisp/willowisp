@@ -1052,6 +1052,8 @@ def mount(app, page=None):
     its page helper so Mir pages get the same cache-busting asset stamps as the other pages."""
     app.state.sim_page = page
     app.include_router(router)
+    from . import sim_candidates   # noqa: PLC0415  the chat answer's candidates (/api/sim/candidates); it imports this module
+    app.include_router(sim_candidates.router)
 
 
 # ---------------------------------------------------------------- standalone

@@ -33,6 +33,9 @@
     // Goal A (mir_goal_a.js): every question carries the setup as Goal A context; the answer's proposed runs show as cards
     extraBody: window.MirGoalA ? () => window.MirGoalA.extraBody() : undefined,
     renderCards: window.MirGoalA ? (t, cards) => window.MirGoalA.renderCards(t, cards) : undefined,
+    // the second pass over every answer: its candidates as the first row, each with "Put in geometry"
+    afterAnswer: window.MirGoalA ? (t, a) => window.MirGoalA.formatTurn(t, a) : undefined,
+    redrawExtra: window.MirGoalA ? (t, data) => window.MirGoalA.drawTop(t, data) : undefined,
   });
   const centre = sh.centre;
   // VS Code-style frame: run tabs above the centre (sim_tabs.js) and draggable dividers (sim_layout.js); both are

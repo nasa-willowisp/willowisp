@@ -40,7 +40,26 @@
 .ga-dummy{padding:18px;display:grid;gap:10px;max-width:640px}
 .ga-dummy h3{margin:0;font-size:15px}.ga-dummy p{margin:0;font-size:13px;color:var(--ink-2);line-height:1.5}
 .ga-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.ga-bar i{display:block;height:100%;background:var(--accent)}
-.ga-tag{font:11px var(--mono);color:var(--muted)}`;
+.ga-tag{font:11px var(--mono);color:var(--muted)}
+.gc-top{margin:2px 0 12px;display:grid;gap:8px}
+.gc-h{display:flex;align-items:baseline;gap:8px;font:600 11px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.gc-h span{font-weight:500;text-transform:none;letter-spacing:0}
+.gc-wait{font:12px var(--mono);color:var(--muted);padding:6px 0}
+.gc-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.gc-c{position:relative;border:1px solid var(--line-2);border-radius:10px;padding:10px 11px 10px 14px;background:var(--panel);display:grid;gap:6px;overflow:hidden;transition:border-color .15s,box-shadow .15s}
+.gc-c::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--gc)}
+.gc-c:hover{border-color:var(--gc)}
+.gc-c.on{border-color:var(--gc);box-shadow:0 0 0 1px var(--gc)}
+.gc-n{display:flex;gap:7px;align-items:center}
+.gc-id{flex:none;min-width:24px;height:20px;padding:0 6px;border-radius:999px;background:var(--gc);color:var(--paper);font:700 11px/20px var(--mono);text-align:center}
+.gc-n b{font-size:13px;line-height:1.3}
+.gc-w{font-size:12px;line-height:1.45;color:var(--ink-2)}
+.gc-f{display:flex;gap:4px;flex-wrap:wrap;font:11px var(--mono)}
+.gc-f span{border:1px solid var(--line);border-radius:999px;padding:0 7px;line-height:18px;color:var(--ink-2)}
+.gc-f .ok{border-color:var(--ok);color:var(--ok)}.gc-f .new{border-color:var(--accent-line);color:var(--accent)}.gc-f .mv{color:var(--muted)}
+.gc-go{justify-self:stretch;border:1px solid var(--gc);background:transparent;color:var(--ink);border-radius:7px;padding:5px 10px;font:600 12px var(--sans);cursor:pointer}
+.gc-go:hover,.gc-c.on .gc-go{background:var(--gc);color:var(--paper)}
+.gc-note{font:11px var(--mono);color:var(--faint)}`;
   function style() {
     if (document.getElementById("ga-style")) return;
     const st = document.createElement("style"); st.id = "ga-style"; st.textContent = CSS; document.head.appendChild(st);
@@ -140,6 +159,64 @@
     if (applyFn) applyFn(c, devices, pt);
   }
 
+  // ---------------------------------------------------------------- the second pass: the answer's candidates as its first row
+  // POST /api/sim/candidates (rag/sim_candidates.py) reads the finished answer: is it a candidate question, which candidates
+  // (placed on the v4.1 grid), and the answer reformatted. The row goes right under the question; each card puts its
+  // candidate in the geometry through the same apply as "Apply in 3D", so Run simulates it.
+  const PAL = ["--o2", "--ok", "--fire", "--accent", "--agent", "--warn"];
+  const ARROW = { "+x": "→ aft", "-x": "← fwd", "+y": "↑ +y", "-y": "↓ −y", "+z": "⤒ up", "-z": "⤓ down" };
+  const m1 = (v) => (Math.abs(v) < 0.05 ? "0" : (+v).toFixed(1)).replace("-", "−");
+  function topBox(t) {
+    let box = t.querySelector(".gc-top");
+    if (!box) { style(); box = document.createElement("div"); box.className = "gc-top"; const q = t.querySelector(".mqa-q"); q.after(box); }
+    return box;
+  }
+  function asCard(c) {   // a candidate in the shape apply() takes (a Goal A card)
+    const d = SimState.get().devices;
+    return { name: c.name, nozzle_xyz: c.xyz, nozzle_aim: c.aim, describe: "", kpi: null,
+      apply: { fan: d.fan_on !== false, hatch: hatch === "closed" ? "closed" : "open", agent: c.agent, flow: c.flow_l_s, start_s: SimState.FIXED.discharge_start_s, nozzle: true } };
+  }
+  function drawTop(t, data) {
+    const box = topBox(t);
+    if (!data || !data.candidate_question || !(data.candidates || []).length) { box.remove(); return; }
+    style();
+    box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · press one to put it in the geometry, then Run</span></div><div class="gc-row"></div>`;
+    const row = box.querySelector(".gc-row"), list = [];
+    data.candidates.forEach((c, n) => {
+      const el = document.createElement("div");
+      el.className = "gc-c"; el.dataset.cand = c.id; el.style.setProperty("--gc", `var(${PAL[n % PAL.length]})`);
+      const lib = c.cached ? `<span class="ok">✓ in the library${c.at_flame != null ? " · " + Math.round(c.at_flame * 100) + " % at the flame" : ""}</span>` : `<span class="new">new run</span>`;
+      el.innerHTML = `<div class="gc-n"><span class="gc-id">${esc(c.id)}</span><b>${esc(c.name)}</b></div>
+        <div class="gc-f"><span>${esc(AG[c.agent] || c.agent)} ${esc(String(c.flow_l_s))} L/s</span><span>${esc(ARROW[c.aim] || c.aim)}</span>${lib}</div>
+        <div class="gc-f"><span class="mv" title="metres from the candle face: u aft, v along the jet, w up">u ${m1(c.u)} · v ${m1(c.v)} · w ${m1(c.w)} m</span>${c.moved_m ? `<span class="mv">moved ${c.moved_m} m to open air</span>` : ""}</div>
+        ${c.why ? `<div class="gc-w">${esc(c.why)}</div>` : ""}
+        <button type="button" class="gc-go">Put in geometry</button>`;
+      el.querySelector(".gc-go").onclick = () => applyId(c.id);
+      row.appendChild(el);
+      list.push({ id: c.id, card: asCard(c), el });
+    });
+    if (data.note) box.insertAdjacentHTML("beforeend", `<div class="gc-note">${esc(data.note)}</div>`);
+    const old = t.querySelector(".ga-cards"); if (old) old.hidden = true;   // the row replaces the answer's own card list
+    shown = list; activeId = null;
+    if (cardsFn) cardsFn(candidates());
+  }
+  // after an answer: ask for its candidates and the formatted text; -> {text, extra} for the chat to keep
+  async function formatTurn(t, a) {
+    const box = topBox(t);
+    box.innerHTML = `<div class="gc-wait">Formatting the answer and picking out the candidates…</div>`;
+    try {
+      const r = await fetch("/api/sim/candidates", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: a.question, answer: a.text, cards: a.cards || [], setup: goalSetup() }) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const data = await r.json();
+      drawTop(t, data);
+      return { text: data.formatted || "", extra: data };
+    } catch (e) {
+      box.remove();
+      return null;
+    }
+  }
+
   // ---------------------------------------------------------------- the dummy FDS job
   function renderDummy(host, job, f) {
     style();
@@ -163,6 +240,7 @@
     onApply: (fn) => { applyFn = fn; },
     onCards: (fn) => { cardsFn = fn; },   // fn([{id, u, v, w, aim, label}]) whenever an answer's cards are drawn
     candidates, applyId, activeId: () => activeId,
+    formatTurn, drawTop,   // the second pass: the answer's candidates as its first row (mir_qa.js afterAnswer / redrawExtra)
     point: () => point,
     hatch: () => hatch,
     clearPoint: () => { point = null; },
