@@ -125,6 +125,8 @@
     if (nz && Array.isArray(nz.xyz)) return "(" + nz.xyz.map((v) => (+v).toFixed(2)).join(", ") + ") m \u00b7 " + (nz.aim || "auto");
     return SimState.nozzleText(x) || "nozzle point";
   }
+  // a job's setting as text, with the nozzle point it saved (a card point the page has since dropped)
+  const pmText = (j) => paramText(j.devices, j.goalA && j.goalA.point);
   function paramText(d, hint) {
     const F = SimState.FIXED, x = d && d.ext, t = [x ? nozzleLabel(x, hint) : "none"];
     if (!d) return t[0];
@@ -265,7 +267,7 @@
       }
       const href = SimState.url(MAIN, Object.assign({}, s, { run: j.run })) + "&job=" + encodeURIComponent(j.id);
       el.innerHTML = `<a class="sj-job" href="${esc(href)}"${on ? ' aria-current="true"' : ""} title="${esc(j.name + " · " + state(j))}">
-          <span class="nm">${esc(short || j.name)}</span>${paramText(j.devices) === j.name ? "" : `<span class="pm">${esc(paramText(j.devices))}</span>`}<span class="mk">${esc(mark(j))}</span></a>
+          <span class="nm">${esc(short || j.name)}</span>${pmText(j) === j.name ? "" : `<span class="pm">${esc(pmText(j))}</span>`}<span class="mk">${esc(mark(j))}</span></a>
         <span class="sj-acts"><button type="button" class="sj-ren" title="Rename" aria-label="Rename ${esc(j.name)}">&#9998;</button><button type="button" class="sj-del" title="Remove" aria-label="Remove ${esc(j.name)}">&times;</button></span>
         <i class="sj-bar"><b style="width:${Math.round(progress(j.id) * 100)}%"></b></i>`;
       const a = el.querySelector(".sj-job");

@@ -86,7 +86,10 @@ dialog.msw[open] { display: flex; flex-direction: column; }
   const agents = () => (window.SimConfig && SimConfig.levels ? SimConfig.levels("ext_agent") : ["CO2", "N2", "He"]);
   const AGENT_TXT = { CO2: "CO₂", N2: "N₂", SF6: "SF₆" };
   const COLUMNS = [
-    { key: "ext_position", label: "Position", kind: "enum", levels: () => ["none"].concat(positions()), text: (v) => (isNone(v) ? "none" : v),
+    // the sweep's nozzle levels are still the library's positions, but a preset id (P1-P7) is never shown: its point is
+    // (SimState.nozzleText, "(x, y, z) m · aim"); a typed id still matches
+    { key: "ext_position", label: "Nozzle", kind: "enum", levels: () => ["none"].concat(positions()),
+      text: (v) => (isNone(v) ? "none" : (S() && S().nozzleText && S().nozzleText({ position: v })) || v),
       get: (d) => (d.ext ? d.ext.position : "none"),
       set: (d, v) => Object.assign({}, d, { ext: isNone(v) ? null : S() ? S().extAt(v, d.ext) : { position: v } }) },
     { key: "ext_agent", label: "Agent", kind: "enum", ext: true, levels: agents, text: (v) => AGENT_TXT[v] || v,

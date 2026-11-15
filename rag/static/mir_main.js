@@ -36,7 +36,7 @@
     extraBody: window.MirGoalA ? () => window.MirGoalA.extraBody() : undefined,
     renderCards: window.MirGoalA ? (t, cards) => window.MirGoalA.renderCards(t, cards) : undefined,
     // History drawer: this browser's runs (the jobs), each opening as a kept tab
-    historyRuns: () => SimJobs.list().map((j) => ({ id: j.id, name: j.name, detail: SimJobs.paramText(j.devices), at: j.created,
+    historyRuns: () => SimJobs.list().map((j) => ({ id: j.id, name: j.name, detail: ptxt(j.devices, j), at: j.created,
       status: j.status, progress: SimJobs.progress(j.id) })),
     onHistoryRun: (id) => { if (SimJobs.get(id)) openTab(id, true); },
   });
