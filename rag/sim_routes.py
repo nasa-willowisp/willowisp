@@ -5,8 +5,8 @@ Mounted into the main app by rag/server.py (`mount(app, page=_page)`), or run al
     python -m rag.sim_routes [--host 127.0.0.1] [--port 8010]   # only these routes, no RAG stack
 
 Data
-  The bundle directory is $WILLOWISP_SIM_DIR, else <repo>/data/sim (built by
-  simulation/mir/library/export.py):
+  The bundle directory is $WILLOWISP_SIM_DIR, else <repo>/data/sim when it has an index.json (built by
+  simulation/mir/library/export.py), else the committed one-run sample simulation/mir/sample_bundle (ext360_P5):
       <dir>/index.json                      run library, schema "willowisp.mir.library/1"
       <dir>/viewer/index.html               built 3-D viewer
       <dir>/viewer/flow/index.json, flow_<id>.b64.txt
@@ -172,9 +172,18 @@ def _rel(p: Path) -> str:
         return f"<sim bundle>/{p.name}"
 
 
+SAMPLE_BUNDLE = MIR / "sample_bundle"    # committed one-run bundle (ext360_P5), so a fresh clone shows a real result
+
+
 def bundle_dir() -> Path:
+    """$WILLOWISP_SIM_DIR, else <repo>/data/sim when it holds an index.json, else the committed sample bundle."""
     env = os.environ.get("WILLOWISP_SIM_DIR")
-    return Path(env).expanduser() if env else ROOT / "data" / "sim"
+    if env:
+        return Path(env).expanduser()
+    local = ROOT / "data" / "sim"
+    if (local / "index.json").is_file() or not (SAMPLE_BUNDLE / "index.json").is_file():
+        return local
+    return SAMPLE_BUNDLE
 
 
 def _index_path() -> tuple[Path, bool]:
