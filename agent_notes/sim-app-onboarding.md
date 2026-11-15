@@ -11,19 +11,26 @@ Willowisp sim is a fire-simulation app for the Kvant-1 module of the Mir station
 ```sh
 # from the repo root; Python venv with the sim dependencies
 python -m venv .venv && .venv/bin/pip install fastapi uvicorn httpx pytest numpy anthropic
-.venv/bin/python -m pytest -q rag simulation/mir/tests      # 634 passed at 942e9df
+.venv/bin/python -m pytest -q rag simulation/mir/tests      # 642 passed on seed-runs
 ```
 
 - `anthropic` is only needed for the Claude path of `/api/sim/recommend`. It is imported lazily.
 - `rag/test_sim_viewer_bg.py` and other node-run logic tests skip when `node` is not on PATH.
 - The full `requirements.txt` is for the RAG stack (torch, chromadb). You do not need it for sim work.
 
-Run the sim app on its own (no RAG stack):
+Run the sim app on its own (no RAG stack). Serving needs only `fastapi` and `uvicorn`; the rest of the list above is for the tests:
 
 ```sh
+python3 -m venv .venv && .venv/bin/pip install fastapi uvicorn
 .venv/bin/python -m rag.sim_routes --port 8010
-# open http://127.0.0.1:8010/mir/main, pick nozzle P5, press Run, then open the finished run
+# open http://127.0.0.1:8010/mir/main
 ```
+
+- First visit (a bare `/mir/main`, no `?s=` or `job=`): an empty job list is seeded once with one done job per
+  library run that has fields (`SimJobs.seed`, flag `sim-jobs-seeded` in localStorage next to `sim-jobs`), named
+  like `P5 · CO₂ 20`, and the first one opens in the workbench. If the setting has no cached run (the default,
+  no extinguisher, is not in the sample), Main starts on the first run with fields, so Run works at once.
+  Removed seeded jobs are not added back. The mock seeds nothing. Tests: `rag/test_sim_seed.py`.
 
 - **Which run bundle is served** (`bundle_dir()` in `rag/sim_routes.py`), first match wins:
   1. `$WILLOWISP_SIM_DIR`, when set (point it at a full bundle built by `export.py`);
@@ -32,7 +39,7 @@ Run the sim app on its own (no RAG stack):
 - The mock (`simulation/mir/library/mock/index.json`) is served only when no bundle above has an `index.json`, for example if the sample folder is removed. Then the library, run, nearest, sweep and recommend responses (`/api/sim/library`, `/api/sim/run[/{id}]`, `/api/sim/nearest`, `/api/sim/sweep`, `/api/sim/recommend`) have the header `X-Sim-Mock: 1`; `/api/sim/viewer` and error responses do not. The top bar shows a "Synthetic data" badge.
 - The mock has 8 done runs with made-up numbers. It has no 3D flow, solve logs or field files. So the 3D view shows the module geometry with a "No 3D result" note (the viewer page is assembled from the committed v4.1 template, but no run has flow), the result has no field map, and jobs have nothing to replay.
 - In standalone mode, `POST /api/ask` returns an SSE `error` frame, so the Q&A column does not answer. This is expected.
-- The full server (`rag/server.py`, port 8000) mounts the same routes. It needs the RAG data in `data/`, which is not in git.
+- The full server (`rag/server.py`, port 8000) mounts the same routes. It needs `requirements.txt` and the RAG data in `data/`, which is not in git. It imports `anthropic`, `pymupdf` and `chromadb` at import time; its startup opens `data/chunks.jsonl`, `data/bm25`, `data/chroma` and `data/investigations.json`. On Python 3.15 `chromadb==1.5.9` does not install (no onnxruntime wheel), and an unpinned chromadb resolves to 0.3.23, which fails at import (pydantic `BaseSettings`).
 
 ## 3. Architecture
 
