@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willowisp · Mir 1997 · Main</title>
+<meta name="description" content="Place an extinguisher in Mir's Kvant-1 module, run the fire simulation against the precomputed library, and ask about it with PSI evidence.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23ff7a2e' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%23ff7a2e' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%23ff7a2e'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/ww.css">
+<link rel="stylesheet" href="/static/mir/main.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+</head>
+<body class="mir">
+
+<header class="top">
+  <a class="back" href="/" id="back">← Start</a>
+  <span class="st">Main</span>
+  <span class="env">Mir 1997 · Kvant-1</span>
+  <span class="showing" id="showing"></span>
+  <nav class="right"><a href="/lab">Lab</a><a href="/investigations">Paper</a><a href="/explore">Flight data</a></nav>
+</header>
+
+<div class="app" id="app">
+  <aside class="left" id="left" aria-label="Experiment and saved runs">
+    <div class="row2">
+      <button class="btn hist" id="hist-btn" type="button" aria-haspopup="dialog">◷ History</button>
+      <button class="btn fold" id="fold" type="button" title="Fold this column to a rail" aria-label="Fold the experiment column">«</button>
+    </div>
+    <label class="f"><span>run name</span><input type="text" id="run-name" placeholder="burn-1" maxlength="60" autocomplete="off"></label>
+    <div class="mode" role="radiogroup" aria-label="What to run">
+      <label><input type="radio" name="mode" value="current" checked> current setup</label>
+      <label><input type="radio" name="mode" value="recommended"> recommended (LLM)</label>
+    </div>
+    <button class="run-btn" id="run-btn" type="button">▶ Run</button>
+    <div class="run-hint" id="run-hint"></div>
+    <hr>
+    <div class="list" id="runs"></div>
+    <div class="foot" id="left-foot"></div>
+  </aside>
+  <div class="rail" id="rail" aria-label="Folded experiment column">
+    <button type="button" id="rail-hist" title="History">◷</button>
+    <button type="button" class="run" id="rail-run" title="Run">▶</button>
+    <button type="button" id="rail-home" title="⌂ Main">⌂</button>
+    <div class="dots" id="rail-dots"></div>
+    <button type="button" class="open" id="unfold" title="Open the column" aria-label="Open the experiment column">»</button>
+  </div>
+  <div class="grip" id="grip" title="Drag to resize"></div>
+
+  <main class="centre" id="centre">
+    <!-- Main: the scene and the devices -->
+    <section class="pane" id="pane-3d">
+      <div class="pane-h">Internal view (3D)
+        <div class="meta"><button class="sbtn" id="cut3d" type="button">Cutaway: on</button><button class="sbtn" id="home3d" type="button">Reset view</button></div></div>
+      <div class="pane-b"><div class="scene" id="scene"></div>
+        <div class="spot-tip" id="spot-tip" hidden></div>
+        <div class="scene-msg" id="scene-msg">click a P spot to set the nozzle · drag to orbit</div>
+        <div class="loading" id="scene-loading">Loading the Kvant-1 model…</div></div>
+    </section>
+    <section class="pane" id="pane-dev">
+      <div class="pane-h">Devices<div class="meta">faded = no library run for this mix</div></div>
+      <div class="pane-b"><div class="dev" id="dev"></div></div>
+    </section>
+
+    <!-- 4a: a run's result in place of the two panes above -->
+    <section class="pane hid" id="pane-res">
+      <div class="run-card" id="run-card"></div>
+      <div class="pane-h">3D result
+        <div class="meta"><span id="res-src"></span>
+          <select class="sel" id="surface" aria-label="Surface"><option value="temperature">Temperature</option><option value="smoke">Smoke</option></select>
+          <button class="sbtn" id="cutres" type="button">Cutaway: on</button><button class="sbtn" id="homeres" type="button">Reset view</button></div></div>
+      <div class="pane-b"><div class="scene" id="res-scene"></div>
+        <div class="cbar" id="cbar"><i></i><span>&gt; 200 °C</span><span>&gt; 60 °C</span><span>ambient</span></div>
+        <div class="scene-msg" id="res-msg"></div></div>
+      <div class="res-ctl"><button class="sbtn" id="play" type="button">▶</button><input type="range" id="tslider" min="0" max="0" value="0" aria-label="Time"><span class="t" id="tlabel">–</span></div>
+    </section>
+    <section class="pane hid" id="pane-plot">
+      <div class="pane-h">2D plot
+        <div class="plot-ctl" style="margin-left:auto">
+          <label>X <select class="sel" id="plot-x"><option value="time">time</option></select></label>
+          <label>Y <select class="sel" id="plot-y"></select></label>
+          <span class="series-add"><button class="sbtn" id="add-series" type="button">+ series</button><div class="series-menu hid" id="series-menu"></div></span>
+          <label class="chk"><input type="checkbox" id="sub-ctl"> subtract control</label>
+        </div></div>
+      <div class="pane-b"><svg class="plot-svg" id="plot"></svg></div>
+      <div class="pane-f"><div class="legend" id="plot-legend"></div><span id="plot-note" style="margin-left:auto"></span></div>
+    </section>
+
+    <!-- 4b-2: a sweep's results, the whole centre -->
+    <section class="pane hid" id="pane-sweep">
+      <div class="pane-h"><span id="sweep-title">Sweep results</span>
+        <div class="meta"><span>metric</span><select class="sel" id="sweep-metric"></select>
+          <button class="sbtn on" id="sw-charts" type="button">Charts</button><button class="sbtn" id="sw-3d" type="button">3D view</button></div></div>
+      <div class="pane-b"><div class="sweep-wrap" id="sweep-wrap">
+        <div class="banner" id="banner"></div>
+        <div class="charts2" id="charts2">
+          <div class="pane" id="chartA"><div class="pane-h">Fire effect vs crew cost<div class="meta" id="chartA-meta"></div></div><div class="pane-b"><svg class="plot-svg" id="scatter"></svg></div></div>
+          <div class="pane" id="chartB"><div class="pane-h">Which knob matters</div><div class="pane-b"><div class="knobs" id="knobs"></div></div></div>
+        </div>
+        <div class="charts2 hid" id="charts3d">
+          <div class="pane spot-pane"><div class="pane-h">Spot map<div class="meta" id="map-meta"></div></div><div class="pane-b"><div class="scene" id="map-scene"></div><div class="scene-msg" id="map-msg"></div></div></div>
+          <div class="pane"><div class="pane-h">Compare two runs<div class="meta" id="cmp-meta">click a spot on the left</div></div><div class="pane-b"><div class="compare" id="compare"></div></div></div>
+        </div>
+        <div class="pane" style="flex:none;max-height:300px"><div class="pane-h">Runs<div class="meta">click a row to open it as a single run</div></div><div class="tbl-wrap"><table class="runs" id="sweep-table"></table></div></div>
+      </div></div>
+    </section>
+  </main>
+
+  <aside class="chat" id="chat" aria-label="Ask about this setup">
+    <div class="msgs" id="msgs"></div>
+    <div class="chat-foot">
+      <div class="ctx">asks about: <span id="ctx"></span></div>
+      <form class="chat-form" id="chat-form"><textarea id="chat-q" rows="1" placeholder="Ask a follow-up…"></textarea><button type="submit" id="chat-send" aria-label="Send">↑</button></form>
+    </div>
+  </aside>
+</div>
+
+<!-- History drawer (the Start page's panel, over the left column) -->
+<div class="scrim hid" id="hist-scrim"></div>
+<aside class="drawer hid" id="hist" role="dialog" aria-label="History">
+  <div class="dh">History<button class="x" id="hist-x" type="button" aria-label="Close">×</button></div>
+  <a class="new" href="/">+ New question</a>
+  <div class="filters" id="hist-filters"><button class="on" data-f="all" type="button">All</button><button data-f="q" type="button">Questions</button><button data-f="r" type="button">Runs</button></div>
+  <div class="hlist" id="hlist"></div>
+  <div class="dfoot">Q opens its answer · ▶ opens its result here</div>
+</aside>
+
+<!-- 4b-1: the recommended sweep -->
+<dialog id="sweep-dlg" aria-label="Recommended sweep">
+  <div class="dlg-h"><b>Recommended sweep</b><span class="meta" id="sweep-src">library levels only</span>
+    <button class="sbtn" id="sweep-edit" type="button" aria-pressed="false">✎ Edit</button><button class="x" id="sweep-x" type="button" aria-label="Close">×</button></div>
+  <div class="dlg-b">
+    <div class="goal" id="sweep-goal"></div>
+    <div style="overflow-x:auto"><table class="sweep" id="sweep-rows"></table></div>
+    <div style="display:flex;gap:14px;align-items:center;font:11px var(--mono);color:var(--muted)"><button class="sbtn" id="add-row" type="button" disabled>+ row</button>
+      <span>Cells are library levels (flow 2 · 6 · 20 · 60 L/s). A combination the library lacks is flagged with its nearest run and can't be ticked.</span></div>
+  </div>
+  <div class="dlg-f"><span id="sweep-count"></span><span class="sp"></span><button class="btn" id="sweep-cancel" type="button">Cancel</button><button class="btn primary" id="sweep-run" type="button">▶ Run selected</button></div>
+</dialog>
+
+<dialog id="src-dlg" aria-label="Source">
+  <div class="dlg-h"><b id="src-title"></b><span class="meta" id="src-sub"></span><a class="sbtn" id="src-open" target="_blank" rel="noopener" style="text-decoration:none">Open ↗</a><button class="x" id="src-x" type="button" aria-label="Close">×</button></div>
+  <div class="dlg-b src-body" id="src-body"></div>
+</dialog>
+
+<div class="menu hid" id="menu" role="menu"></div>
+<div class="toasts" id="toasts"></div>
+
+<script src="/static/mir/scene3d.js"></script>
+<script src="/static/mir/main.js"></script>
+</body>
+</html>

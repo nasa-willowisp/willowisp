@@ -45,7 +45,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, testdb
+from . import config, sim_routes, testdb
 from .answer import stream_answer
 from .chat import stream_with_tools
 from .retrieve import Retriever
@@ -70,7 +70,7 @@ _day_hits: deque = deque()
 
 def _cache_key(req) -> str:
     q = " ".join(req.question.lower().split()).rstrip("?.! ")
-    return hashlib.sha256(json.dumps([q, req.inv or "", req.include_tests, req.model, state.get("cache_ver", "")])
+    return hashlib.sha256(json.dumps([q, req.inv or "", req.include_tests, req.model, state.get("cache_ver", ""), req.context or ""])
                           .encode()).hexdigest()[:24]
 
 
@@ -185,6 +185,7 @@ class AskRequest(BaseModel):
     inv: str | None = None
     include_tests: bool = True
     model: str = config.LLM_MODEL
+    context: str | None = Field(None, max_length=600)   # what the asker is looking at (the Mir Main page's setup or run), for the model only
 
 
 def _sse(event: str, data) -> bytes:
@@ -223,6 +224,13 @@ def _page(name: str) -> Response:
 @app.get("/")
 def index():
     return _page("index.html")
+
+
+# the simulation side: /mir, /mir/flyin, /api/sim/* (rag/sim_routes.py)
+sim_routes.state = state
+sim_routes.allow_live = _allow_live
+sim_routes.client_ip = _client_ip
+app.include_router(sim_routes.router)
 
 
 @app.get("/api/investigations")
@@ -282,6 +290,14 @@ def ask(req: AskRequest, request: Request):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+def _with_context(req) -> str:
+    """The question as the model sees it: retrieval uses the question alone, the model also gets what is on screen."""
+    if not req.context:
+        return req.question
+    return (f"{req.question}\n\n(The asker is on the Mir Kvant-1 fire simulation page, looking at: {req.context}. "
+            "Answer about that setup where it applies, from the PSI evidence; say plainly when the tests do not cover it.)")
+
+
 def _live_events(req, inv):
     """(event, data) pairs for one live question: sources, then streamed answer / charts / tests."""
     try:
@@ -299,9 +315,9 @@ def _live_events(req, inv):
                 with _search_lock:
                     return state["retriever"].search(query, accession=inv or acc, k_docs=6,
                                                      k_tests=2 if req.include_tests else 0)
-            gen = stream_with_tools(state["client"], con, req.question, hits, model=req.model, search=search)
+            gen = stream_with_tools(state["client"], con, _with_context(req), hits, model=req.model, search=search)
         elif hits:
-            gen = (("delta", t) for t in stream_answer(state["client"], req.question, hits, model=req.model))
+            gen = (("delta", t) for t in stream_answer(state["client"], _with_context(req), hits, model=req.model))
         else:
             yield ("error", "No matching excerpts found.")
             return

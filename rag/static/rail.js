@@ -81,7 +81,7 @@ header.top, header.bar { display: none !important; }
     card("/gaps", "gaps", "Knowledge gaps", onAnswer ? "What this answer could not cover" : "What no test has covered yet") +
     card("/explore", "flight", "Flight data", onAnswer ? "Check every test record yourself" : "Filter every test record yourself") +
     `<div class="rw-gap"></div>` +
-    (!onAnswer && last && last.q ? card("/?ask=" + encodeURIComponent(last.q) + (last.inv ? "&inv=" + encodeURIComponent(last.inv) : ""), "back", "Back to your question", last.q, "back") : "") +
+    (!onAnswer && last && last.q ? card(last.href || ("/?ask=" + encodeURIComponent(last.q) + (last.inv ? "&inv=" + encodeURIComponent(last.inv) : "")), "back", last.href ? "Back to the simulation" : "Back to your question", last.q, "back") : "") +
     card("/", "plus", "New question", "Start a fresh search", "new");
   const put = () => document.body.append(rail);
   if (document.body) put(); else addEventListener("DOMContentLoaded", put);

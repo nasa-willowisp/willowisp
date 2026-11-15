@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Willowisp · Ask</title>
+<title>Willowisp</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23ff7a2e' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%23ff7a2e' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%23ff7a2e'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -69,7 +69,6 @@ body:has(.turn.has-path) .thread { padding-top: 10px; }
 
 .hero { padding: 12px 0 8px; }
 .hero .kpis { margin: 22px 0 26px; }
-.side, .side-toggle { display: none !important; }
 .note { margin-top: 18px; font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; align-items: flex-start; }
 
 .turn { margin: 8px 0 40px; }
@@ -182,7 +181,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line-
 body:has(#empty) { background: #000; overflow: hidden; }
 body:has(#empty) header.top { display: none; }
 #wall { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; filter: drop-shadow(0 0 14px rgba(255, 96, 20, .38)); }
-.col:has(#empty) .composer { position: fixed; left: 0; right: 0; top: 39vh; bottom: auto; z-index: 2; padding: 0 28px; }
+.col:has(#empty) .composer { position: fixed; left: var(--side-w); right: 0; top: 39vh; bottom: auto; z-index: 2; padding: 0 28px; }
 .col:has(#empty) .composer form { max-width: min(1000px, 70vw); opacity: 1; border-radius: 999px; align-items: center; padding: 0 10px 0 60px; position: relative;
   background: rgba(22, 22, 24, .42); border: 1px solid rgba(255, 255, 255, .26); box-shadow: 0 10px 40px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08);
   -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3); }
@@ -276,8 +275,6 @@ body.side-folded .app, .app { max-width: none; }
 @keyframes ans-bob { 50% { transform: translateX(4px); } }
 @keyframes ans-bob-l { 50% { transform: translateX(-4px); } }
 /* FAQ: replaces the Ask button on the start screen (Enter still asks) */
-.faq-btn { display: none; }
-.col:has(#empty) #send { display: none; }
 .col:has(#empty) .faq-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 15px; border-radius: 999px; cursor: pointer;
   font: 600 12.5px var(--sans); letter-spacing: .06em; color: rgba(255,255,255,.75); background: transparent; border: 1px solid rgba(255,255,255,.22); transition: all .16s; }
 .col:has(#empty) .faq-btn:hover, .col:has(#empty) .faq-btn.on { color: #1a0d05; background: var(--accent); border-color: var(--accent); }
@@ -324,6 +321,51 @@ body.side-folded .app, .app { max-width: none; }
   box-shadow: 0 14px 36px rgba(0,0,0,.6), 0 0 26px rgba(255,154,77,.35); font-size: 13.5px; }
 .hh-card.hot b { font-size: 17px; color: #fff; }
 .hh-star { display: inline-block; margin-bottom: 5px; padding: 1px 8px; border-radius: 999px; background: #ff9a4d; color: #1a0d05; font: 700 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+
+/* ---------- Start screen (history sidebar, question bar, environment cards) ---------- */
+:root { --side-w: 300px; }
+body.side-folded { --side-w: 0px; }
+.hist-side { display: flex; flex-direction: column; gap: 8px; padding: 14px 12px; top: 0; height: 100vh; background: var(--panel); border-right: 1px solid var(--line); z-index: 4; }
+body:has(#empty) .hist-side { position: fixed; left: 0; width: 300px; background: rgba(13, 14, 18, .9); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.hs-top { display: flex; align-items: center; gap: 8px; }
+.hs-mark { flex: 1; color: #fff; text-decoration: none; font: 400 30px/1.1 "Great Vibes", cursive; text-shadow: 0 0 16px rgba(255, 120, 40, .4); padding-left: 4px; }
+.hs-fold { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line-2); background: none; color: var(--ink-2); cursor: pointer; font-family: var(--mono); }
+.hs-fold:hover { color: var(--accent); border-color: var(--accent-line); }
+.hs-new { border: 1px solid var(--ink); background: var(--ink); color: var(--bg); border-radius: 7px; padding: 7px 10px; font-weight: 600; font-size: 13px; text-decoration: none; text-align: center; }
+.hs-filters { display: flex; gap: 4px; }
+.hs-filters button { border: 1px solid var(--line-2); background: var(--sunk); color: var(--muted); border-radius: 999px; padding: 2px 10px; font: 11.5px var(--mono); cursor: pointer; }
+.hs-filters button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.hs-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; scrollbar-width: thin; }
+.hs-list .day { font: 500 10.5px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 8px 0 2px; }
+.hs-empty { font-size: 12.5px; color: var(--muted); padding: 6px 4px; }
+.hs-item { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; align-items: center; padding: 5px 7px; border-radius: 6px; border: 1px solid transparent; background: none; color: var(--ink-2); text-align: left; font: 12.5px var(--mono); text-decoration: none; cursor: pointer; }
+.hs-item:hover { background: var(--sunk); border-color: var(--line); color: var(--ink); }
+.hs-item .ic { color: var(--muted); } .hs-item .ic.r { color: var(--accent); }
+.hs-item .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-item .bar { grid-column: 2; height: 3px; border-radius: 2px; background: var(--sunk); } .hs-item .bar i { display: block; height: 100%; background: var(--accent); }
+.hs-foot { font: 11px var(--mono); color: var(--faint); }
+body:not(.side-folded) .col:has(#empty) .side-toggle { display: none; }
+.start-nav { position: fixed; top: 20px; right: 26px; z-index: 2; display: flex; gap: 18px; font: 12.5px var(--mono); }
+.start-nav a { color: rgba(255, 255, 255, .6); text-decoration: none; } .start-nav a:hover { color: #fff; }
+.start-head { position: fixed; left: var(--side-w); right: 0; top: 24vh; z-index: 2; text-align: center; padding: 0 28px; pointer-events: none; }
+.start-head .eyebrow { color: rgba(255, 255, 255, .55); }
+.start-head h1 { margin: 6px 0 0; font-size: clamp(26px, 3.4vw, 40px); font-weight: 650; letter-spacing: -.02em; color: #f4f4f5; text-shadow: 0 2px 20px rgba(0, 0, 0, .6); }
+.start-chips { position: fixed; left: var(--side-w); right: 0; top: calc(39vh + 86px); z-index: 2; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; padding: 0 28px; }
+.start-chips button { border: 1px solid rgba(255, 255, 255, .18); background: rgba(22, 22, 24, .55); color: rgba(255, 255, 255, .78); border-radius: 999px; padding: 6px 14px; font: 12.5px var(--mono); cursor: pointer; backdrop-filter: blur(8px); }
+.start-chips button:hover { border-color: var(--accent); color: #fff; }
+.start-env { position: fixed; left: var(--side-w); right: 0; bottom: 6vh; z-index: 2; display: grid; gap: 14px; justify-items: center; padding: 0 28px; }
+.start-or { font: 12px var(--mono); color: rgba(255, 255, 255, .5); text-align: center; display: grid; gap: 4px; }
+.start-or b { color: rgba(255, 255, 255, .85); font-weight: 500; font-size: 13px; }
+.env-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 260px)); gap: 14px; width: 100%; max-width: 820px; }
+.env { display: grid; gap: 3px; align-content: start; padding: 14px 16px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(17, 19, 25, .72); backdrop-filter: blur(10px); color: var(--ink-2); text-decoration: none; min-height: 132px; position: relative; }
+.env b { font-size: 14.5px; color: #f4f4f5; } .env span { font-size: 12.5px; } .env small { font: 11px var(--mono); color: var(--muted); }
+.env.mir { border-color: rgba(255, 154, 77, .6); background: linear-gradient(180deg, rgba(255, 154, 77, .16), rgba(17, 19, 25, .8)); transition: transform .18s, box-shadow .18s; }
+.env.mir:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgba(0, 0, 0, .45), 0 0 0 3px rgba(255, 154, 77, .12); }
+.env .go { position: absolute; right: 14px; bottom: 12px; font: 600 12px var(--mono); color: var(--bg); background: var(--accent); border-radius: 5px; padding: 4px 10px; font-style: normal; }
+.env .later { position: absolute; right: 14px; bottom: 12px; font: 11px var(--mono); color: var(--muted); border: 1px dashed var(--line-2); border-radius: 5px; padding: 3px 9px; font-style: normal; }
+.env .sparse { font-style: normal; color: #e3b04f; background: rgba(166, 106, 0, .18); border-radius: 999px; padding: 0 7px; }
+.env.custom { opacity: .55; border-style: dashed; }
+@media (max-width: 980px) { .env-cards { grid-template-columns: 1fr; max-width: 420px; } .start-head { top: 14vh; } .start-env { position: static; margin-top: calc(39vh + 140px); } body:has(#empty) { overflow: auto; } body:has(#empty) .hist-side { display: none; } :root { --side-w: 0px; } .start-chips { display: none; } }
 </style>
 </head>
 <body>
@@ -332,30 +374,17 @@ body.side-folded .app, .app { max-width: none; }
 <script src="/static/rail.js" defer></script>
 
 <div class="app">
-  <aside class="side" id="side">
-    <div class="sect">
-      <div class="eyebrow">Scope</div>
-      <label class="field"><span>Investigation</span>
-        <select id="inv" aria-label="Investigation filter"><option value="">All 24 investigations</option></select></label>
-      <div class="field"><span>Model</span><div class="seg full" id="model" role="radiogroup" aria-label="Model"></div></div>
-      <label class="switch" style="margin-top:14px"><input type="checkbox" id="tests" checked> Include per-test data sheets</label>
-    </div>
-    <div class="sect pipe">
-      <div class="eyebrow">Pipeline</div>
-      <ol class="steps" id="steps">
-        <li><span class="i">01</span><b>Retrieve</b><span class="d" id="st-1">Hybrid search: dense embeddings + BM25 keywords, fused by rank</span></li>
-        <li><span class="i">02</span><b>Select</b><span class="d" id="st-2">Top document pages + matching test sheets, overlapping chunks merged</span></li>
-        <li><span class="i">03</span><b>Answer</b><span class="d" id="st-3">Claude reads only these excerpts and cites each claim as [n]</span></li>
-        <li><span class="i">04</span><b>Chart</b><span class="d" id="st-4">For test-condition questions, Claude queries the flight-test database and draws the result</span></li>
-      </ol>
-    </div>
-    <div class="sect pipe" id="quality" hidden>
-      <div class="eyebrow"><span>Measured quality</span><span id="q-date"></span></div>
-      <div class="qgrid" id="qgrid"></div>
-    </div>
-    <div class="sect corpus-sect">
-      <div class="eyebrow"><span>Corpus</span><span id="corpus-n"></span></div>
-      <div class="corpus" id="corpus"></div>
+  <aside class="side hist-side" id="side" aria-label="History">
+    <div class="hs-top"><a class="hs-mark" href="/">Willowisp</a><button class="hs-fold" id="hs-fold" type="button" title="Fold the history" aria-label="Fold the history">«</button></div>
+    <a class="hs-new" href="/">+ New question</a>
+    <div class="hs-filters" id="hs-filters" role="group" aria-label="Show"><button class="on" data-f="all" type="button">All</button><button data-f="q" type="button">Questions</button><button data-f="r" type="button">Runs</button></div>
+    <div class="hs-list" id="hs-list"><div class="hs-empty">Your questions and runs show here</div></div>
+    <div class="hs-foot">Q opens its answer · ▶ opens Main</div>
+    <div hidden>
+      <select id="inv" aria-label="Investigation filter"><option value="">All 24 investigations</option></select>
+      <div id="model" role="radiogroup"></div><input type="checkbox" id="tests" checked>
+      <span id="st-1"></span><span id="st-2"></span><span id="st-4"></span><span id="corpus-n"></span><div id="corpus"></div>
+      <div id="quality" hidden><span id="q-date"></span><div id="qgrid"></div></div>
     </div>
   </aside>
 
@@ -364,30 +393,34 @@ body.side-folded .app, .app { max-width: none; }
     <main class="thread" id="thread">
       <section id="empty">
         <canvas id="wall" aria-hidden="true"></canvas>
-        <button type="button" id="home-help" title="What is on this screen?" aria-expanded="false">?</button>
-        <span class="home-tip" id="home-tip">New here? Click ? for a quick tour</span>
-        <div class="faq" id="faq-list" hidden>
-          <div class="faq-h">Try one of these</div>
-          <button type="button" class="faq-q" data-q="When do cool flames appear with gaseous fuels on the ACME burner, and at what oxygen and pressure?"><span class="faq-t">Cool flames · ISS</span><b>When do cool flames appear with gaseous fuels on the ACME burner, and at what oxygen and pressure?</b></button>
-          <button type="button" class="faq-q" data-q="Would a cotton shirt burn on a Mars base at 34% oxygen?"><span class="faq-t">Solid fuel · Mars</span><b>Would a cotton shirt burn on a Mars base at 34% oxygen?</b></button>
-          <button type="button" class="faq-q" data-q="Does helium put out a burning fuel droplet in orbit better than nitrogen?"><span class="faq-t">Droplets · Orbit</span><b>Does helium put out a burning fuel droplet in orbit better than nitrogen?</b></button>
+        <nav class="start-nav" aria-label="Pages"><a href="/lab">Lab</a><a href="/investigations">Paper</a><a href="/gaps">Knowledge gaps</a><a href="/explore">Flight data</a></nav>
+        <div class="start-head"><div class="eyebrow">Team Willowisp · Flame in Freefall</div><h1>Ask about fire in space</h1></div>
+        <div class="start-chips" id="start-chips">
+          <button type="button" data-q="When do cool flames appear with gaseous fuels on the ACME burner, and at what oxygen and pressure?">When do cool flames appear on the ACME burner?</button>
+          <button type="button" data-q="What happened on Mir in 1997, and how did the crew put the fire out?">What happened on Mir in 1997?</button>
+          <button type="button" data-q="Does helium put out a burning fuel droplet in orbit better than nitrogen?">Does helium put out a droplet flame better than nitrogen?</button>
         </div>
-        <nav class="dock" aria-label="Apps">
-        <a class="tile" href="/simulation"><span class="tile-i sim"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 7l14.5 8.2v17.6L24 41 9.5 32.800V15.2z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M9.5 15.2L24 23.500l14.500-8.300M24 23.500V41" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 23.500l14.500-8.300v17.600L24 41z" fill="#fff" opacity=".28"/></svg></span><span class="tile-n">Simulation</span></a>
-        <a class="tile" href="/lab"><span class="tile-i lab"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M19 9h10M21 9v11L11.5 36.5A3 3 0 0 0 14.1 41h19.8a3 3 0 0 0 2.6-4.5L27 20V9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.2 31h15.6l3 5.4a1.6 1.6 0 0 1-1.4 2.4H14.6a1.6 1.6 0 0 1-1.4-2.4z" fill="#fff" opacity=".9"/><circle cx="22" cy="26" r="1.5" fill="#fff"/><circle cx="26.5" cy="23" r="1.1" fill="#fff"/></svg></span><span class="tile-n">Lab</span></a>
-        <a class="tile" href="/investigations"><span class="tile-i paper"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 7h14l8 8v23a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z" fill="#fff"/><path d="M28 7v6a2 2 0 0 0 2 2h6z" fill="#000" opacity=".22"/><path d="M16.500 22h15M16.500 27.500h15M16.500 33h9.500" stroke="#000" stroke-opacity=".38" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="tile-n">Paper</span></a>
-        <a class="tile" href="/gaps"><span class="tile-i gaps"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M33.900 11.300A16 16 0 1 0 39.500 20" fill="none" stroke="#f07a2b" stroke-width="2.800" stroke-linecap="round"/><circle cx="38" cy="14" r="2.300" fill="#f07a2b"/><path d="M20.300 20.200a4 4 0 1 1 5.600 4.300c-1.200.700-1.900 1.500-1.900 2.900" fill="none" stroke="#1d1f25" stroke-width="2.600" stroke-linecap="round"/><circle cx="24" cy="32.300" r="1.700" fill="#1d1f25"/></svg></span><span class="tile-n">Knowledge gaps</span></a>
-        </nav>
+        <div class="start-env">
+          <div class="start-or">a question alone opens its answer with PSI citations, no simulation<b>or choose an environment to simulate</b></div>
+          <div class="env-cards">
+            <a class="env mir" id="env-mir" href="/mir/flyin"><b>Mir 1997 · Kvant-1</b><span>The oxygen-candle fire, Feb 1997</span><small>880 PSI test rows · 14 datasets</small><small>CFD scene + precomputed run library</small><i class="go">Enter ▸</i></a>
+            <div class="env moon" aria-disabled="true"><b>Moon Base</b><span>≥30 % O₂ · ≤70 kPa cabin</span><small>64 PSI test rows · 2 datasets</small><small><em class="sparse">sparse evidence</em> + 2 Moon runs</small><i class="later">coming later</i></div>
+            <div class="env custom" aria-disabled="true"><b>Customization</b><span>Your own module, atmosphere, devices</span><small>not in this build</small></div>
+          </div>
+        </div>
+        <div hidden class="dock-icons">
+          <span class="tile-i lab"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M19 9h10M21 9v11L11.5 36.5A3 3 0 0 0 14.1 41h19.8a3 3 0 0 0 2.6-4.5L27 20V9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.2 31h15.6l3 5.4a1.6 1.6 0 0 1-1.4 2.4H14.6a1.6 1.6 0 0 1-1.4-2.4z" fill="#fff" opacity=".9"/><circle cx="22" cy="26" r="1.5" fill="#fff"/><circle cx="26.5" cy="23" r="1.1" fill="#fff"/></svg></span>
+          <span class="tile-i paper"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 7h14l8 8v23a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z" fill="#fff"/><path d="M28 7v6a2 2 0 0 0 2 2h6z" fill="#000" opacity=".22"/><path d="M16.500 22h15M16.500 27.500h15M16.500 33h9.500" stroke="#000" stroke-opacity=".38" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+        </div>
       </section>
     </main>
 
     <div class="composer">
       <form id="form">
-        <textarea id="q" rows="1" placeholder="Ask about flammability limits, oxygen, flow, suppression, smoke detection…" autofocus></textarea>
+        <textarea id="q" rows="1" placeholder="Ask about fire in space…" autofocus></textarea>
         <div class="row">
           <div class="scope" id="scope"></div>
           <button class="btn primary" id="send" type="submit">Ask <kbd>⏎</kbd></button>
-          <button class="faq-btn" id="faq" type="button" aria-expanded="false" aria-controls="faq-list">FAQ</button>
         </div>
       </form>
     </div>
@@ -466,67 +499,36 @@ let busy = false, model = "", models = [], nTurn = 0;
 })();
 
 // FAQ on the start screen: the button where Ask would be opens three example questions under the search bar
-(function faq() {
-  const btn = $("#faq"), list = $("#faq-list");
-  if (!btn || !list) return;
-  const set = (open) => { list.hidden = !open; btn.setAttribute("aria-expanded", String(open)); btn.classList.toggle("on", open); };
-  btn.onclick = (e) => { e.stopPropagation(); set(list.hidden); };
-  list.addEventListener("click", (e) => { const q = e.target.closest(".faq-q"); if (!q) return; set(false); $("#q").value = q.dataset.q; ask(); });
-  document.addEventListener("click", (e) => { if (!list.hidden && !e.target.closest("#faq-list, #faq")) set(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") set(false); });
+// History sidebar, as in Claude: questions (Q) and runs (▶) in one list from the shared server store, newest first, by day.
+(function historySide() {
+  const list = $("#hs-list"); if (!list) return;
+  let filter = "all", store = { history: [], runs: [] };
+  const day = (t) => { const d = new Date(t), n = new Date(), diff = Math.floor((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return diff <= 0 ? "Today" : diff === 1 ? "Yesterday" : "Older"; };
+  const short = (s) => s.spot ? `${s.spot} · ${{ CO2: "CO₂", N2: "N₂", He: "He" }[s.agent] || s.agent}` : "no discharge";
+  const render = () => {
+    const items = [...(store.history || []).map((h) => ({ kind: "q", at: h.at * 1000, q: h.q, inv: h.inv })), ...(store.runs || []).filter((r) => !r.sweep).map((r) => ({ kind: "r", at: r.created * 1000, r }))]
+      .filter((i) => filter === "all" || i.kind === filter).sort((a, b) => b.at - a.at);
+    list.innerHTML = "";
+    if (!items.length) { list.innerHTML = `<div class="hs-empty">${filter === "r" ? "Runs from the Mir simulation show here" : "Your questions and runs show here"}</div>`; return; }
+    let last = "";
+    for (const it of items) {
+      const dd = day(it.at); if (dd !== last) { last = dd; list.insertAdjacentHTML("beforeend", `<div class="day">${dd}</div>`); }
+      const a = document.createElement("a"); a.className = "hs-item";
+      if (it.kind === "q") { a.href = "/?ask=" + encodeURIComponent(it.q) + (it.inv ? "&inv=" + encodeURIComponent(it.inv) : ""); a.innerHTML = `<span class="ic">Q</span><span class="tx">${esc(it.q)}</span>`; }
+      else { const r = it.r, going = r.status !== "done"; a.href = `/mir?run=${encodeURIComponent(r.id)}`; a.innerHTML = `<span class="ic r">▶</span><span class="tx">${esc(r.name)} · Mir${r.kind === "run" ? " · " + esc(short(r.setup)) : " · sweep"}</span>${going ? `<div class="bar"><i style="width:${Math.round((r.progress || 0) * 100)}%"></i></div>` : ""}`; }
+      list.append(a);
+    }
+  };
+  fetch("/api/sim/store").then((r) => r.json()).then((s) => { store = s; render(); }).catch(() => {});
+  $("#hs-filters").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; filter = b.dataset.f; for (const x of $("#hs-filters").children) x.classList.toggle("on", x === b); render(); };
+  $("#hs-fold").onclick = () => setSide(true);
+  window.WWHistory = { add: (q, inv) => { store.history = [...(store.history || []).filter((h) => h.q !== q), { q, inv, at: Date.now() / 1000 }]; render(); } };
 })();
-
-// "?" on the start screen: notes with arrows over the search bar, FAQ and the four apps. FAQ and Simulation stand out.
-(function homeHelp() {
-  const btn = $("#home-help"), tip = $("#home-tip");
-  if (!btn) return;
-  let layer = null;
-  const NOTES = [
-    ["#faq", "Not sure what to ask?", "Click FAQ for three questions that show off the charts.", false, "above-right"],
-    ['.tile[href="/simulation"]', "Simulation", "Walk through the 1997 Mir fire, rebuilt in 3D.", true, "row"],
-    [".composer form", "Ask", "Type a question about fire in space and press Enter. Every answer cites NASA's papers and flight tests.", false, "above-left"],
-    ['.tile[href="/lab"]', "Lab", "Every flight test as a dot. Click one to replay its flame.", false, "row"],
-    ['.tile[href="/investigations"]', "Paper", "The papers and reports, ranked for your mission.", false, "row"],
-    ['.tile[href="/gaps"]', "Knowledge gaps", "What no test has covered yet.", false, "row"],
-  ];
-  let top = null;
-  function close() { layer?.remove(); top?.remove(); layer = top = null; document.body.classList.remove("hh-open"); btn.textContent = "?"; btn.classList.remove("on"); btn.setAttribute("aria-expanded", "false"); if (tip) tip.hidden = false; }
-  function open() {
-    close();
-    layer = document.createElement("div"); layer.id = "home-layer";
-    top = document.createElement("div"); top.id = "home-top"; document.body.classList.add("hh-open");
-    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("width", innerWidth); svg.setAttribute("height", innerHeight);
-    svg.innerHTML = `<defs><marker id="hh-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff9a4d"/></marker>
-      <marker id="hh-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="rgba(255,255,255,.55)"/></marker></defs>`;
-    top.append(svg); document.body.append(layer, top);
-    const dock = $(".dock").getBoundingClientRect(), row = NOTES.filter((n) => n[4] === "row"), rowW = Math.min(1100, innerWidth - 80), slot = rowW / row.length;
-    NOTES.forEach(([sel, title, text, hot, where]) => {
-      const el = document.querySelector(sel); if (!el) return;
-      const r = el.getBoundingClientRect();
-      const ring = document.createElement("div"); ring.className = "hh-ring" + (hot ? " hot" : "");
-      Object.assign(ring.style, { left: r.left - 6 + "px", top: r.top - 6 + "px", width: r.width + 12 + "px", height: r.height + 12 + "px", borderRadius: sel === ".composer form" || sel === "#faq" ? "999px" : "20px" });
-      const card = document.createElement("div"); card.className = "hh-card" + (hot ? " hot" : "");
-      card.innerHTML = `${hot ? '<span class="hh-star">Try this</span>' : ""}<b></b><p></p>`; card.querySelector("b").textContent = title; card.querySelector("p").textContent = text;
-      top.append(ring, card);
-      const w = card.offsetWidth, h = card.offsetHeight;
-      let x, y, tx, ty;
-      if (where === "row") { const i = row.findIndex((n) => n[0] === sel); x = (innerWidth - rowW) / 2 + slot * i + (slot - w) / 2; y = dock.top - 70 - h - (hot ? 12 : 0); tx = r.left + r.width / 2; ty = r.top - 8; }
-      else if (where === "above-right") { x = Math.min(innerWidth - w - 20, r.right - w * .35); y = r.top - h - 70; tx = r.left + r.width / 2; ty = r.top - 8; }
-      else { x = r.left + 10; y = r.top - h - 54; tx = r.left + 90; ty = r.top - 8; }
-      card.style.left = x + "px"; card.style.top = y + "px";
-      const sx = x + w / 2, sy = y + h + 4, path = document.createElementNS(NS, "path");
-      path.setAttribute("d", `M${sx},${sy} C${sx},${(sy + ty) / 2} ${tx},${(sy + ty) / 2} ${tx},${ty}`);
-      path.setAttribute("class", hot ? "hot" : ""); path.setAttribute("marker-end", hot ? "url(#hh-a)" : "url(#hh-b)"); svg.append(path);
-    });
-    layer.onclick = close;
-    btn.textContent = "×"; btn.classList.add("on"); btn.setAttribute("aria-expanded", "true"); if (tip) tip.hidden = true;
-  }
-  btn.onclick = (e) => { e.stopPropagation(); layer ? close() : open(); };
-  tip?.addEventListener("click", open);
-  addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
-  addEventListener("resize", () => { if (layer) open(); });
-  new MutationObserver(() => { if (!document.getElementById("empty")) close(); }).observe(document.body, { childList: true, subtree: true });
+// Start screen: the example chips fill the bar and ask; the Mir card goes to the fly-in, carrying a typed question into Main's chat.
+(function start() {
+  const chips = $("#start-chips"); if (!chips) return;
+  chips.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; $("#q").value = b.dataset.q; ask(); };
+  $("#env-mir").onclick = (e) => { const q = $("#q").value.trim(); if (q) { e.preventDefault(); location.href = "/mir/flyin?q=" + encodeURIComponent(q); } };
 })();
 
 async function init() {
@@ -568,7 +570,7 @@ async function init() {
   }
   syncScope();
   // /?ask=... (the "Back to your question" button on the other pages): ask it again; a saved answer replays at once
-  const again = new URLSearchParams(location.search).get("ask");
+  const again = new URLSearchParams(location.search).get("ask") || new URLSearchParams(location.search).get("q");
   if (again) { history.replaceState(null, "", location.pathname); $("#q").value = again; ask(); }
   fetch("/api/answer-eval").then(r => r.json()).then(q => {
     const cells = [];
@@ -604,7 +606,7 @@ function setSide(folded) {
   window.dispatchEvent(new Event("resize"));  // charts re-fit to the new width
 }
 $("#side-toggle").onclick = () => setSide(!document.body.classList.contains("side-folded"));
-setSide(true);   // the Ask page has no left panel any more; its controls stay in the page, hidden, at their defaults
+try { setSide(localStorage.getItem("ww-side") === "folded"); } catch { setSide(false); }   // the left panel is the History sidebar
 $("#inv").onchange = syncScope;
 $("#tests").onchange = () => { savePrefs(); syncScope(); };
 
@@ -682,6 +684,8 @@ async function ask() {
 
   const inv = $("#inv").value, tests = $("#tests").checked, t0 = performance.now();
   try { localStorage.setItem("ww-last-q", JSON.stringify({ q: question, inv: inv || "", at: Date.now() })); } catch {}
+  fetch("/api/sim/history", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: question, inv: inv || null }) }).catch(() => {});
+  window.WWHistory?.add(question, inv || "");
   document.getElementById("ww-back")?.remove();
   const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const turn = document.createElement("section");
