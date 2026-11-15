@@ -33,6 +33,9 @@
 .mir-badge.out { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .mir-badge.relit { color: var(--fire); background: var(--fire-soft); }
 .mir-badge.reduced { color: var(--reduced); background: color-mix(in srgb, var(--reduced) 12%, transparent); }
+.mir-badge.reached { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.mir-badge.partial { color: var(--reduced); background: color-mix(in srgb, var(--reduced) 12%, transparent); }
+.mir-badge.missed { color: var(--fire); background: var(--fire-soft); }
 .mir-badge.none { color: var(--muted); background: var(--sunk); }
 .mir-badge.pending { color: var(--faint); background: var(--sunk); }
 .mir-badge.mock { color: #0b0c10; background: #ffc65c; }

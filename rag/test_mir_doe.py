@@ -111,3 +111,13 @@ def test_viewer_resets_quantity_and_time_for_a_new_run():
     assert "FLOW.id !== name" in tpl and "FLOW.frame = 0" in tpl
     # playback bar is its own element, pinned to the bottom edge in embed mode
     assert 'id="playbar"' in tpl and "html.embed .playbar" in tpl and "bottom: max(12px" in tpl
+
+
+def test_outcome_badge_is_the_agent_at_the_flame_and_ranks_by_it():
+    """D3: badge words from the CO2 agent at the flame, never "put out"; rows best first by that agent, then crew CO2."""
+    assert 'reached: "Agent reached flame", partial: "Partial", missed: "Missed"' in JS
+    assert "Put out" not in JS and "No effect" not in JS
+    assert "const AGENT_REACHED = 0.20, AGENT_PARTIAL = 0.05" in JS
+    sort = JS[JS.index("function sortRows()"):JS.index("const posLabel")]
+    assert "a.d.atJet" in sort and "a.d.co2x" in sort and sort.index("atJet") < sort.index("co2x")
+    assert "No discharge" in JS     # the control row's badge

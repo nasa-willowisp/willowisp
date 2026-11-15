@@ -8,8 +8,9 @@
   const esc = SimState.esc;
   const params = new URLSearchParams(location.search);
 
-  const OUTCOME = { out: "Put out", relit: "Knocked down, re-lit", reduced: "Reduced", none: "No effect" };
-  const OUTCOME_RANK = { out: 0, relit: 1, reduced: 2, none: 3 };
+  // Outcome badge (desk decision D3): the peak CO2 agent at the flame (flame_base probe, during the discharge).
+  const OUTCOME = { reached: "Agent reached flame", partial: "Partial", missed: "Missed" };
+  const AGENT_REACHED = 0.20, AGENT_PARTIAL = 0.05;   // FLEX CO2 level; 5-20 % is partial
   const FACTOR_NAME = {
     atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", ext_position: "Spot",
     ext_agent: "Agent", ext_flow_l_s: "Flow", discharge_start_s: "Burst starts",
@@ -125,8 +126,9 @@
     if (!d.done) return d;
     d.control = !e;
     const start = e ? e.start_s : null;
-    d.outcome = m.outcome !== undefined ? m.outcome : null;
-    if (m.outcome === undefined && e && m.t_out_after_discharge_s != null) d.outcome = m.reignited_s != null ? "relit" : "out";
+    d.atJet = m.flame_base_max_agent;
+    d.outcome = m.outcome in OUTCOME ? m.outcome : null;   // library value; else from the agent at the flame, none if unknown
+    if (!d.outcome && e && num(d.atJet)) d.outcome = d.atJet >= AGENT_REACHED ? "reached" : d.atJet >= AGENT_PARTIAL ? "partial" : "missed";
     d.knock = m.knockdown_pct;
     if (d.knock === undefined && e && control && lr.series && control.series) {
       const a = meanWindow(lr.series.hrr, start, start + 60), c = meanWindow(control.series.hrr, start, start + 60);
@@ -140,28 +142,26 @@
     if (d.co2x === undefined && d.control && num(m.core_hatch_max_co2)) d.co2x = 0;   // the control is the reference: no excess over itself
     d.soyuzVis = m.soyuz_hatch_min_vis_m;
     d.hrr = m.mean_hrr_after_discharge_kw;
-    d.atJet = m.flame_base_max_agent;
     d.hasRun = !!e;
     return d;
   }
 
-  // done runs best first (outcome, then knock-down), then runs not done, then missing combinations, the control last
+  // done runs best first (agent at the flame, then least crew CO2), then runs not done, then missing combinations, the control last
   function sortRows() {
     const tier = (r) => (r.combo ? 2 : r.d.control ? 3 : r.d.done ? 0 : 1);   // the control row is pinned last
     rows.sort((a, b) => {
       if (tier(a) !== tier(b)) return tier(a) - tier(b);
-      const ra = a.d.outcome in OUTCOME_RANK ? OUTCOME_RANK[a.d.outcome] : 9;
-      const rb = b.d.outcome in OUTCOME_RANK ? OUTCOME_RANK[b.d.outcome] : 9;
-      if (ra !== rb) return ra - rb;
-      const ka = num(a.d.knock) ? a.d.knock : -1, kb = num(b.d.knock) ? b.d.knock : -1;
-      return kb - ka;
+      const ja = num(a.d.atJet) ? a.d.atJet : -1, jb = num(b.d.atJet) ? b.d.atJet : -1;
+      if (ja !== jb) return jb - ja;
+      const ca = num(a.d.co2x) ? a.d.co2x : 9, cb = num(b.d.co2x) ? b.d.co2x : 9;
+      return ca - cb;
     });
   }
 
   const posLabel = (r) => cols.map((k) => levelText(k, runValue(r, k))).join(" · ") || r.label || r.id;
-  const best = () => rows.find((r) => !r.combo && r.d.done && !r.d.control && r.d.outcome in OUTCOME_RANK) || rows.find((r) => !r.combo && r.d.done && !r.d.control);
+  const best = () => rows.find((r) => !r.combo && r.d.done && !r.d.control && r.d.outcome in OUTCOME) || rows.find((r) => !r.combo && r.d.done && !r.d.control);
   const soyuzMark = (d) => (num(d.soyuzVis) ? (d.soyuzVis >= 3 ? `<span class="doe-mark-ok" title="min ${d.soyuzVis} m">&#10003;</span>` : `<span class="doe-mark-no" title="min ${d.soyuzVis} m">&#10007;</span>`) : "");
-  const outBadge = (d) => (d.outcome in OUTCOME ? `<span class="mir-badge ${d.outcome}">${OUTCOME[d.outcome]}</span>` : "");
+  const outBadge = (d) => (d.control ? `<span class="mir-badge none">No discharge</span>` : d.outcome in OUTCOME ? `<span class="mir-badge ${d.outcome}">${OUTCOME[d.outcome]}</span>` : "");
   // above or below the FLEX limit (the agent value at the lowest-O2 FLEX test), from the run's agent at the jet
   const vsFlex = (d) => (flexPct != null && num(d.atJet) ? (d.atJet * 100 >= flexPct ? "above" : "below") : "");
 
@@ -200,7 +200,7 @@
       if (r.combo || !show) {
         h += `<td colspan="${6 + (withJet ? 2 : 0)}" style="color:var(--faint)">${r.status === "failed" ? "failed" : "not simulated yet"}</td>`;
       } else {
-        h += `<td>${d.control ? "control" : outBadge(d) || '<span class="mir-badge none">–</span>'}</td>` +
+        h += `<td>${outBadge(d) || '<span class="mir-badge none">–</span>'}</td>` +
           `<td class="num">${num(d.hrr) ? d.hrr.toFixed(1) : ""}</td>` +
           `<td class="num">${num(d.agentKg) ? d.agentKg.toFixed(2) : ""}</td>` +
           (withJet ? `<td class="num">${num(d.atJet) ? d.atJet.toFixed(2) : ""}</td><td>${vsFlex(d)}</td>` : "") +

@@ -16,7 +16,8 @@ else simulation/mir/geometry_v41, which has no runs). The run list comes from
 Status per run: "done" when the .out / run.log has "STOP: FDS completed successfully";
 "running" / "failed" otherwise (see run_status); "pending" when there is no run folder with CSVs.
 Every done run with a discharge also gets derived metrics (see add_derived): knockdown_mean_hrr_kw,
-knockdown_pct, min_hrr_after_discharge_kw, crew_co2_excess and outcome. Flow files listed in
+knockdown_pct, min_hrr_after_discharge_kw, crew_co2_excess and outcome (reached / partial / missed, from the
+agent at the flame). Flow files listed in
 <geo>/viewer/flow/index.json (or --flow DIR/index.json) for these run ids are copied to <out>/viewer/flow/, and then the v4.1
 viewer page (geometry_v41/make_viewer.py) is written to <out>/viewer/index.html, because the router
 serves flow files only next to the page it serves; with no flow files no page is written and the
@@ -214,6 +215,19 @@ def _window_mean(series, a, b):
     return area / (b - a)
 
 
+# Outcome badge (desk decision D3): the CO2 agent fraction that reached the flame (flame_base probe, discharge
+# start to discharge end + 10 s). HRR is not used: it sits inside the control's own noise in the ext360 runs.
+AGENT_REACHED = 0.20   # FLEX CO2 level: "reached"
+AGENT_PARTIAL = 0.05   # 5-20 %: "partial"; below: "missed"
+
+
+def outcome_of(agent_at_flame):
+    """"reached" | "partial" | "missed" from the peak agent fraction at the flame; None when it is not known."""
+    if agent_at_flame is None:
+        return None
+    return "reached" if agent_at_flame >= AGENT_REACHED else "partial" if agent_at_flame >= AGENT_PARTIAL else "missed"
+
+
 def add_derived(runs, fire_end):
     """Add outcome / knockdown metrics (in place) to every done run that has a discharge.
 
@@ -243,15 +257,7 @@ def add_derived(runs, fire_end):
             m["knockdown_pct"] = None
         c_co2, o_co2 = (ctl["metrics"].get("core_hatch_max_co2") if ctl else None), m.get("core_hatch_max_co2")
         m["crew_co2_excess"] = round(o_co2 - c_co2, 4) if c_co2 is not None and o_co2 is not None else None
-        out, back = m.get("t_out_after_discharge_s"), m.get("reignited_s")
-        if out is not None and back is None:
-            m["outcome"] = "out"
-        elif out is not None:
-            m["outcome"] = "relit"
-        elif (m["knockdown_pct"] or 0) >= 0.2:
-            m["outcome"] = "reduced"
-        else:
-            m["outcome"] = "none"
+        m["outcome"] = outcome_of(m.get("flame_base_max_agent"))
 
 
 # ---------------------------------------------------------------- real (run folders)

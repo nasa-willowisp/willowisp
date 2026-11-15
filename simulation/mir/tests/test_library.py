@@ -322,12 +322,11 @@ def test_mock_derived_consistent():
         if not r["params"]["ext"]:
             assert m["outcome"] is None, r["id"]
             continue
-        t_out, back = m["t_out_after_discharge_s"], m.get("reignited_s")
-        want = ("out" if back is None else "relit") if t_out is not None else (
-            "reduced" if (m["knockdown_pct"] or 0) >= 0.2 else "none")
+        a = m["flame_base_max_agent"]
+        want = "reached" if a >= 0.20 else "partial" if a >= 0.05 else "missed"
         assert m["outcome"] == want, r["id"]
         assert 0 <= m["knockdown_pct"] <= 1 and m["min_hrr_after_discharge_kw"] >= 0
-    assert {r["metrics"]["outcome"] for r in IDX["runs"]} >= {None, "out", "none"}
+    assert {r["metrics"]["outcome"] for r in IDX["runs"]} >= {None, "reached", "partial", "missed"}
 
 
 def test_export_mock_idempotent(tmp_path):
@@ -389,7 +388,7 @@ def test_export_v41_from_run_folders(tmp_path):
     assert st["ext360_P7"] == "pending" and L.get_run(d, "ext360_P7")["metrics"] == {}
     p1 = L.get_run(d, "ext360_P1")
     m = p1["metrics"]
-    assert m["t_out_after_discharge_s"] == 10.0 and m["reignited_s"] is None and m["outcome"] == "out"
+    assert m["t_out_after_discharge_s"] == 10.0 and m["reignited_s"] is None and m["outcome"] == "partial"   # 5 % at the flame
     assert m["flame_base_max_agent"] == 0.05 and m["agent_kg"] == pytest.approx(0.723, abs=1e-3)
     assert m["core_hatch_max_co2"] == pytest.approx(0.005) and m["crew_co2_excess"] == pytest.approx(0.005)
     assert m["knockdown_pct"] > 0.8 and m["soyuz_hatch_vis_below_3m_s"] is not None
@@ -434,26 +433,30 @@ def _hrr_run(rid, group, series, ext=None, **metrics):
     return r
 
 
-def test_add_derived_outcomes():
-    flat = [[0, 0], [30, 20], [60, 20], [120, 20], [330, 20], [360, 0]]
-    ctl = _hrr_run("ext_control", "control", flat, core_hatch_max_co2=0.002)
-    relit = _hrr_run("ext_P1_CO2_q20", "extinguisher", [[0, 0], [30, 20], [60, 20], [62, 2], [90, 1.8], [100, 18],
-                     [330, 20], [360, 0]], ext=_ext("P1"), t_out_after_discharge_s=20.5, reignited_s=32.5,
-                     core_hatch_max_co2=0.055)
-    out = _hrr_run("o", "extinguisher", flat, ext=_ext("P2"), t_out_after_discharge_s=5.0, core_hatch_max_co2=0.003)
-    red = _hrr_run("r", "extinguisher", [[0, 0], [30, 20], [60, 20], [61, 10], [330, 10], [360, 0]], ext=_ext("P3"),
-                   core_hatch_max_co2=0.002)
-    none = _hrr_run("n", "extinguisher", flat, ext=_ext("P4"), core_hatch_max_co2=0.002)
-    runs = [ctl, relit, out, red, none]
-    X.add_derived(runs, {r["id"]: 330 for r in runs})
+@pytest.mark.parametrize("agent,want", [(0.358, "reached"), (0.20, "reached"), (0.199, "partial"), (0.05, "partial"),
+                                         (0.0499, "missed"), (0.0, "missed"), (None, None)])
+def test_outcome_badge_thresholds(agent, want):
+    """D3: CO2 agent at the flame (flame_base probe) >= 20 % reached, 5-20 % partial, < 5 % missed; no metric, no badge."""
+    flat = [[0, 0], [30, 20], [60, 20], [330, 20], [360, 0]]
+    ctl = _hrr_run("ext_control", "control", flat)
+    extra = {} if agent is None else {"flame_base_max_agent": agent}
+    r = _hrr_run("x", "extinguisher", flat, ext=_ext("P5"), **extra)
+    X.add_derived([ctl, r], {"ext_control": 330, "x": 330})
     assert ctl["metrics"]["outcome"] is None and "knockdown_pct" not in ctl["metrics"]
-    m = relit["metrics"]
-    assert m["outcome"] == "relit" and m["min_hrr_after_discharge_kw"] == 1.8
-    assert 0.2 < m["knockdown_pct"] < 0.6 and m["crew_co2_excess"] == pytest.approx(0.053)
-    assert out["metrics"]["outcome"] == "out"
-    assert red["metrics"]["outcome"] == "reduced" and red["metrics"]["knockdown_pct"] == pytest.approx(0.5, abs=0.02)
-    assert none["metrics"]["outcome"] == "none" and none["metrics"]["knockdown_pct"] == 0.0
-    assert none["metrics"]["knockdown_mean_hrr_kw"] == 20.0
+    assert r["metrics"]["outcome"] == want
+
+
+def test_outcome_ignores_hrr():
+    """HRR (knock-down, extinction) no longer decides the outcome; it is still reported."""
+    flat = [[0, 0], [30, 20], [60, 20], [330, 20], [360, 0]]
+    ctl = _hrr_run("ext_control", "control", flat)
+    out = _hrr_run("o", "extinguisher", flat, ext=_ext("P2"), t_out_after_discharge_s=5.0, flame_base_max_agent=0.01)
+    red = _hrr_run("r", "extinguisher", [[0, 0], [30, 20], [60, 20], [61, 10], [330, 10], [360, 0]], ext=_ext("P3"),
+                   flame_base_max_agent=0.3)
+    X.add_derived([ctl, out, red], {r: 330 for r in ("ext_control", "o", "r")})
+    assert out["metrics"]["outcome"] == "missed" and red["metrics"]["outcome"] == "reached"
+    assert red["metrics"]["knockdown_pct"] == pytest.approx(0.5, abs=0.02)
+    assert out["metrics"]["knockdown_mean_hrr_kw"] == 20.0
 
 
 def test_add_derived_without_control_and_not_done():
@@ -462,7 +465,7 @@ def test_add_derived_without_control_and_not_done():
     p["status"] = "pending"
     X.add_derived([r, p], {"x": 330})
     assert r["metrics"]["knockdown_pct"] is None and r["metrics"]["crew_co2_excess"] is None
-    assert r["metrics"]["outcome"] == "none" and p["metrics"] == {}
+    assert r["metrics"]["outcome"] is None and p["metrics"] == {}
 
 
 def test_moon_uses_cabin_control_fallback():

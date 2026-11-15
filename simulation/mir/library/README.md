@@ -180,16 +180,17 @@ of the same atmosphere, else the cabin `ext_control`, else none:
 
 | Key | Meaning |
 |---|---|
-| `outcome` | `"out"` (Put out) \| `"relit"` (Knocked down, re-lit) \| `"reduced"` (Reduced) \| `"none"` (No effect) \| `null` (run has no discharge) |
+| `outcome` | `"reached"` (Agent reached flame) \| `"partial"` (Partial) \| `"missed"` (Missed) \| `null` (run has no discharge, or no `flame_base_max_agent`: show no badge; the control reads "No discharge") |
 | `knockdown_mean_hrr_kw` | mean HRR over [start, start + 60 s], from `series.hrr` (time-weighted) |
 | `knockdown_pct` | `1 - knockdown_mean / control mean in the same window`, clipped to 0..1; `null` without a control |
 | `min_hrr_after_discharge_kw` | lowest HRR sample from discharge start to fire end |
 | `crew_co2_excess` | `core_hatch_max_co2` minus the control's (the fire's own CO2 removed); `null` without a control |
 
-Outcome rules, in this order: `out` if `t_out_after_discharge_s` is set and `reignited_s` is null;
-`relit` if both are set; `reduced` if `knockdown_pct >= 0.2`; otherwise `none`. Gate run
-(`ext_P1_CO2_q20`): `relit`, `knockdown_pct` 0.26, minimum 1.8 kW, so a short CO2 burst knocks the
-fire down but the oxygen candle's jet re-lights it, as Mir's crew saw.
+Outcome rule (desk decision D3): from `flame_base_max_agent`, the peak CO2 fraction at the flame base during
+the discharge: `reached` at >= 0.20 (the FLEX CO2 level), `partial` at 0.05 to < 0.20, `missed` below 0.05.
+HRR and temperature are not used (they sit inside the control's own noise); `knockdown_pct` etc. are still
+reported. The badge never says "put out". ext360 values: P5 0.36, P4 0.28 (reached), P1-P3 about 0.10 (partial),
+P6 and P7 0 (missed).
 
 One run from the mock (synthetic numbers; `series` cut to 3 of 40 points):
 
@@ -554,5 +555,5 @@ exist (shown here with the full library).
 |---|---|---|
 | No CORS on the standalone server | cross-origin dev pages cannot fetch | add `CORSMiddleware` for localhost origins in `make_app()`, or use a proxy |
 | No AIT/validity flag per run | a pre-AIT result would look like a valid extinction run | export `ait_c` from `runs/<id>/*.fds` into `params` |
-| `t_out` from any HRR sample below 2 kW | a 2-3 s dip reads as "out" (the `outcome` rule uses `reignited_s` to catch this as `relit`) | smooth HRR (5 s mean) in probes.py |
+| `t_out` from any HRR sample below 2 kW | a 2-3 s dip reads as "out" (`outcome` no longer depends on `t_out`) | smooth HRR (5 s mean) in probes.py |
 | Bundle not in git | prod shows mock data, `/mir/viewer/` has no 3-D results, and `/mir/flyin` skips to Main until a bundle is copied in | agree with Hyungju where prod runs and how `data/sim` gets there |

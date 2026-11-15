@@ -215,12 +215,12 @@
     }
   }
 
-  // Outcome classes (metrics.outcome): label, sort rank, badge class (mir.css), colour token.
+  // Outcome classes (metrics.outcome, desk decision D3: the CO2 agent at the flame): label, sort rank, badge class
+  // (mir.css), colour token. "No discharge" (the control) is not a class: it has no outcome.
   const OUTCOME = {
-    out: { label: "Put out", rank: 0, badge: "out", color: "--ok" },
-    relit: { label: "Knocked down, re-lit", rank: 1, badge: "relit", color: "--fire" },
-    reduced: { label: "Reduced", rank: 2, badge: "reduced", color: "--reduced" },
-    none: { label: "No effect", rank: 3, badge: "none", color: "--muted" },
+    reached: { label: "Agent reached flame", rank: 0, badge: "reached", color: "--ok" },
+    partial: { label: "Partial", rank: 1, badge: "partial", color: "--reduced" },
+    missed: { label: "Missed", rank: 2, badge: "missed", color: "--fire" },
   };
   const COLOR_FALLBACK = { "--ok": "#4cd08a", "--fire": "#ff7a3d", "--reduced": "#ffc65c", "--muted": "#8a8fa0" };
   function outcomeColor(key) {

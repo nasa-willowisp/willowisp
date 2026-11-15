@@ -105,24 +105,26 @@ process.stdout.write(JSON.stringify({expr}));
     return json.loads(out.stdout)
 
 
-def _row(rid, pos, outcome, knock, agent="CO2", status="done", fan=True, at=0.4, co2=0.05):
-    ext = None if pos is None else {"position": pos, "agent": agent, "flow_l_s": 20, "start_s": 60, "duration_s": 20}
-    return {"id": rid, "label": f"{pos} spot", "status": status,
-            "params": {"fan_on": fan, "ext": ext},
-            "metrics": {"outcome": outcome, "knockdown_pct": knock, "crew_co2_excess": co2,
-                        "flame_base_min_o2": 0.096, "flame_base_max_agent": at}}
+def _row(rid, pos, at, status="done", fan=True, co2=0.05, **extra):
+    """at = peak CO2 agent at the flame (flame_base probe); None = the metric is missing."""
+    ext = None if pos is None else {"position": pos, "agent": "CO2", "flow_l_s": 20, "start_s": 60, "duration_s": 20}
+    m = {"crew_co2_excess": co2, "flame_base_min_o2": 0.096}
+    if at is not None:
+        m["flame_base_max_agent"] = at
+    return {"id": rid, "label": f"{pos} spot", "status": status, "params": {"fan_on": fan, "ext": ext},
+            "metrics": {**m, **extra}}
 
 
 ROWS = [
-    _row("ext_control", None, None, None),
-    _row("a", "P1", "relit", 0.5),
-    _row("b", "P3", "out", 0.9),
-    _row("c", "P4", "out", 0.95),
-    _row("d", "P6", "reduced", 0.3),
-    _row("e", "P2", "out", 0.99, status="running"),
-    _row("f", "P5", "none", 0.0, at=0.30),
-    _row("g", "P7", "none", 0.0, at=0.10),
-    _row("h", "P2", "none", 0.0, at=0.30, co2=0.02),
+    _row("ext_control", None, None),
+    _row("a", "P1", 0.10),
+    _row("b", "P3", 0.12),
+    _row("c", "P4", 0.28),
+    _row("d", "P6", 0.0),
+    _row("e", "P2", 0.40, status="running"),
+    _row("f", "P5", 0.30),
+    _row("g", "P7", 0.02),
+    _row("h", "P2", 0.30, co2=0.02),
 ]
 
 
@@ -133,8 +135,8 @@ def _html(d="", sel=None, rows=ROWS, ev="{flex, bass, saffire}", combos="[]"):
 @need_node
 def test_runs_rank_best_first_then_not_done_then_the_control_last():
     ids = _node(f"D.rankRuns({json.dumps(ROWS)}).map(r => r.id)")
-    # outcome, then knock-down, then agent at the jet, then least crew CO2
-    assert ids == ["c", "b", "a", "d", "h", "f", "g", "e", "ext_control"]
+    # agent at the flame, then least crew CO2
+    assert ids == ["h", "f", "c", "b", "a", "g", "d", "e", "ext_control"]
 
 
 @need_node
@@ -149,7 +151,7 @@ def test_default_factors_are_none_plus_p1_to_p7_at_the_fixed_settings():
 def test_each_run_sits_beside_its_evidence_with_links():
     h = _html()
     assert h.count('class="db-run') == 9 and h.count('class="rk">1<') == 1
-    assert h.index('id="run-c"') < h.index('id="run-b"') < h.index('id="run-a"')    # best first
+    assert h.index('id="run-c"') < h.index('id="run-b"') < h.index('id="run-a"')    # best first (28, 12, 10 %)
     assert h.count("/lab?d=saffire#I-S1") == 7                      # every extinguisher run shows the fan tests (7 done runs)
     assert "/tower/PSI-69" in h and "/lab?d=psi-69#C04H101_20110817" in h and "/lab?d=psi-26#" in h
     assert 'class="db-run ctl"' in h and "reference run, no extinguisher" in h
@@ -191,9 +193,9 @@ def test_selected_run_is_highlighted_and_unknown_d_shows_everything():
 
 @need_node
 def test_negative_crew_co2_excess_is_not_shown_with_a_plus():
-    h = _html(rows=[_row("n", "P1", "out", 0.9, co2=-0.0014)])
+    h = _html(rows=[_row("n", "P1", 0.4, co2=-0.0014)])
     assert "-0.1 %" in h and "+-0.1" not in h
-    assert "+5.0 %" in _html(rows=[_row("p", "P1", "out", 0.9, co2=0.05)])
+    assert "+5.0 %" in _html(rows=[_row("p", "P1", 0.4, co2=0.05)])
 
 
 @need_node
@@ -253,3 +255,24 @@ def test_links_keep_the_sweep_setup_and_selection_only():
     assert got[0] == "/mir/doe?f=eyJ4IjpbMV19&s=SET&sel=b"
     assert got[1] == "/mir/doe?f=F&s=SET&sel=c"
     assert got[2] == "/tower/PSI-69" and got[3] is None
+
+
+@need_node
+@pytest.mark.parametrize("at,label", [(0.358, "Agent reached flame"), (0.20, "Agent reached flame"), (0.199, "Partial"),
+                                       (0.05, "Partial"), (0.0499, "Missed"), (0.0, "Missed")])
+def test_outcome_badge_thresholds(at, label):
+    assert _node(f"D.outcomeOf({json.dumps(_row('x', 'P5', at))})") == {"Agent reached flame": "reached", "Partial": "partial", "Missed": "missed"}[label]
+    card = _html(rows=[_row("x", "P5", at)])
+    badges = re.findall(r'<span class="mir-badge [^"]*">([^<]*)</span>', card)
+    assert badges == [label]                                          # one badge, never "put out"
+
+
+@need_node
+def test_outcome_badge_control_and_missing_metric():
+    assert _node(f"D.outcomeOf({json.dumps(_row('x', 'P5', None))})") is None
+    assert '<span class="mir-badge ' not in _html(rows=[_row("x", "P5", None)])       # no metric, no badge
+    ctl = _html(rows=[_row("ext_control", None, None)])
+    assert ">No discharge</span>" in ctl
+    # an outcome from the library wins over nothing, an old-vocabulary one is ignored in favour of the agent
+    assert _node(f"D.outcomeOf({json.dumps(_row('x', 'P5', 0.4, outcome='missed'))})") == "missed"
+    assert _node(f"D.outcomeOf({json.dumps(_row('x', 'P5', 0.4, outcome='out'))})") == "reached"

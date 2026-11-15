@@ -19,8 +19,9 @@
   const SAFFIRE_FLOW = ["II-2-5", "II-2-6", "I-S1", "III-S1"];       // SIBAL concurrent at 20 vs 25 cm/s
   const TOWER = { flex: "/tower/PSI-69" };                            // the only study here with a Tower page
   const LAB = { flex: "/lab?d=psi-69", bass: "/lab?d=psi-26", saffire: "/lab?d=saffire" };
-  const OUTCOME = { out: "Put out", relit: "Knocked down, re-lit", reduced: "Reduced", none: "No effect" };
-  const OUTCOME_RANK = { out: 0, relit: 1, reduced: 2, none: 3 };
+  // Outcome badge (desk decision D3): the peak CO2 agent at the flame (flame_base probe, during the discharge).
+  const OUTCOME = { reached: "Agent reached flame", partial: "Partial", missed: "Missed" };
+  const AGENT_REACHED = 0.20, AGENT_PARTIAL = 0.05;   // FLEX CO2 level; 5-20 % is partial
   const DATASETS = { "psi-69": "flex", "psi-26": "bass", "saffire": "saffire" };
   const FILTERS = [["", "All"], ["psi-69", "FLEX PSI-69"], ["psi-26", "BASS PSI-26"], ["saffire", "Saffire PSI-98–100"]];
   // the default sweep: every spot plus the control, at the fixed settings (SimState.FIXED)
@@ -40,22 +41,21 @@
     return out;
   }
 
+  // metrics.outcome from the library, else derived from the agent at the flame; null (no badge) when the metric is missing.
   function outcomeOf(row) {
     const m = row.metrics || {};
-    if (m.outcome !== undefined) return m.outcome;
-    if (m.t_out_after_discharge_s != null) return m.reignited_s != null ? "relit" : "out";
-    return null;
+    if (m.outcome in OUTCOME) return m.outcome;
+    if (!(row.params && row.params.ext) || !num(m.flame_base_max_agent)) return null;
+    return m.flame_base_max_agent >= AGENT_REACHED ? "reached" : m.flame_base_max_agent >= AGENT_PARTIAL ? "partial" : "missed";
   }
 
-  // Runs with an extinguisher, best first: outcome, then knock-down, then the agent reaching the jet, then the least crew CO2.
-  // Runs not done follow; the control (no extinguisher) is pinned last.
+  // Runs with an extinguisher, best first: the agent at the flame, then the least crew CO2 (a run without the agent
+  // metric follows). Runs not done follow; the control (no extinguisher) is pinned last.
   function rankRuns(rows) {
     const ext = (r) => !!(r.params && r.params.ext);
     const tier = (r) => (!ext(r) ? 2 : r.status === "done" ? 0 : 1);
-    const rank = (r) => { const o = outcomeOf(r); return o in OUTCOME_RANK ? OUTCOME_RANK[o] : 9; };
     const m = (r, k, d) => { const v = (r.metrics || {})[k]; return num(v) ? v : d; };
     return (rows || []).slice().sort((a, b) => tier(a) - tier(b) || (tier(a) ? 0 :
-      rank(a) - rank(b) || m(b, "knockdown_pct", -1) - m(a, "knockdown_pct", -1) ||
       m(b, "flame_base_max_agent", -1) - m(a, "flame_base_max_agent", -1) || m(a, "crew_co2_excess", 9) - m(b, "crew_co2_excess", 9)));
   }
 
@@ -195,7 +195,7 @@
       const rk = isExt && done ? ++n : "";
       if (!done) { h += `<article class="db-run miss" id="run-${esc(r.id)}"><div class="db-main"><div class="db-h"><span class="rk"></span><b>${esc(posText(r))}</b><span class="db-none">not simulated yet</span></div></div></article>`; continue; }
       h += `<article class="db-run${isExt ? "" : " ctl"}${r.id === sel ? " sel" : ""}" id="run-${esc(r.id)}"><div class="db-main"><div class="db-h"><span class="rk">${rk}</span><b>${isExt ? esc(posText(r)) : "none (control)"}</b>` +
-        (o in OUTCOME ? `<span class="mir-badge ${o}">${OUTCOME[o]}</span>` : "") + `</div><div class="db-nums">${numsHtml(r)}</div></div>` +
+        (!isExt ? `<span class="mir-badge none">No discharge</span>` : o in OUTCOME ? `<span class="mir-badge ${o}">${OUTCOME[o]}</span>` : "") + `</div><div class="db-nums">${numsHtml(r)}</div></div>` +
         (isExt ? `<div class="db-evs">${evidenceHtml(r, evx, d)}</div>` : `<div class="db-evs"><div class="db-none">reference run, no extinguisher</div></div>`) + `</article>`;
     }
     for (const c of combos || []) h += `<article class="db-run miss"><div class="db-main"><div class="db-h"><span class="rk"></span><b>${esc(c.ext_position == null ? "none" : c.ext_position)}</b><span class="db-none">not simulated yet</span></div></div></article>`;

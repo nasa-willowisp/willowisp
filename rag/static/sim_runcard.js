@@ -10,33 +10,39 @@
 //                                                   (HRR and energy, mass flows, probes, domain mass).
 //   SimRunCard.ySeries(run)                         [{id, label, unit, key, scale}] for the series the run carries
 //   SimRunCard.notSimulated(host, settingText)      "<settingText> not simulated yet", nothing else
-//   SimRunCard.outcomeOf(run)                       "out" | "relit" | "reduced" | "none" | null
+//   SimRunCard.outcomeOf(run)                       "reached" | "partial" | "missed" | null (control, or no agent-at-flame metric)
 (function () {
   "use strict";
   const esc = SimState.esc;
   const DASH = "–";
   const TRACER = "Candle O₂ is a tracer and does not feed the flame: a best case for the extinguisher.";
 
-  // metrics.outcome when present, else derived from the timing metrics (null = unknown).
+  // Outcome badge (desk decision D3): the peak CO2 agent at the flame during the discharge (flame_base probe).
+  // metrics.outcome when the library gave one, else derived from flame_base_max_agent; null = no badge.
+  const AGENT_REACHED = 0.20, AGENT_PARTIAL = 0.05;   // FLEX CO2 level; 5-20 % is partial
   function outcomeOf(run) {
     const m = run.metrics || {}, ext = run.params && run.params.ext;
-    if (m.outcome != null) return m.outcome;
     if (!ext) return null;
-    if (m.t_out_after_discharge_s != null) return m.reignited_s != null ? "relit" : "out";
-    if (m.mean_hrr_after_discharge_kw != null) return m.mean_hrr_after_discharge_kw < 0.5 * (run.params.hrr_kw || 20) ? "reduced" : "none";
-    return null;
+    if (m.outcome in SimState.OUTCOME) return m.outcome;
+    const a = m.flame_base_max_agent;
+    if (typeof a !== "number" || !isFinite(a)) return null;
+    return a >= AGENT_REACHED ? "reached" : a >= AGENT_PARTIAL ? "partial" : "missed";
   }
 
   const fin = (v) => typeof v === "number" && isFinite(v);
   const fmt = (v, d, unit, scale) => (fin(v) ? (v * (scale || 1)).toFixed(d) + " " + unit : DASH);
   const tile = (k, v) => `<div><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
 
+  // Crew-side temperature (desk decision D4): the hottest the module centre and the core hatch get, not the flame.
+  const tempPair = (a, b) => (fin(a) || fin(b) ? (fin(a) ? Math.round(a) : DASH) + " / " + (fin(b) ? Math.round(b) : DASH) + " °C" : DASH);
+
   function tiles(run) {
     const m = run.metrics || {}, ext = run.params && run.params.ext;
     const head = ext
-      ? tile("Knock-down", fmt(m.knockdown_pct, 0, "%", 100)) + tile("Agent used", fmt(m.agent_kg, 2, "kg"))
+      ? tile("CO₂ agent at the flame", fmt(m.flame_base_max_agent, 0, "%", 100)) + tile("Agent used", fmt(m.agent_kg, 2, "kg"))
       : tile("Peak fire size", fmt(m.peak_hrr_kw, 1, "kW"));
     return head +
+      tile("Max T module centre / core hatch", tempPair(m.module_center_max_temp_c, m.core_hatch_max_temp_c)) +
       tile("Crew CO₂ at core hatch", fmt(m.core_hatch_max_co2, 2, "%", 100)) +
       tile("Crew O₂ at core hatch", fmt(m.core_hatch_min_o2, 1, "%", 100)) +
       tile("Soyuz-hatch visibility", fmt(m.soyuz_hatch_min_vis_m, 1, "m"));
@@ -137,7 +143,7 @@
 
   function head(opts) {
     const run = opts.run, ext = run.params && run.params.ext;
-    const out = outcomeOf(run), o = SimState.OUTCOME[out];
+    const out = outcomeOf(run), o = out && SimState.OUTCOME[out];
     const badge = !ext ? `<span class="mir-badge none">No discharge</span>`
       : o ? `<span class="mir-badge ${o.badge}">${esc(o.label)}</span>` : "";
     return `<div class="mir-row">${badge}${opts.mock ? '<span class="mir-badge mock">Synthetic data</span>' : ""}</div>
