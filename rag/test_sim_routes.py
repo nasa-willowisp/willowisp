@@ -188,6 +188,9 @@ def test_nearest_uvw_point_not_cached(empty_env):
 @pytest.mark.parametrize("pos,needle", [
     ({"u": 0, "v": 0, "w": 0}, "open air"),
     ({"u": 50, "v": 0, "w": 0}, "outside"),
+    ({"u": 1e308, "v": 0, "w": 0}, "outside"),
+    ({"u": -0.1, "v": 0.2, "w": 0, "aim": "-y"}, "candle's own cell"),
+    ({"u": -0.3, "v": -0.2, "w": 0, "aim": "+y"}, "blows into"),
     ({"u": 0, "v": 1, "w": 0, "aim": "sideways"}, "aim"),
     ({"u": 0, "v": 1}, "w"),
 ])

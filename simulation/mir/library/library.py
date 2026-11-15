@@ -182,7 +182,10 @@ def _canon_position(v):
 # ---------------------------------------------------------------- positions (v4.1 geometry)
 def _cell(g, xyz):
     o, dx = g["origin"], g["dx"]
-    return tuple(int((xyz[a] - o[a]) // dx) for a in range(3))
+    try:
+        return tuple(int((xyz[a] - o[a]) // dx) for a in range(3))
+    except OverflowError:   # a coordinate like 1e308 floors to infinity
+        raise ValueError(f"ext_position {list(xyz)} is outside the computational grid") from None
 
 
 def _centre(g, cell):

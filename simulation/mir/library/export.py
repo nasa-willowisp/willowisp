@@ -253,6 +253,8 @@ def add_derived(runs, fire_end):
 # ---------------------------------------------------------------- real (run folders)
 def read_csv(path):
     rows = list(csv.reader(open(path, encoding="utf-8", errors="replace")))
+    if len(rows) < 2:   # FDS has just created the file: no header yet
+        return [], []
     head = [h.strip() for h in rows[1]]
     data = []
     for r in rows[2:]:
