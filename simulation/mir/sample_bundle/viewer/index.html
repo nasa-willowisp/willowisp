@@ -793,12 +793,9 @@ const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5
   // 3D marker: group origin at the nozzle tip, local +Y = aim
   const red = new THREE.MeshStandardMaterial({ color: '#c92a2a', roughness: 0.6, metalness: 0.1 });
   const marker = new THREE.Group(); scene.add(marker);
-  // a fixed automatic outlet (Goal A), not a hand-held bottle: a pipe feeding a discharge head with a red valve
-  const pipeM = new THREE.MeshStandardMaterial({ color: '#9aa3ab', roughness: 0.35, metalness: 0.7 });
-  const headM = new THREE.MeshStandardMaterial({ color: '#2b2f33', roughness: 0.5, metalness: 0.4 });
-  const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.45, 12), pipeM); bottle.position.y = -(0.12 + 0.225);
-  const valve = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), red); valve.position.y = -0.2; marker.add(valve);
-  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.025, 0.12, 20), headM); nozzle.position.y = -0.06;
+  // the extinguisher: a red bottle with its nozzle (Eric: more intuitive than the fixed-outlet head)
+  const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.45, 28), red); bottle.position.y = -(0.12 + 0.225);
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 20), red); nozzle.position.y = -0.06;
   // the jet arrow: 0.5 m orange by default; mir:setJet makes its length follow the flow and its colour the agent
   const jetArr = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0), 0.5, 0xe8590c, 0.1, 0.06);
   marker.add(bottle, nozzle, jetArr);
