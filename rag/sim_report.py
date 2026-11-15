@@ -94,19 +94,29 @@ def describe_place(xyz, aim) -> dict:
 
 
 def best_of(runs: list) -> dict | None:
-    """The best place among the runs: a run that put the fire out (soonest) wins; else the lowest mean heat release after
-    discharge, then the coolest crew position (core-hatch peak temperature). Also the coolest run when it is another one."""
+    """The best place among the runs. Runs that put the fire out come first and, among them, the safest crew air at the
+    core hatch (least CO2, then most O2), then the fastest; a faster put-out that floods the crew does not win. Without
+    one, the least mean heat release after discharge, then the coolest crew position (core-hatch peak temperature).
+    Also the coolest run when it is another one; "why" says when the crew air is unsafe (CO2 over 3 %, O2 under 19.5 %)."""
     if not runs:
         return None
     m = lambda r, k, d=1e9: r["metrics"].get(k) if r["metrics"].get(k) is not None else d   # noqa: E731
-    key = lambda r: (0 if r["metrics"].get("t_out_after_discharge_s") is not None else 1, m(r, "t_out_after_discharge_s", 0),
-                     round(m(r, "mean_hrr_after_discharge_kw"), 1), m(r, "core_hatch_max_temp_c"))   # noqa: E731
+    out = lambda r: r["metrics"].get("t_out_after_discharge_s") is not None   # noqa: E731
+    key = lambda r: ((0, round(m(r, "core_hatch_max_co2"), 3), -round(m(r, "core_hatch_min_o2", 0), 3), m(r, "t_out_after_discharge_s"))   # noqa: E731
+                     if out(r) else (1, round(m(r, "mean_hrr_after_discharge_kw"), 1), m(r, "core_hatch_max_temp_c")))
     best = min(runs, key=key)
     cool = min(runs, key=lambda r: m(r, "core_hatch_max_temp_c"))
-    out_ = best["metrics"].get("t_out_after_discharge_s")
-    why = (f"put the fire out {out_:g} s after discharge" if out_ is not None else
-           "left the least fire after discharge" + (" and the coolest crew position" if cool is best else ""))
-    return {"short": best["short"], "id": best["id"], "agent": best["agent"], "flow_l_s": best["flow_l_s"], "why": why,
+    bm = best["metrics"]
+    if out(best):
+        n_out = sum(out(r) for r in runs)
+        why = f"put the fire out {bm['t_out_after_discharge_s']:g} s after discharge" + (" with the safest crew air of the runs that did" if n_out > 1 else "")
+    else:
+        why = "left the least fire after discharge" + (" and the coolest crew position" if cool is best else "")
+    co2, o2 = bm.get("core_hatch_max_co2"), bm.get("core_hatch_min_o2")
+    bad = [f"CO2 {100 * co2:.1f} %" for _ in [0] if co2 is not None and co2 > 0.03] + [f"O2 {100 * o2:.1f} %" for _ in [0] if o2 is not None and o2 < 0.195]
+    if bad:
+        why += ", but the crew air at the core hatch is unsafe (" + ", ".join(bad) + ")"
+    return {"short": best["short"], "id": best["id"], "agent": best["agent"], "flow_l_s": best["flow_l_s"], "why": why, "crew_unsafe": bool(bad),
             "place": describe_place(best["xyz"], best["aim"]),
             "coolest": None if cool is best else {"short": cool["short"], "id": cool["id"], "core_hatch_max_temp_c": cool["metrics"].get("core_hatch_max_temp_c")}}
 
@@ -192,8 +202,9 @@ FLEX burned single droplets in a filled chamber, so its agent levels are a refer
 tolerates, not a threshold for this fire. In FLEX a flame "went out" before its fuel was used up for its own reasons
 (radiative or diffusive extinction), often with no agent at all, so do not call those tests suppression; the telling
 number is the agent level at which droplets still burned away. FLEX "N2" tests are air-like N2-balance atmospheres with
-no added agent. best_place is the best place found among the runs (ranked: fire put out, then the least heat
-release left, then the coolest crew position); name it in the summary and build the recommendation from it. Write plain words, never field names from the JSON. Plain, direct sentences; no hype.
+no added agent. best_place is the best place found among the runs (ranked: fire put out with the safest crew air, else the
+least heat release left, then the coolest crew position); name it in the summary and build the recommendation from it.
+When its crew air is unsafe, say so plainly and make the recommendation about keeping the put-out while sparing the crew. Write plain words, never field names from the JSON. Plain, direct sentences; no hype.
 Call write_report exactly once."""
 
 
