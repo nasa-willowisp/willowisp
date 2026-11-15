@@ -61,6 +61,9 @@ Routes
   GET  /mir/fields/{name}          a file of <dir>/fields/ (meta.json, <run id>.bin, <run id>.series.json:
                                    solver fields and probe series, format in agent_notes/sim-app/design/
                                    fields-contract.md); one plain file name, 404 otherwise
+  GET  /mir/solve/{run id}.json    <dir>/solve/<run id>.json: the run's parsed FDS .out time-step log (written by
+                                   simulation/mir/library/solve_log.py); 404 if absent. The run JSON carries
+                                   "solve": "/mir/solve/<id>.json" when the file exists.
   GET  /mir/viewer/detail/{name}   soyuz_dm.json | soyuz_dm.b64.txt | soyuz_dm.bin from that
                                    viewer's detail/, else simulation/mir/geometry_v41/viewer/detail/
   GET  /mir/flyin                  the fly-in page (URL param next=<url>, its exit); with no fly-in
@@ -346,6 +349,31 @@ def _with_fields(run):
     return {**run, "fields": fields}
 
 
+def _with_solve(run):
+    """A copy of the run with "solve" (/mir/solve/<id>.json) when <bundle>/solve/<id>.json exists (else as is)."""
+    if not isinstance(run, dict) or not RUN_ID.match(str(run.get("id", ""))):
+        return run
+    if _inside(bundle_dir() / "solve", f"{run['id']}.json") is None:
+        return run
+    return {**run, "solve": f"/mir/solve/{run['id']}.json"}
+
+
+def _decorated(run):
+    """The run as the API serves it: fields and solve-log URLs added where the bundle has the files."""
+    return _with_solve(_with_fields(run))
+
+
+@router.get("/mir/solve/{name}")
+def mir_solve(name: str):
+    """<bundle>/solve/<run id>.json: the parsed FDS time-step log of a run (simulation/mir/library/solve_log.py)."""
+    if not name.endswith(".json") or not RUN_ID.match(name[:-5]):
+        return _not_found("not a solve log name")
+    path = _inside(bundle_dir() / "solve", name)
+    if path is None:
+        return _not_found(f"no solve log {name}")
+    return FileResponse(path, media_type="application/json", headers=NO_CACHE)
+
+
 @router.get("/mir/fields/{name}")
 def mir_fields(name: str):
     ext = os.path.splitext(name)[1]
@@ -375,7 +403,7 @@ def sim_run(run_id: str):
         run = next((r for r in index.get("runs", []) if r.get("id") == run_id), None)
     if run is None:
         raise HTTPException(404, f"unknown run id {run_id!r}")
-    return SimJSON(run if mock else _with_fields(run), headers=_mock_headers(mock))
+    return SimJSON(run if mock else _decorated(run), headers=_mock_headers(mock))
 
 
 def _library_or_none():
@@ -427,7 +455,7 @@ def sim_exact_run(body=Body(...)):
         _bad(f"query rejected by the library: {e}")
     run = found.get("run")
     if found.get("match") == "exact" and run and run.get("status") == "done":
-        result = {"status": "done", "match": "exact", "run": run if mock else _with_fields(run), "mock": mock}
+        result = {"status": "done", "match": "exact", "run": run if mock else _decorated(run), "mock": mock}
     else:
         result = {"status": "not_simulated", "match": None, "run": None, "mock": mock}
     return SimJSON(result, headers=_mock_headers(mock))

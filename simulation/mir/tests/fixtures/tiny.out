@@ -1,0 +1,155 @@
+
+ Fire Dynamics Simulator
+
+ Current Date     : November 15, 2026  11:00:59
+ Revision         : FDS-6.11.1-0-gff928db-release
+ Revision Date    : Thu Jul 9 17:24:07 2026 -0400
+ Compiler         : Intel(R) Fortran Intel(R) 64 Compiler Classic for applications running on Intel(
+ Compilation Date : Jul 10, 2026  12:51:24
+
+ Number of MPI Processes:  2
+
+ MPI version: 3.1
+ MPI library version: Open MPI v5.0.10, package: Open MPI mnv@wildfire.campus.nist.gov Distribution,
+ Hypre library version: v3.0.0
+ Sundials library version: v7.5.0
+
+ Job TITLE        : Kvant-1 TGK fire 1997, run ext360full_P2 (build.py ext_P2 + ext360: extinction o
+ Job ID string    : kvant1_ext360full_P2
+
+
+ Grid Dimensions, Mesh     1
+
+   Cells in the X Direction            39
+   Cells in the Y Direction            22
+   Cells in the Z Direction            22
+   Number of Grid Cells             18876
+
+
+ Physical Dimensions, Mesh     1
+
+   Length (m)                       7.800
+   Width  (m)                       4.400
+   Height (m)                       4.400
+
+ Grid Dimensions, Mesh     2
+
+   Cells in the X Direction            38
+   Cells in the Y Direction            22
+   Cells in the Z Direction            22
+   Number of Grid Cells             18392
+
+
+ Physical Dimensions, Mesh     2
+
+   Length (m)                       7.600
+   Width  (m)                       4.400
+   Height (m)                       4.400
+
+ Miscellaneous Parameters
+
+   Total Number of Grid Cells       37268
+   Maximum Cell Aspect Ratio        1.000
+   Initial Time Step (s)            2.000
+   CFL Velocity Norm                    2
+   Simulation Start Time (s)          0.0
+   Simulation End Time (s)          360.0
+   Background Pressure (Pa)     101325.00
+   Ambient Temperature (C)          25.00
+
+   3D Cartesian
+   VLES Calculation
+   Eddy Viscosity Model:  Deardorff (C_DEARDORFF = 0.10)
+   Surface PANEL Eddy Viscosity Model:  WALE (C_WALE = 0.60)
+   Surface CANDLE Eddy Viscosity Model:  WALE (C_WALE = 0.60)
+   Surface FAN_SUPPLY Eddy Viscosity Model:  WALE (C_WALE = 0.60)
+   Surface EXTINGUISHER Eddy Viscosity Model:  WALE (C_WALE = 0.60)
+   Turbulent Prandtl Number:         0.50
+   Turbulent Schmidt Number:         0.50
+
+
+
+ Run Time Diagnostics
+
+       Time Step        1   November 15, 2026  11:00:59
+       Step Size:  0.228E+00 s, Total Time:    0.22759 s
+       Pressure Iterations: 1
+       Maximum Velocity Error:  0.22E-01 on Mesh 1 at (21,12,13)
+       Maximum Pressure Error:  0.71E-14 on Mesh 1 at (22,11,13)
+       Maximum CFL Number    :  0.20E+00 on Mesh 1 at (22,11,13)
+       Maximum VN Number     :  0.39E-01 on Mesh 1 at (32,4,9)
+       ---------------------------------------------------------------
+       Mesh    1
+       Max CFL number:  0.20E+00 at (22,11,13)
+       Max divergence:  0.60E-03 at (35,16,8)
+       Min divergence: -0.12E-06 at (39,17,12)
+       Max VN number :  0.39E-01 at (32,4,9)
+       Mesh    2
+       Max CFL number:  0.27E-01 at (7,16,12)
+       Max divergence: -0.61E-09 at (21,9,16)
+       Min divergence: -0.97E-07 at (1,13,14)
+       Max VN number :  0.33E-01 at (3,5,13)
+ 
+       Time Step        2   November 15, 2026  11:00:59
+       Step Size:  0.250E+00 s, Total Time:    0.47793 s
+       Pressure Iterations: 1
+       Maximum Velocity Error:  0.97E-02 on Mesh 1 at (21,11,13)
+       Maximum Pressure Error:  0.17E-03 on Mesh 1 at (35,16,8)
+       Maximum CFL Number    :  0.47E+00 on Mesh 1 at (22,12,13)
+       Maximum VN Number     :  0.54E-01 on Mesh 1 at (21,11,12)
+       ---------------------------------------------------------------
+       Mesh    1
+       Max CFL number:  0.47E+00 at (22,12,13)
+       Max divergence:  0.11E-02 at (35,16,8)
+       Min divergence: -0.12E-06 at (39,17,12)
+       Max VN number :  0.54E-01 at (21,11,12)
+       Mesh    2
+       Max CFL number:  0.30E-01 at (7,16,12)
+       Max divergence: -0.61E-09 at (21,9,16)
+       Min divergence: -0.97E-07 at (1,14,14)
+       Max VN number :  0.25E-01 at (3,5,13)
+ 
+       Time Step     1900   November 15, 2026  11:04:59
+       Step Size:  0.184E+00 s, Total Time:  355.90148 s
+       Pressure Iterations: 1
+       Maximum Velocity Error:  0.29E-02 on Mesh 1 at (39,12,10)
+       Maximum Pressure Error:  0.50E-01 on Mesh 2 at (3,16,8)
+       Maximum CFL Number    :  0.86E+00 on Mesh 1 at (22,12,13)
+       Maximum VN Number     :  0.27E+00 on Mesh 1 at (21,10,12)
+       ---------------------------------------------------------------
+       Mesh    1
+       Max CFL number:  0.86E+00 at (22,12,13)
+       Max divergence:  0.98E-02 at (35,16,8)
+       Min divergence: -0.14E-01 at (39,17,8)
+       Max VN number :  0.27E+00 at (21,10,12)
+       Mesh    2
+       Max CFL number:  0.12E+00 at (1,12,9)
+       Max divergence:  0.18E-01 at (2,16,8)
+       Min divergence: -0.57E-01 at (2,16,10)
+       Max VN number :  0.11E+00 at (3,8,15)
+ 
+       Time Step     1923   November 15, 2026  11:05:02
+       Step Size:  0.417E-01 s, Total Time:  360.00000 s
+       Pressure Iterations: 1
+       Maximum Velocity Error:  0.66E-03 on Mesh 1 at (39,14,10)
+       Maximum Pressure Error:  0.14E+00 on Mesh 2 at (2,14,10)
+       Maximum CFL Number    :  0.19E+00 on Mesh 1 at (22,11,13)
+       Maximum VN Number     :  0.63E-01 on Mesh 1 at (21,10,12)
+       ---------------------------------------------------------------
+       Mesh    1
+       Max CFL number:  0.19E+00 at (22,11,13)
+       Max divergence:  0.86E-02 at (26,14,14)
+       Min divergence: -0.11E-01 at (39,13,10)
+       Max VN number :  0.63E-01 at (21,10,12)
+       Mesh    2
+       Max CFL number:  0.36E-01 at (1,11,14)
+       Max divergence:  0.92E-02 at (2,16,9)
+       Min divergence: -0.25E-01 at (2,14,10)
+       Max VN number :  0.23E-01 at (3,8,15)
+ 
+
+
+ Time Stepping Wall Clock Time (s):      242.930
+ Total Elapsed Wall Clock Time (s):      245.879
+
+STOP: FDS completed successfully (CHID: kvant1_ext360full_P2)

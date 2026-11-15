@@ -1203,3 +1203,42 @@ def test_exact_run_has_fields(fields_bundle):
 def test_fields_are_not_added_to_a_mock_run(empty_env):
     rid = empty_env.get("/api/sim/library").json()["runs"][0]["id"]
     assert "fields" not in empty_env.get(f"/api/sim/run/{rid}").json()
+
+
+# ------------------------------------------------------------------ solve logs (/mir/solve)
+
+@pytest.fixture
+def solve_bundle(bundle):
+    d = bundle.bundle / "solve"
+    d.mkdir()
+    (d / "baseline.json").write_text('{"id":"baseline","steps":[]}')
+    (d / "notes.txt").write_text("not served")
+    return bundle
+
+
+def test_solve_log_is_served(solve_bundle):
+    r = solve_bundle.get("/mir/solve/baseline.json")
+    assert r.status_code == 200 and r.json()["id"] == "baseline"
+    assert r.headers["content-type"].startswith("application/json")
+
+
+@pytest.mark.parametrize("name", ["missing.json", "notes.txt", "baseline", "..%2Findex.json", "../index.json", "a%5Cb.json", ".json"])
+def test_solve_log_bad_or_missing_is_404(solve_bundle, name):
+    assert solve_bundle.get("/mir/solve/" + name).status_code == 404
+
+
+def test_solve_log_missing_folder_is_404(bundle):
+    assert bundle.get("/mir/solve/baseline.json").status_code == 404
+
+
+def test_run_json_has_solve_only_when_log_exists(solve_bundle):
+    assert solve_bundle.get("/api/sim/run/baseline").json()["solve"] == "/mir/solve/baseline.json"
+    assert "solve" not in solve_bundle.get("/api/sim/run/moon_base").json()
+    assert "solve" not in solve_bundle.get("/api/sim/library").json()["runs"][0]
+
+
+@need_lib
+def test_exact_run_has_solve(solve_bundle):
+    (solve_bundle.bundle / "solve" / "ext_P3_CO2_q20.json").write_text("{}")
+    d = solve_bundle.post("/api/sim/run", json={"atmosphere": "cabin", "ext_position": "P3"}).json()
+    assert d["run"]["solve"] == "/mir/solve/ext_P3_CO2_q20.json"
