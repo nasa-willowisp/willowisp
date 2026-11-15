@@ -20,15 +20,14 @@
 
   // ---------------------------------------------------------------- links
   // A link carrying this page's sweep (f), Main's settings (s) and the question (q).
-  function link(path, extra) {
+  function link(path, keys, extra) {
     const u = new URLSearchParams();
-    for (const k of ["f", "s", "q"]) if (params.get(k)) u.set(k, params.get(k));
+    for (const k of keys) if (params.get(k)) u.set(k, params.get(k));
     for (const k in extra || {}) if (extra[k] != null) u.set(k, extra[k]);
-    const qs = u.toString();
-    return path + "?" + qs;
+    return path + "?" + u.toString();
   }
-  const mainHref = () => link("/mir/main");
-  const dashHref = () => link("/mir/dashboard", { sel: selected });
+  const mainHref = () => link("/mir/main", ["s", "q"]);
+  const dashHref = () => link("/mir/dashboard", ["f", "s", "q"], { sel: selected });
 
   // ---------------------------------------------------------------- helpers
   function decodeFactors(s) {
@@ -76,6 +75,7 @@
     return null;
   }
   const num = (v) => typeof v === "number" && isFinite(v);
+  const pct = (x) => { const p = (x * 100).toFixed(1); return (p.startsWith("-") && +p !== 0 ? p : "+" + p.replace("-", "")) + " %"; };
 
   // mean of a piecewise-linear [[t, y]] series over [a, b]
   function interp(s, t) {
@@ -160,7 +160,7 @@
         `<td>${outcomeCell(r)}</td>` +
         `<td class="num">${show && num(d.knock) ? Math.round(d.knock * 100) + " %" : ""}</td>` +
         `<td class="num">${show && num(d.agentKg) ? d.agentKg.toFixed(2) + " kg" : ""}</td>` +
-        `<td class="num">${show && num(d.co2x) ? "+" + (d.co2x * 100).toFixed(1) + " %" : ""}</td>` +
+        `<td class="num">${show && num(d.co2x) ? pct(d.co2x) : ""}</td>` +
         `<td>${soyuz}</td></tr>`;
     }
     $("doe-table").innerHTML = h + `</tbody></table>`;
@@ -301,9 +301,11 @@
     control = library.byId.ext_control || (library.runs || []).find((r) => r.group === "control") || null;
     if (!control) { try { const r = await fetch("/api/sim/run/ext_control"); if (r.ok) control = await r.json(); } catch (e) { /* no control */ } }
 
-    cols = FACTOR_ORDER.filter((k) => factors[k] && factors[k].length > 1);
-    if (!cols.length) cols = ["ext_position"];
     rows = (data.rows || []).map((r) => Object.assign({}, r, { d: {} }));
+    // columns: the swept factors plus any factor that differs between the returned runs
+    const differs = (k) => new Set(rows.map((r) => JSON.stringify(runValue(r, k)))).size > 1;
+    cols = FACTOR_ORDER.filter((k) => (factors[k] && factors[k].length > 1) || differs(k));
+    if (!cols.length) cols = ["ext_position"];
     for (const r of rows) r.d = derive(r);
     for (const c of data.missing || []) rows.push({ combo: c, d: {} });
     sortRows();
