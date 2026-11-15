@@ -391,6 +391,16 @@ def test_viewer_dir_order(tmp_path, monkeypatch):
     assert "v2 viewer" in c.get("/mir/viewer/").text
 
 
+def test_viewer_broken_build_is_not_available(empty_env, tmp_path, monkeypatch):
+    """A builder that fails to assemble the page counts as no viewer, so the bridge shows its empty state."""
+    bad = tmp_path / "make_viewer.py"
+    bad.write_text("def assemble():\n    raise RuntimeError('broken input')\ndef page(h):\n    return h\n")
+    (tmp_path / "viewer_template.html").write_text("<p>t</p>")
+    monkeypatch.setattr(sim_routes, "V41_BUILDER", bad)
+    assert empty_env.get("/api/sim/viewer").json() == {"built": False, "scenarios": []}
+    assert empty_env.get("/mir/viewer/").status_code == 404
+
+
 def test_not_built_names_v41_command(empty_env, tmp_path, monkeypatch):
     monkeypatch.setattr(sim_routes, "V41_BUILDER", tmp_path / "no_builder.py")
     r = empty_env.get("/mir/viewer/")

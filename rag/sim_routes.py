@@ -657,9 +657,12 @@ _page_cache: dict = {}    # "page" -> (key, bytes)
 def _assembled_page() -> bytes | None:
     """The v4.1 viewer assembled from the committed template and inputs (no build needed), cached
     until the builder or the template changes; None when they are missing or assembly fails."""
-    template = V41_BUILDER.parent / "viewer_template.html"
+    g = V41_BUILDER.parent
+    inputs = ("3_assembly/scene.json", "1_parts/parameters.json", "4_conditions/conditions.json",
+              "3_assembly/report.json", "4_conditions/results.json", "4_conditions/fds_grid.npz")
     try:
-        key = (V41_BUILDER.stat().st_mtime_ns, template.stat().st_mtime_ns)
+        key = (str(V41_BUILDER), V41_BUILDER.stat().st_mtime_ns, (g / "viewer_template.html").stat().st_mtime_ns,
+               *((g / f).stat().st_mtime_ns if (g / f).exists() else 0 for f in inputs))
     except OSError:
         return None
     with _lock:
@@ -679,7 +682,7 @@ def _assembled_page() -> bytes | None:
 
 
 def _viewer_available() -> bool:
-    return _viewer_dir() is not None or (V41_BUILDER.is_file() and (V41_BUILDER.parent / "viewer_template.html").is_file())
+    return _viewer_dir() is not None or _assembled_page() is not None
 
 
 def _not_found(msg: str):

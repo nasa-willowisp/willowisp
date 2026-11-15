@@ -7,7 +7,7 @@
 //   const off = v.on("ready" | "loaded" | "pick" | "missing", fn); v.destroy();
 (function () {
   "use strict";
-  const ID_RE = /^[A-Za-z0-9_.+-]{1,128}$/;
+  const ID_RE = /^[A-Za-z0-9_.+-]{1,128}$/;   // the wanted scenario is sent on ready, not put in the URL
   const EVENTS = ["ready", "loaded", "pick", "missing"];
   const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick" };
 
@@ -86,7 +86,6 @@
       if (!alive) return;
       status = "loading";
       const p = new URLSearchParams({ embed: "1" });
-      if (typeof want.scenario === "string" && ID_RE.test(want.scenario)) p.set("scenario", want.scenario);
       if (want.q) p.set("q", want.q);
       frame = el("iframe", "position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--bg,#0b0c10)");
       frame.title = "Kvant-1 3D view";
