@@ -95,7 +95,13 @@ def main_page(request: Request):
 def flyin_page(request: Request):
     """The simulation team's fly-in page (found by rag/sim_routes.flyin_path: $WILLOWISP_FLYIN, the local_dev page, or
     the bundle's flyin.html) when it exists, told to come back to /mir (this Main, with the Goal A agent); else this
-    repo's own fly-in."""
+    repo's own fly-in. The moon case (?case=moon) has its own: the moon viewer in fly-in mode (rag/sim_routes.mir_flyin)."""
+    try:
+        from . import sim_routes as SR
+        if SR.current_case() == "moon":
+            return SR.mir_flyin(request)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from .sim_routes import flyin_path
         real = flyin_path()
