@@ -22,7 +22,8 @@
 //   encode/decode         base64url JSON; encodeFactors/decodeFactors for the DoE "f" parameter
 //   esc, FACTOR_NAME, levelText(factor, value, index), OUTCOME{label, rank, badge, color}, outcomeColor(key)
 //
-// URL: ?s=<base64url {question?, devices, run?}>; a plain ?q= is read as the question when s has none.
+// URL: ?s=<base64url {question?, devices, run?}>; a plain ?q= is read as the question when s has none,
+// then dropped from the URL (the question lives in s).
 // An unreadable s gives the default state (no question, no extinguisher, no run).
 (function () {
   "use strict";
@@ -109,6 +110,7 @@
     try {
       const u = new URL(location.href);
       u.searchParams.set("s", encode(packed(state)));
+      u.searchParams.delete("q");   // read once on entry, then it lives in s.question
       history.replaceState(history.state, "", u.pathname + u.search + u.hash);
     } catch (e) { /* no history API: the state still works for this page */ }
   }
@@ -228,6 +230,7 @@
   }
 
   let state = fromUrl();
+  try { if (new URLSearchParams(location.search).has("q")) writeUrl(); } catch (e) { /* URL left as it is */ }
 
   window.SimState = {
     KNOBS, FIXED, get, set, on, url, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, toQuery, encode, decode, encodeFactors, decodeFactors,
