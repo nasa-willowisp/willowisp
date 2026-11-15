@@ -1412,6 +1412,8 @@ def test_sim_ask_replays_a_cached_demo_question(main_app, tmp_path, monkeypatch)
     assert f is not None and f == srv._sim_cache_file(q) and srv._sim_cache_file("Where is the fire?") is None
     short = srv._sim_cache_file("How should I design my fire extinguisher?")   # cached too: the answer agent no longer asks for goals first
     assert short is not None and short != f
+    ctx = " [Context: Mir Kvant-1 oxygen-candle fire simulation; no extinguisher; cabin fan on]"
+    assert srv._sim_cache_file("How should I design my fire extinguisher?" + ctx) == short   # the page's setup suffix is ignored
     f.parent.mkdir(parents=True)
     f.write_text(json.dumps({"events": [["status", "Searching PSI datasets… 12 excerpts found"], ["final", {"summary": "s", "answer": "a"}]]}))
     r = TestClient(main_app).post("/api/sim/ask", json={"question": q})
@@ -1436,3 +1438,23 @@ def test_dev_replay_answers_local_requests_only(main_app, monkeypatch):
     assert [e for e, _ in evs][-2:] == ["final", "done"] and json.loads(evs[-2][1])["summary"] == final["summary"]
     remote = TestClient(main_app, client=("203.0.113.5", 50000)).post("/api/sim/ask", json={"question": "anything at all"})
     assert final["summary"] not in remote.text   # a remote visitor never gets the recorded answer
+
+
+def test_sim_ask_replays_the_committed_demo_answer_without_a_model(main_app, tmp_path, monkeypatch):
+    """rag/demo_answers/: the demo question replays the committed answer (4 candidates) on any host, with no LLM call."""
+    srv = sys.modules["rag.server"]
+    monkeypatch.setattr(srv, "SIM_CACHE_DIR", tmp_path / "sim")   # nothing recorded
+    monkeypatch.setattr(srv.time, "sleep", lambda s: None)
+
+    class Boom:
+        def __getattr__(self, n):
+            raise AssertionError("the demo answer must not call the model")
+    monkeypatch.setitem(srv.state, "client", Boom())
+    seed = json.loads((Path(srv.__file__).parent / "demo_answers" / "how_should_i_design_my_fire_extinguisher.json").read_text())
+    r = TestClient(main_app).post("/api/sim/ask", json={"question": " how should I design my fire extinguisher "},
+                                  headers={"cf-connecting-ip": "203.0.113.9"})   # a remote visitor, as on the deployed site
+    assert r.status_code == 200
+    evs = re.findall(r"event: (\w+)\ndata: (.*)", r.text)
+    assert [e for e, _ in evs] == [e for e, _ in seed["events"]] + ["done"]
+    final = json.loads(next(d for e, d in evs if e == "final"))
+    assert final == seed["events"][-1][1] and len(final["candidates"]) == 4

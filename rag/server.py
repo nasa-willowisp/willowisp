@@ -367,10 +367,30 @@ def ask(req: AskRequest, request: Request):
 SIM_CACHED_QUESTIONS = ("How should I design my fire extinguisher to halve the heat release while keeping crew CO2 under 3%?",
                         "How should I design my fire extinguisher?")
 SIM_CACHE_DIR = config.DATA / "answer_cache" / "sim"
+# Committed demo answers (same {question, saved, events} format as the cache): replayed for their question on every machine,
+# the deployed site included, and ahead of any recorded answer. The file is found by the question's _sim_qkey.
+SIM_DEMO_DIR = Path(__file__).resolve().parent / "demo_answers"
 
 
 def _sim_qkey(q: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (q or "").lower()).strip()
+    """The question as typed: the page's " [Context: ...]" suffix (the current setup, ask_client.js withContext) is
+    dropped, and case, spaces and punctuation do not matter."""
+    q = re.sub(r"\s*\[Context:[^\]]*\]\s*$", "", q or "")
+    return re.sub(r"[^a-z0-9]+", " ", q.lower()).strip()
+
+
+def _sim_demo_file(q: str):
+    """The committed demo answer for this question (rag/demo_answers/*.json, matched by the question inside), or None."""
+    k = _sim_qkey(q)
+    if not k or not SIM_DEMO_DIR.is_dir():
+        return None
+    for f in sorted(SIM_DEMO_DIR.glob("*.json")):
+        try:
+            if _sim_qkey(json.loads(f.read_text()).get("question", "")) == k:
+                return f
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def _sim_cache_file(q: str):
@@ -395,7 +415,8 @@ def _dev_replay_file():
 def sim_ask(req: AskRequest, request: Request):
     """The sim Main page's assistant (rag/sim_pipeline.py): retrieval once, then the answer, answer-path and graph agents in
     parallel, then a final agent that writes one response. Streams status lines, then one "final" event.
-    A question in SIM_CACHED_QUESTIONS is answered live once, then replayed from data/answer_cache/sim/."""
+    A question in SIM_CACHED_QUESTIONS is answered live once, then replayed from data/answer_cache/sim/.
+    A question with a committed demo answer (rag/demo_answers/) always replays that, with no model call."""
     if req.model not in MODELS:
         raise HTTPException(400, f"unknown model {req.model}")
     local = request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("cf-connecting-ip")
@@ -403,6 +424,8 @@ def sim_ask(req: AskRequest, request: Request):
     dev = _dev_replay_file() if local else None   # dev only: never for a remote visitor
     if dev is not None:
         cache = dev
+    elif _sim_demo_file(req.question) is not None:
+        cache = _sim_demo_file(req.question)   # the committed demo answer wins over a recorded one
     if cache is not None and cache.is_file():
         def replay():
             for ev, data in json.loads(cache.read_text())["events"]:

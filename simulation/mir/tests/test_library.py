@@ -365,6 +365,43 @@ def _fake_run(runs, rid, hrr_rows, done=True, agent=0.05):
     (d / f"{chid}.out").write_text(f" Step Size:  0.1E+00 s, Total Time:  {t_last:.5f} s\n{tail}\n")
 
 
+def test_export_extra_free_point_runs_merge_into_a_bundle(tmp_path):
+    flat = [[float(t), 0.0 if t < 30 else 20.0] for t in range(0, 361, 10)]
+    geo = tmp_path / "geo"
+    _fake_run(geo / "runs", "ext360_control", flat)
+    cache = tmp_path / "demo_cache"
+    _fake_run(cache, "ext360full_C2_CO2q3", flat, agent=0.01)
+    _fake_run(cache, "ext360full_C3_N2q4", flat)
+    manifest = cache / "cached_demo_runs.json"
+    manifest.write_text(json.dumps({
+        "ext360full_C2_CO2q3": {"about": "C2 ceiling, above the candle (as proposed)", "uvw_asked": {"u": 0.0, "v": 0.6, "w": 1.65},
+                                "xyz": [2.7, 0.5, 0.9], "aim": "-z", "agent": "CO2", "flow_l_s": 3, "start_s": 60.0, "duration_s": 300.0},
+        "ext360full_C3_N2q4": {"about": "C3 floor, modified: N2 4 L/s (was CO2 5)", "xyz": [3.9, 0.3, -0.7], "aim": "+z",
+                               "agent": "N2", "flow_l_s": 4, "start_s": 60, "duration_s": 300}}))
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    p5 = {"id": "ext360_P5", "label": "P5", "group": "extinguisher", "status": "done", "metrics": {"outcome": "reached"},
+          "series": {"hrr": []}, "flow": None, "params": X.params_of("ext360_P5")}
+    (bundle / "index.json").write_text(json.dumps({"schema": X.SCHEMA, "runs": [p5], "factors": X.factors_of([p5])}))
+    assert X.main(["--geo", str(geo), "--extra", str(manifest), "--into", str(bundle)]) == 0
+    d = json.loads((bundle / "index.json").read_text())
+    assert [r["id"] for r in d["runs"]] == ["ext360_P5", "ext360_C2_CO2q3", "ext360_C3_N2q4"]
+    assert d["runs"][0] == p5                                        # the run already there is kept as it was
+    c2, c3 = d["runs"][1], d["runs"][2]
+    assert c2["params"]["ext"] == {"position": "pt", "agent": "CO2", "flow_l_s": 3, "start_s": 60, "duration_s": 300,
+                                   "uvw": [0, 0.6, 1.65], "xyz": [2.7, 0.5, 0.9], "aim": "-z"}
+    assert c2["label"] == "C2 ceiling, above the candle · CO2 · 3 L/s" and c3["label"] == "C3 floor (modified) · N2 · 4 L/s"
+    assert c2["status"] == "done" and c2["metrics"]["agent_kg"] == pytest.approx(3 / 1000 * 1.808 * 300, abs=1e-3)
+    assert c2["metrics"]["flame_base_max_agent"] == 0.01 and c2["metrics"]["outcome"] == "missed"
+    assert c2["metrics"]["core_hatch_max_co2"] == pytest.approx(0.001) and c2["metrics"]["knockdown_pct"] is not None
+    assert c3["metrics"]["core_hatch_max_co2"] == 0.0 and c3["metrics"]["core_hatch_max_agent"] == pytest.approx(0.005)
+    assert d["factors"]["ext_agent"] == ["CO2", "N2"] and d["factors"]["ext_flow_l_s"] == [20, 3, 4]
+    assert d["factors"]["ext_position"] == ["P5"] and c2["seed"] is False and "seed" not in d["runs"][0]
+    assert sorted(os.listdir(bundle)) == ["index.json"]               # --into writes nothing else
+    with pytest.raises(SystemExit):
+        X.main(["--extra", str(manifest)])                            # needs --into
+
+
 def test_export_v41_from_run_folders(tmp_path):
     geo = tmp_path / "geo"
     runs = geo / "runs"
