@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Willowisp · Sweep results</title>
+<title>Willowisp · DoE results</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%232457d6' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%232457d6' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%232457d6'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,34 +12,19 @@
 <link rel="stylesheet" href="/static/mir.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.34.0/plotly-basic.min.js"></script>
 <style>
-.doe-head { display: flex; flex-direction: column; gap: 8px; }
-.doe-head .title { margin: 0; font-size: 24px; line-height: 1.25; }
-.doe-head .row2 { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.doe-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.doe-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.doe-head .title { margin: 0 auto 0 0; font-size: 22px; line-height: 1.25; }
+.doe-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .doe-grid { grid-template-columns: 1fr; } }
 .doe-grid[hidden] { display: none; }
 .doe-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .doe-chart { width: 100%; height: 300px; }
 .doe-chart-note { color: var(--muted); font-size: 12.5px; padding: 40px 12px; text-align: center; }
 .doe-vnote { margin-top: 8px; }
-.doe-ev { display: flex; flex-direction: column; gap: 0; }
-.doe-card { padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.doe-card:last-child { border-bottom: 0; }
-.doe-card h3 { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.doe-card h3 .psi { font: 600 11.5px/1.4 var(--mono); color: var(--accent); border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 5px; padding: 0 6px; }
-.doe-card p { margin: 0 0 6px; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
-.doe-card p.means { color: var(--ink); }
-.doe-card p.means b { color: var(--agent); font-weight: 600; }
-.doe-card .links { display: flex; gap: 12px; font-size: 12.5px; }
-.doe-card .links a { color: var(--accent); text-decoration: none; }
-.doe-card .links a:hover { text-decoration: underline; }
-.doe-card.moon h3 .psi { color: var(--moon); border-color: var(--moon); background: var(--moon-soft); }
-.doe-status-ok { color: var(--ok); } .doe-status-run { color: #ffc65c; } .doe-status-no { color: var(--faint); } .doe-status-bad { color: var(--warn); }
 .doe-mark-ok { color: var(--ok); } .doe-mark-no { color: var(--warn); }
-.doe-caveats { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 13px; line-height: 1.55; }
-.doe-fixed { color: var(--muted); font-size: 13px; }
-.doe-fixed b { color: var(--ink-2); font-weight: 500; }
 .mir-table tr.doe-off td { color: var(--faint); }
+.mir-table tr.doe-miss td { color: var(--faint); cursor: default; }
+.mir-table tr.doe-miss:hover td { background: none; }
 .mir-table td:first-child { white-space: nowrap; }
 </style>
 </head>
@@ -50,26 +35,16 @@
   <div id="doe-msg"></div>
   <div class="doe-grid" id="doe-grid" hidden>
     <div class="doe-col">
-      <section class="panel"><div class="panel-h"><h2>Results</h2><span class="meta" id="doe-count"></span></div>
-        <div class="panel-b"><div class="mir-table-wrap" id="doe-table"></div><div id="doe-pending"></div></div></section>
-      <section class="panel"><div class="panel-h"><h2>3D view of the selected run</h2><span class="meta" id="doe-sel-label"></span></div>
-        <div class="panel-b"><div class="mir-viewer"><iframe id="doe-viewer" title="3D view of the selected run" loading="lazy"></iframe></div><div class="doe-vnote" id="doe-vnote"></div></div></section>
-      <section class="panel"><div class="panel-h"><h2>Fire power over time</h2><span class="meta">dashed = no extinguisher</span></div>
-        <div class="panel-b"><div class="doe-chart" id="doe-ch-hrr"></div></div></section>
-      <section class="panel"><div class="panel-h"><h2>How much of the fire was knocked down</h2><span class="meta">first 60 s after the burst</span></div>
-        <div class="panel-b"><div class="doe-chart" id="doe-ch-bar"></div></div></section>
-      <section class="panel"><div class="panel-h"><h2>The trade-off: knock-down vs CO&#8322; for the crew</h2></div>
-        <div class="panel-b"><div class="doe-chart" id="doe-ch-sc"></div></div>
-        <div class="panel-f">Up and to the left is best: the fire drops a lot and the crew breathes little extra CO&#8322;.</div></section>
+      <section class="panel"><div class="panel-h"><h2>Runs</h2><span class="meta" id="doe-count"></span></div>
+        <div class="panel-b"><div class="mir-table-wrap" id="doe-table"></div></div></section>
+      <section class="panel"><div class="panel-h"><h2>3D</h2><span class="meta" id="doe-sel-label"></span></div>
+        <div class="panel-b"><div class="mir-viewer"><iframe id="doe-viewer" title="3D view of the selected run"></iframe></div><div class="doe-vnote" id="doe-vnote"></div></div></section>
     </div>
     <div class="doe-col">
-      <section class="panel"><div class="panel-h"><h2>What NASA's experiments say</h2></div><div class="doe-ev" id="doe-ev"></div></section>
-      <section class="panel"><div class="panel-h"><h2>Read this with care</h2></div><div class="panel-b">
-        <ul class="doe-caveats">
-          <li>The model grid is 0.1 m near the fire. Read the ranking of the runs, not the exact seconds.</li>
-          <li>The oxygen candle's own oxygen is not burned in the model, so these numbers are a best case for the extinguisher.</li>
-          <li>Real Mir crew saw the same pattern: a burst knocks the flame down, then the candle's hot jet lights it again.</li>
-        </ul></div></section>
+      <section class="panel"><div class="panel-h"><h2>Heat release vs control</h2></div>
+        <div class="panel-b"><div class="doe-chart" id="doe-ch-hrr"></div></div></section>
+      <section class="panel"><div class="panel-h"><h2>Knock-down vs crew CO&#8322;</h2></div>
+        <div class="panel-b"><div class="doe-chart" id="doe-ch-sc"></div></div></section>
     </div>
   </div>
 </main>
