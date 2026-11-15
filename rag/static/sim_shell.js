@@ -5,6 +5,8 @@
 //   const sh = SimShell.mount(document.body, {onMain, onOpen, onRun, extra, getSettings, mock});
 //   sh.centre      the <main class="sim-centre" data-view="setup|run|sweep"> the page fills
 //   sh.runBtn      #runBtn          sh.status   #runStatus (setStatus(text, "ok"|"warn"|""))
+//   sh.runbox      the Run box section (a page may add fields above #runBtn: sh.runBtn.before(el))
+//   sh.list        #exp, the left list; a page that draws its own entries (Main's jobs, sim_jobs.js) fills it itself
 //   sh.mode()      "current" | "recommended" ("recommended" exists only when window.MirSweep is loaded)
 //   sh.setView(v)  sets the centre's data-view
 //   sh.renderSaved({main: bool, run: id|null, sweep: encoded f|null})   SWEEPn entries come from SimState.sweeps()   redraws the left list
@@ -125,7 +127,7 @@
     setMock(!!opts.mock);
 
     return {
-      root: shell, centre, runBtn, status, chat, qa, renderSaved, setMock,
+      root: shell, centre, runBtn, status, chat, qa, renderSaved, setMock, list, runbox: shell.querySelector(".sim-runbox"),
       mode: () => mode,
       setView: (v) => { centre.dataset.view = v; },
       setStatus(text, kind) { status.textContent = text || ""; status.className = "sim-status" + (kind ? " " + kind : ""); },

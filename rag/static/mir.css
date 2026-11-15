@@ -119,8 +119,12 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-entry .ok { margin-left: auto; color: var(--ok); }
 .sim-sep { height: 1px; background: var(--line); flex: none; margin: 2px 0; }
 
-.sim-centre { min-width: 0; min-height: 0; display: grid; gap: var(--sim-gap); grid-template-rows: minmax(0, 1fr) auto; }   /* setup: 3D over Devices */
-.sim-centre[data-view="run"] { grid-template-rows: auto minmax(0, 1.5fr) minmax(0, 1fr); }
+.sim-centre { min-width: 0; min-height: 0; display: grid; gap: var(--sim-gap); grid-template-rows: minmax(0, 1fr); }   /* setup: the 3D view */
+.sim-centre[data-view="run"], .sim-centre[data-view="solve"] { display: flex; flex-direction: column; }
+.sim-centre[data-view="run"] > *, .sim-centre[data-view="solve"] > * { flex: none; }
+.sim-centre[data-view="run"] > .sim-stage { flex: 1.5 1 0; }   /* tabs, run card, 3D | Fields, plot */
+.sim-centre[data-view="run"] > .sim-plot { flex: 1 1 0; }
+.sim-centre[data-view="solve"] > .sim-solve { flex: 1 1 0; }   /* tabs, solver monitor */
 .sim-centre[data-view="sweep"] { display: flex; flex-direction: column; overflow-y: auto; }
 .sim-centre[data-view="sweep"] > * { flex: none; }
 .sim-centre .mir-viewer { aspect-ratio: auto; height: 100%; min-height: 0; background: var(--bg); }
@@ -128,7 +132,10 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-stage > .mir-viewer, .sim-stage > .sf-host { flex: 1 1 0; min-height: 0; height: auto; }
 .sim-vtoggle { flex: none; display: flex; gap: 4px; }
 .sim-centre[data-view="setup"] .sim-vtoggle { display: none; }
-.sim-centre[data-view="run"] .sim-devices, .sim-centre[data-view="setup"] .sim-head, .sim-centre[data-view="setup"] .sim-plot { display: none; }
+.sim-centre[data-view="setup"] > :not(.sim-stage), .sim-centre[data-view="solve"] > .sim-stage { display: none; }
+.sim-centre[data-view="run"] > .sim-solve { display: none; }
+.sim-centre[data-view="solve"] > .sim-head, .sim-centre[data-view="solve"] > .sim-plot { display: none; }
+.sim-tabs { display: flex; gap: 4px; }
 .sim-head, .sim-plot { padding: 10px 14px; min-width: 0; min-height: 0; }
 .sim-head .sim-card { gap: 8px; }
 .sim-head:empty, .sim-plot:empty { display: none; }
@@ -136,10 +143,60 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-plot .sim-chart { flex: 1; min-height: 0; }
 .sim-ysel { align-self: flex-start; display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .sim-ysel select { font: inherit; color: var(--ink); background: var(--panel, transparent); border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 6px; }
-.sim-devices { display: flex; align-items: center; gap: 12px; padding: 10px 14px; flex-wrap: wrap; }
-.sim-devices .lab { color: var(--ink-2); font-weight: 500; font-size: 13px; }
-.sim-devices .fixed { margin-left: auto; font: 500 11.5px/1.4 var(--mono); color: var(--muted); }
-.sim-devices .mir-chip.faded { opacity: .45; }
+
+/* run form and jobs in the left column (sim_jobs.js) */
+.sj-form { display: flex; flex-direction: column; gap: 8px; }
+.sj-name { width: 100%; font: 500 13px/1.3 var(--mono); background: var(--sunk); color: var(--ink); border: 1px solid var(--line-2); border-radius: 7px; padding: 6px 9px; }
+.sj-name:focus-visible, .sj-rename:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.sj-knob { display: flex; flex-direction: column; gap: 4px; }
+.sj-knob .lab { font: 500 11px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.sj-knob .mm-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.sj-knob .mir-chip { padding: 2px 8px; font-size: 12px; }
+.sj-knob .mir-chip.faded { opacity: .45; }
+.sj-fixed { font: 500 11px/1.4 var(--mono); color: var(--muted); }
+.sj-fixed:empty { display: none; }
+.sj-row { position: relative; flex: none; display: flex; align-items: center; height: 34px; border: 1px solid transparent; border-radius: 7px; overflow: hidden; }
+.sj-row:hover { border-color: var(--line-2); }
+.sj-row.on { background: var(--accent-soft); border-color: var(--accent-line); }
+.sj-job { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 10px; color: var(--ink-2); text-decoration: none; font: 500 12.5px/1 var(--mono); }
+.sj-job:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 7px; }
+.sj-row.on .sj-job { color: var(--ink); }
+.sj-job .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sj-job .pm { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.sj-job .mk { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sj-row.done .mk { color: var(--ok); }
+.sj-row.solving .mk { color: var(--accent); }
+.sj-row.missing .mk { color: var(--warn); }
+.sj-acts { display: none; gap: 2px; padding-right: 4px; }
+.sj-row:hover .sj-acts, .sj-row:focus-within .sj-acts { display: flex; }
+.sj-row:hover .sj-job .mk, .sj-row:focus-within .sj-job .mk { display: none; }
+.sj-acts button { width: 20px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; }
+.sj-acts button:hover, .sj-acts button:focus-visible { background: var(--sunk); color: var(--ink); }
+.sj-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: transparent; }
+.sj-bar b { display: block; height: 100%; width: 0; background: var(--accent); }
+.sj-row:not(.solving):not(.done) .sj-bar b { width: 0 !important; }
+.sj-row.done .sj-bar { display: none; }
+.sj-rename { width: 100%; margin: 0 4px; font: 500 12.5px/1.3 var(--mono); background: var(--sunk); color: var(--ink); border: 1px solid var(--accent-line); border-radius: 6px; padding: 4px 8px; }
+
+/* solver monitor (sim_jobs.js) */
+.sim-solve { padding: 12px 14px; overflow: auto; min-height: 0; }
+.sim-solve > .sim-empty { border: 0; }
+.sj-mon { display: flex; flex-direction: column; gap: 12px; }
+.sj-mhead { display: flex; align-items: center; gap: 12px; }
+.sj-mhead h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.sj-mstat { font: 500 12px/1.4 var(--mono); color: var(--accent); }
+.sj-replay { margin-left: auto; padding: 3px 12px; }
+.sj-prog { height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+.sj-prog b { display: block; height: 100%; width: 0; background: var(--accent); }
+.sj-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.sj-ch { min-width: 0; }
+.sj-ch .t { display: flex; justify-content: space-between; font: 500 11px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.sj-ch .t span { text-transform: none; letter-spacing: 0; }
+.sj-ch svg { width: 100%; height: auto; display: block; }
+.sj-ch text { fill: var(--muted); font: 9.5px var(--mono); }
+.sj-mesh .mir-table { max-width: 560px; }
+.sj-mesh .mir-table td.num { text-align: left; }
+.sj-foot { margin-top: 6px; font: 500 11.5px/1.4 var(--mono); color: var(--muted); }
 
 .sim-chat { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .sim-chat .mqa { display: contents; }                          /* thread, chip and input are the column's rows */
