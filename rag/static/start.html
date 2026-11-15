@@ -48,11 +48,6 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
 .cta:hover{border-color:var(--ink);background:rgba(242,241,246,.08)}
 .cta:focus-visible,.enter:focus-visible{outline:2px solid var(--ember);outline-offset:3px}
 .cta .arrow{display:inline-block;animation:nudge 1.8s ease-in-out infinite}
-.cta .fill{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--ember);transform:scaleX(0);transform-origin:left}
-.go.armed .fill{animation:fill var(--delay,2.5s) linear forwards}
-.hint{font-family:var(--body);font-size:12px;color:var(--muted);min-height:1.4em;transition:opacity .3s}
-.go:not(.armed) .hint{opacity:0}
-@keyframes fill{to{transform:scaleX(1)}}
 @keyframes nudge{50%{transform:translateY(4px)}}
 
 /* ---------- screen 2: environment choice ---------- */
@@ -96,7 +91,7 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
   .pitch{justify-content:flex-start;padding-block:4vh 30vh}
   .team{display:none}
 }
-@media (prefers-reduced-motion:reduce){.bgin,.star,.lamp,.beacon,.cta .arrow,.go.armed .fill{animation:none}}
+@media (prefers-reduced-motion:reduce){.bgin,.star,.lamp,.beacon,.cta .arrow{animation:none}}
 </style>
 
 </head><body>
@@ -119,8 +114,7 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
     <h1>Fire burns <em>differently</em> out here.</h1>
     <p>For spaceflight researchers and habitat designers, explore how fires behave beyond Earth through NASA combustion data, flame-spread simulations, and suppression scenarios.</p>
     <div class="go" id="go">
-      <button class="cta" id="cta" type="button">Choose your environment <span class="arrow" aria-hidden="true">↓</span><span class="fill" aria-hidden="true"></span></button>
-      <span class="hint" id="hint">Moving on in a moment. Scroll or tap to stay.</span>
+      <button class="cta" id="cta" type="button">Choose your environment <span class="arrow" aria-hidden="true">↓</span></button>
     </div>
   </div>
 </section>
@@ -198,21 +192,38 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
     bgin.appendChild(s);n++;
   }
 
-  /* ---------- auto-advance to the environment screen ---------- */
-  var go=document.getElementById('go'),env=document.getElementById('environments'),se=document.scrollingElement||document.documentElement;
-  var DELAY=2500,GLIDE=900,timer=0,anim=0;
-  go.style.setProperty('--delay',DELAY+'ms');
+  /* ---------- on to the environment screen: only when the user asks (the button, a scroll, a key) ---------- */
+  var env=document.getElementById('environments'),se=document.scrollingElement||document.documentElement;
+  var GLIDE=900,anim=0;
   function glide(){
-    disarm();
+    if(anim){cancelAnimationFrame(anim);anim=0}
     var from=se.scrollTop,to=env.getBoundingClientRect().top+from,s=performance.now();
     if(reduce){se.scrollTop=to;return}
     (function step(n){var k=Math.min((n-s)/GLIDE,1),e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;se.scrollTop=from+(to-from)*e;anim=k<1?requestAnimationFrame(step):0})(s);
   }
-  function disarm(){clearTimeout(timer);timer=0;go.classList.remove('armed')}
-  function userActed(){disarm();if(anim){cancelAnimationFrame(anim);anim=0}}
-  ['wheel','touchstart','keydown','pointerdown'].forEach(function(ev){window.addEventListener(ev,userActed,{passive:true})});
+  function stopGlide(){if(anim){cancelAnimationFrame(anim);anim=0}}
+  ['wheel','touchstart','pointerdown'].forEach(function(ev){window.addEventListener(ev,stopGlide,{passive:true})});
   document.getElementById('cta').addEventListener('click',glide);
-  if(!reduce&&se.scrollTop<8){go.classList.add('armed');timer=setTimeout(function(){if(se.scrollTop<8)glide();else disarm()},DELAY)}
+  /* from the hero, the paging keys glide to the cards (elsewhere they scroll as usual) */
+  window.addEventListener('keydown',function(e){
+    if(e.altKey||e.ctrlKey||e.metaKey||e.target.closest('input,textarea,select,button,a,[contenteditable]'))return;
+    if(['ArrowDown','PageDown',' ','Enter'].indexOf(e.key)>=0&&se.scrollTop<env.offsetTop-8){e.preventDefault();glide()}
+  });
+
+  /* ---------- warm the fly-in while the user reads this screen ----------
+     Fetch the page the Mir card opens (after its redirect) and what it loads: the station model (cached for a year
+     under its versioned URL) and the three.js scripts, so the fly-in opens without waiting on the network. */
+  var FLYIN='/mir/flyin?autoplay=1&clean=1&next=%2Fmir%2Fmain';
+  function prefetch(url){var l=document.createElement('link');l.rel='prefetch';l.href=url;document.head.appendChild(l)}
+  function warmFlyin(){
+    var c=navigator.connection;if(c&&(c.saveData||/2g/.test(c.effectiveType||'')))return;
+    fetch(FLYIN,{credentials:'same-origin'}).then(function(r){return r.ok?r.text():''}).then(function(h){
+      var m=h.match(/<script id="glb"[^>]*data-src="([^"]+)"/);if(m)fetch(m[1],{credentials:'same-origin'}).catch(function(){});
+      (h.match(/<script src="https:[^"]+"/g)||[]).forEach(function(t){prefetch(t.slice(13,-1))});
+    }).catch(function(){});
+  }
+  function whenIdle(f){('requestIdleCallback' in window)?requestIdleCallback(f,{timeout:1500}):setTimeout(f,300)}
+  if(document.readyState==='complete')whenIdle(warmFlyin);else window.addEventListener('load',function(){whenIdle(warmFlyin)});
 
   /* old links to /?ask= and /?inv= (history, "Back to your question") go to the Q&A page */
   if(/[?&](ask|inv)=/.test(location.search))location.replace("/ask"+location.search);

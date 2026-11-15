@@ -186,3 +186,59 @@ def test_chat_starts_empty_and_searches_psi():
     cfg = (ROOT / "rag" / "static" / "sim_config.js").read_text()
     # no P1-P7 chips: "none" or "on" (the real point, else the last one, else the default point), and Place in 3D
     assert 'return [null, onKey(SimState.get().devices) || "pt"];' in cfg and "ptLine(" in cfg and "Place in 3D" in cfg
+
+
+# ------------------------------------------------------------------ the model as its own cached file
+
+def _page_with_glb(marked: bool) -> str:
+    import base64
+    glb = base64.b64encode(b"glTF" + bytes(range(60))).decode()
+    mark = '<meta name="flyin-glb" content="external">' if marked else ""
+    return (f'<!doctype html><title>flyin</title>{mark}'
+            f'<script id="glb" type="application/octet-stream">{glb}</script><p>rest</p>')
+
+
+def test_marked_page_is_served_without_the_inline_model(env):
+    tmp, mp = env
+    f = tmp / "flyin.html"
+    f.write_text(_page_with_glb(True))
+    mp.setenv("WILLOWISP_FLYIN", str(f))
+    c = _client()
+    r = c.get("/mir/flyin?next=/mir/main")
+    assert r.status_code == 200 and "Z2xURg" not in r.text and "<p>rest</p>" in r.text
+    import re
+    url = re.search(r'<script id="glb"[^>]*data-src="([^"]+)"', r.text).group(1)
+    assert f'<link rel="preload" href="{url}" as="fetch" crossorigin>' in r.text
+    g = c.get(url)
+    assert g.status_code == 200 and g.content == b"glTF" + bytes(range(60))
+    assert g.headers["content-type"] == "model/gltf-binary"
+    assert "immutable" in g.headers["cache-control"]
+    assert c.get("/mir/flyin.glb?v=old").headers["cache-control"] == "no-cache"   # an old version is not kept
+
+
+def test_repeat_visit_gets_304(env):
+    tmp, mp = env
+    f = tmp / "flyin.html"
+    f.write_text(_page_with_glb(True))
+    mp.setenv("WILLOWISP_FLYIN", str(f))
+    c = _client()
+    r = c.get("/mir/flyin?next=/mir/main")
+    assert r.headers["cache-control"] == "no-cache" and r.headers["etag"]
+    again = c.get("/mir/flyin?next=/mir/main", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304 and not again.content
+
+
+def test_unmarked_page_keeps_its_inline_model(env):
+    tmp, mp = env
+    f = tmp / "flyin.html"
+    f.write_text(_page_with_glb(False))
+    mp.setenv("WILLOWISP_FLYIN", str(f))
+    c = _client()
+    assert c.get("/mir/flyin?next=/mir/main").text == _page_with_glb(False)
+    assert c.get("/mir/flyin.glb").status_code == 404
+
+
+def test_start_screen_waits_for_the_user_and_warms_the_flyin():
+    html = (sim_routes.STATIC_DIR / "start.html").read_text(encoding="utf-8")
+    assert "setTimeout(function(){if(se.scrollTop" not in html and "Moving on in a moment" not in html
+    assert "/mir/flyin?autoplay=1&clean=1&next=%2Fmir%2Fmain" in html   # what the Mir card lands on, prefetched

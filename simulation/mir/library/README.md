@@ -31,6 +31,14 @@ The library now follows the locked Kvant-1 geometry **v4.1** and the **ext360** 
 - **`params.ext`** of a run: `position` (preset id), `agent`, `flow_l_s`, `start_s`,
   `duration_s`, plus `uvw`, `xyz` (nozzle cell centre) and `aim`, so the viewer can place the
   marker without the resolver.
+- **Free-point runs** (`export.py --extra <manifest> --into <bundle>`, e.g. the demo answer's
+  candidates in `sample_bundle`, manifest `runs/demo_cache/cached_demo_runs.json`): `params.ext.position`
+  is `"pt"` (the app's key for a free point, not a preset) and `xyz` / `aim` say where the nozzle is;
+  `/mir/main` matches them by coordinates (`mir_goal_a.js` `findRun`: within 0.35 m, same aim, same
+  agent, flow and start; `duration_s` is not compared). Run ids drop the folder's `full`:
+  `runs/demo_cache/ext360full_C2_CO2q3` is `ext360_C2_CO2q3`. They carry `"seed": false`, so a
+  first visit's job list (`sim_jobs.js` `seedRuns`) still gets only the other runs. Their solver fields are added with
+  `agent_notes/sim-app/sim-runs/field-board/add_bundle_fields.py` (the bundle's colour scales are kept).
 - **A position in a query or sweep** is a preset id or `{"u", "v", "w", "aim"}` (m from the
   candle face centre; u +x aft, v along the jet (-y), w up; aim `auto` | `jet` | `+x` ... `-z`,
   default `auto`). On HTTP send the object as JSON text, URL-encoded (`JSON.stringify`, then `encodeURIComponent` or

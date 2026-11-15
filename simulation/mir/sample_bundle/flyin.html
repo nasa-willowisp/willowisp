@@ -1,10 +1,17 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mir Fire Fly-in</title>
+<meta name="flyin-glb" content="external">
 <style>
   :root { --bg: #04060a; --ink: #e8edf2; --muted: #9aa6b2; --panel: rgba(10,14,20,.78); --rule: #2a3440; --fire: #ff8a2a; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.4 "Helvetica Neue", Arial, sans-serif; overflow: hidden; }
-  canvas { display: block; }
+  canvas { display: block; opacity: 0; transition: opacity .45s ease-out; }
+  body.ready canvas { opacity: 1; }
+  /* the way out: fade to Main's background, then a cross-document view transition where the browser has one */
+  @view-transition { navigation: auto; }
+  #fade { position: fixed; inset: 0; z-index: 40; background: #0b0c10; opacity: 0; pointer-events: none; transition: opacity .35s ease-in; }
+  body.leaving #fade { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { canvas, #fade { transition: none; } }
   .lab { position: absolute; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap; font-size: 13px; letter-spacing: .02em;
          color: var(--ink); text-shadow: 0 1px 3px #000, 0 0 8px #000; transition: none; }
   .lab::after { content: ''; display: block; width: 1px; height: 14px; margin: 2px auto 0; background: rgba(232,237,242,.7); }
@@ -33,6 +40,7 @@
 </style></head>
 <body>
 <div id="labels"></div>
+<div id="fade"></div>
 <div id="title"><h1>Mir, 24 February 1997</h1><p>Oxygen-candle fire in Kvant-1</p></div>
 <div id="ui"><button id="play">Play</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="tt">0.0 s</span><button id="free">Orbit</button></div>
 <button id="skip" type="button" aria-label="Skip the fly-in and go to the main page">Skip &rsaquo;</button>
@@ -54,9 +62,13 @@
 <script>
 // Frame (same as mir_geometry viewer): interior world (x aft, y left, z up) -> three (x, z, -y), metres.
 const Q = new URLSearchParams(location.search);
-const DUR = 3;                                    // seconds (was 16; keyframes below stay in the original 16 s timebase)
-const SC = DUR / 16;                              // real seconds per original second
-const HOLD = 0.3;                                 // short hold on the final frame before auto-advance
+// One continuous camera move: a single eased parameter along the whole path (no stop at any key), then a short
+// settle while the fire and labels come up, then (autoplay) a fade into next=. Keys below keep the original 16 s
+// timebase only to place the cutaway, interior, fire and label effects along the path.
+const MOVE = 3.0;                                 // seconds of camera motion
+const SETTLE = 0.45;                              // camera at rest, fire and labels finish fading in
+const DUR = MOVE + SETTLE;
+const FADE_MS = 350;                              // fade to Main's background before leaving (matches #fade)
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Q.has('dpr') ? +Q.get('dpr') : Math.min(devicePixelRatio, 2));
 renderer.outputEncoding = THREE.sRGBEncoding; renderer.localClippingEnabled = true;
@@ -94,15 +106,23 @@ if (Q.get('earth') !== '0') {
 // ---------------- exterior station ----------------
 const clipNear = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e4);   // keeps three z <= constant
 const exterior = { root: null, mats: [] };
-const b64 = s => Uint8Array.from(atob(s.trim()), c => c.charCodeAt(0));
-new THREE.GLTFLoader().parse(b64(document.getElementById('glb').textContent).buffer, '', gltf => {
+const b64 = s => { const b = atob(s.trim()), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+// The server sends the page without the inline model and a data-src to fetch it from (cached by the browser);
+// opened as a plain file, the model is inline.
+const glbEl = document.getElementById('glb');
+const glbBuf = glbEl.dataset.src
+  ? fetch(glbEl.dataset.src).then(r => { if (!r.ok) throw new Error('fly-in model: HTTP ' + r.status); return r.arrayBuffer(); })
+  : Promise.resolve().then(() => b64(glbEl.textContent).buffer);
+function ready() { if (window.READY) return; window.READY = true; setT(T); onReady(); }
+glbBuf.then(buf => new THREE.GLTFLoader().parse(buf, '', gltf => {
   exterior.root = gltf.scene; scene.add(gltf.scene);
   gltf.scene.traverse(o => { if (o.isMesh) {
     const ms = Array.isArray(o.material) ? o.material : [o.material];
     ms.forEach(m => { m.clippingPlanes = [clipNear]; m.clipShadows = true; m.side = THREE.DoubleSide; exterior.mats.push(m); m.userData.op = m.opacity; });
   }});
-  window.READY = true; setT(T);
-});
+  setT(T); renderer.compile(scene, camera);       // compile the shaders now, not on the first moving frame
+  ready();
+}, err => { console.error(err); ready(); })).catch(err => { console.error(err); ready(); });   // no station: fly in anyway
 
 // ---------------- interior (from mir_geometry/2_cad STL, read-only copy) ----------------
 const STYLE = { shell: ['#8f9aa0', 0.32], solid: ['#b9b2a4', 1], tgk: ['#5b4636', 1], stow: ['#c9a46a', 1], ceil: ['#a9a596', 1] };
@@ -144,25 +164,30 @@ const KEYS = [
   [7.0, [24, 14, 36], [0, 0, 0]],
   [10.0, [12, 6, 17], [2.6, -0.3, 0]],
   [13.0, [3.37, 4.65, 10.39], [2.45, -0.2, 0]],
-  [16.0, [3.37, 4.65, 10.39], [2.45, -0.2, 0]],
 ];
 const V = a => new THREE.Vector3(...a);
 const camCurve = new THREE.CatmullRomCurve3(KEYS.map(k => V(k[1])), false, 'centripetal');
 const tgtCurve = new THREE.CatmullRomCurve3(KEYS.map(k => V(k[2])), false, 'centripetal');
-const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+camCurve.arcLengthDivisions = 2000; camCurve.updateArcLengths();
+// Distance travelled along the path, as a fraction of it, over the move: speed is zero at both ends, peaks a third
+// of the way in and then eases off over a long tail (integral of 12 s (1 - s)^2), so the start glides out and the
+// approach settles instead of stopping at every key.
+const ease = s => s * s * (6 - 8 * s + 3 * s * s);
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-function curveU(T) { const t = T / SC;   // T is real time; KEYS are in the original 16 s timebase
-              // piecewise map time -> curve parameter, eased within each segment
-  for (let i = 0; i < KEYS.length - 1; i++) if (t <= KEYS[i + 1][0]) {
-    const f = (t - KEYS[i][0]) / (KEYS[i + 1][0] - KEYS[i][0]); return (i + ease(f)) / (KEYS.length - 1); }
-  return 1;
+const LAST = KEYS[KEYS.length - 1][0];
+// real time -> [curve parameter (same segment split for camera and target), original-timebase time for the effects]
+function pathAt(T) {
+  if (T >= MOVE) return [1, LAST + (T - MOVE) / SETTLE];          // at rest: effects run on from 13 to 14
+  const u = camCurve.getUtoTmapping(ease(Math.max(0, T) / MOVE));  // arc-length fraction -> curve parameter
+  const f = u * (KEYS.length - 1), i = Math.min(KEYS.length - 2, Math.floor(f));
+  return [u, KEYS[i][0] + (f - i) * (KEYS[i + 1][0] - KEYS[i][0])];
 }
 let T = Q.has('t') ? +Q.get('t') : 0;
 function setT(t) {
   T = Math.max(0, Math.min(DUR, t));
   if (Q.has('cam')) { camera.position.set(...Q.get('cam').split(',').map(Number)); controls.target.set(...(Q.get('tgt') || '0,0,0').split(',').map(Number)); camera.lookAt(controls.target); }
-  else if (!controls.enabled) { const u = curveU(T); camera.position.copy(camCurve.getPoint(u)); controls.target.copy(tgtCurve.getPoint(u)); camera.lookAt(controls.target); }
-  const o = T / SC;                                   // original-timebase time for all timed effects below
+  const [u, o] = pathAt(T);                           // o: original-timebase time for all timed effects below
+  if (!Q.has('cam') && !controls.enabled) { camera.position.copy(camCurve.getPoint(u)); controls.target.copy(tgtCurve.getPoint(u)); camera.lookAt(controls.target); }
   const cut = sm(9.5, 12.5, o);                       // 0 -> 1: cutaway + interior reveal
   clipNear.constant = THREE.MathUtils.lerp(60, 0.0, cut);
   const xo = Q.has('ghost') ? THREE.MathUtils.lerp(1, +Q.get('ghost'), sm(10.5, 13, o)) : 1;
@@ -194,7 +219,7 @@ document.getElementById('scrub').oninput = e => { playing = false; document.getE
 document.getElementById('free').onclick = e => { controls.enabled = !controls.enabled; e.target.textContent = controls.enabled ? 'Path' : 'Orbit'; if (!controls.enabled) setT(T); };
 controls.addEventListener('change', () => { if (controls.enabled) render(); });
 (function loop(now) { requestAnimationFrame(loop);
-  if (playing) { setT(T + (now - last) / 1000); last = now; if (T >= DUR) { playing = false; document.getElementById('play').textContent = 'Play'; } }
+  if (playing) { setT(T + Math.min(now - last, 50) / 1000); last = now; if (T >= DUR) { playing = false; document.getElementById('play').textContent = 'Play'; } }
   if (controls.enabled) { controls.update(); render(); }
 })(0);
 
@@ -212,19 +237,30 @@ function nextUrl() {
   return dflt;
 }
 let leaving = false;
-function leave(e) {
-  if (e) e.preventDefault();
-  if (leaving) return; leaving = true;
+function go() {
   const url = nextUrl();
   try { if (window.parent !== window) window.parent.postMessage({ type: 'mir:flyinDone' }, '*'); } catch (err) {}
   let top = window; try { void window.top.location.href; top = window.top; } catch (err) {}
   top.location.href = url;
 }
-document.getElementById('enter').addEventListener('click', leave);
-document.getElementById('skip').addEventListener('click', leave);
+// fade: fade to Main's background first (the end of the fly-in, Enter); without it (Skip, keys) leave at once
+function leave(e, fade) {
+  if (e && e.preventDefault) e.preventDefault();
+  if (leaving) return; leaving = true;
+  if (!fade || matchMedia('(prefers-reduced-motion: reduce)').matches) return go();
+  document.body.classList.add('leaving'); setTimeout(go, FADE_MS);
+}
+document.getElementById('enter').addEventListener('click', e => leave(e, true));
+document.getElementById('skip').addEventListener('click', e => leave(e));
 document.getElementById('skip').focus({ preventScroll: true });
 addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === 'Escape') && !e.target.closest('input,select,textarea')) leave(e); });
-// auto-advance HOLD seconds after the fly-in reaches its last frame (not in video-render mode nav=0)
-if (Q.has('autoplay') && Q.get('nav') !== '0') { let done = 0; (function w(now) { if (T >= DUR) { done = done || now; if (now - done >= HOLD * 1000) return leave(); } requestAnimationFrame(w); })(0); }
-if (Q.has('autoplay')) document.getElementById('play').click();
+// autoplay: play once the model is in (shaders compiled, first frame drawn), then fade into next= at the end of the
+// fly-in (not in video-render mode nav=0). Until then the page shows the title and Skip on black.
+function onReady() {
+  requestAnimationFrame(() => {
+    document.body.classList.add('ready');
+    if (Q.has('autoplay')) { T = 0; document.getElementById('play').click(); }
+  });
+}
+if (Q.has('autoplay') && Q.get('nav') !== '0') (function w() { if (T >= DUR && !playing) return leave(null, true); requestAnimationFrame(w); })();
 </script></body></html>

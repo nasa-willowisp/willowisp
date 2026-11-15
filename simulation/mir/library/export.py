@@ -6,6 +6,8 @@ geometry v4.1, run family ext360 (control + nozzle presets P1-P7; contract in RE
     python simulation/mir/library/export.py --geo <mir_geometry> --out <dir>
     python simulation/mir/library/export.py --geo <g> --flow <g>/viewer/flow_ext360 --out <dir>
     python simulation/mir/library/export.py --mock             # synthetic -> library/mock/index.json
+    python simulation/mir/library/export.py --extra <runs>/demo_cache/cached_demo_runs.json \
+        --into simulation/mir/sample_bundle                    # add free-point runs to a bundle's index.json
 
 Real mode reads the run folders <geo>/runs/ext360_<id>/ directly (<chid>_hrr.csv, <chid>_devc.csv,
 <chid>.out or run.log), so postprocess.py need not be rerun. <geo> is the mir_geometry working
@@ -22,6 +24,16 @@ agent at the flame). Flow files listed in
 viewer page (geometry_v41/make_viewer.py) is written to <out>/viewer/index.html, because the router
 serves flow files only next to the page it serves; with no flow files no page is written and the
 router assembles the current one itself. The fly-in page (--flyin) goes to <out>/flyin.html.
+
+Extra runs (--extra MANIFEST) are free-point runs outside the preset family: the manifest maps run
+folders <folder> (default: next to the manifest) to {about, xyz, aim, uvw_asked, agent, flow_l_s,
+start_s, duration_s, agent_kg}. Each becomes a run with a short id (ext360full_C2_CO2q3 -> ext360_C2_CO2q3)
+whose params.ext is {position: "pt" (the app's key for a free point), agent, flow_l_s, start_s,
+duration_s, uvw, xyz, aim}; the app matches them by the nozzle's coordinates (mir_goal_a.js findRun).
+With --into BUNDLE they are merged into BUNDLE/index.json (runs already there are kept, a run with the
+same id is replaced, factors are widened) and nothing else in the bundle is written; their derived
+metrics use <geo>/runs/ext360_control as the control. They carry "seed": false, so /mir/main does not add
+them to a first visit's job list (they open when the matching card is run).
 
 Mock mode writes the same 8 runs as "done" with made-up, clearly synthetic numbers (no flow
 files) so the UI can be built before FDS finishes. It is deterministic: rerunning it gives the
@@ -70,6 +82,8 @@ EXT = {"agent": "CO2", "flow_l_s": 20, "start_s": 60, "duration_s": 20}
 IGNITION_S = 30
 FIRE_END_S = IGNITION_S + PARAMS["burn_s"]
 CO2_DENSITY = 1.808   # kg/m3 (4_conditions/conditions.json extinguisher.agents)
+AGENT_DENSITY = {"CO2": CO2_DENSITY, "N2": 1.145, "He": 0.1633}   # kg/m3 at 25 C, 1 atm (agent_kg of extra runs)
+FREE_POINT = "pt"     # ext.position of a nozzle that is a free point, not a preset (mir_goal_a.js KEY)
 # v4.1 presets (1_parts/parameters.json extinguisher.presets, resolved by build.py into
 # 4_conditions/ext_all.json). xyz_m is the point asked for; xyz is the nozzle cell centre FDS uses
 # (the &OBST of kvant1_ext_<P>.fds); uvw / aim_spec are what the app sends for the preset.
@@ -139,8 +153,11 @@ def positions():
             for p, d in PRESETS.items()}
 
 
-def params_of(rid):
+def params_of(rid, extra=None):
     p = dict(PARAMS)
+    if extra is not None:
+        p["ext"] = dict(extra["ext"])
+        return p
     pid = rid[len(FAMILY) + 1:]
     if pid in PRESETS:
         d = PRESETS[pid]
@@ -150,7 +167,9 @@ def params_of(rid):
     return p
 
 
-def label_of(rid):
+def label_of(rid, extra=None):
+    if extra is not None:
+        return extra["label"]
     pid = rid[len(FAMILY) + 1:]
     if pid in PRESETS:
         return f"{pid} {PRESETS[pid]['label']} · CO2 · 20 L/s"
@@ -158,11 +177,21 @@ def label_of(rid):
 
 
 def factors_of(runs):
-    pos = [r["params"]["ext"]["position"] for r in runs if r["params"]["ext"]]
+    exts = [r["params"]["ext"] for r in runs if r["params"]["ext"]]
+    pos = [e["position"] for e in exts]
+
+    def levels(key, first):
+        out = [first]
+        for e in exts:
+            if e.get(key) is not None and e[key] not in out:
+                out.append(e[key])
+        return out
+    flows = levels("flow_l_s", EXT["flow_l_s"])
     return {"atmosphere": ["cabin"], "fan_on": [True], "hrr_kw": [PARAMS["hrr_kw"]],
             "ext_position": ([None] if any(r["params"]["ext"] is None for r in runs) else [])
             + [p for p in PRESETS if p in pos],
-            "ext_agent": [EXT["agent"]], "ext_flow_l_s": [EXT["flow_l_s"]], "discharge_start_s": [EXT["start_s"]]}
+            "ext_agent": levels("agent", EXT["agent"]), "ext_flow_l_s": flows[:1] + sorted(flows[1:]),
+            "discharge_start_s": levels("start_s", EXT["start_s"])}
 
 
 def _index(runs, geo, mock, generated, note=None):
@@ -288,10 +317,11 @@ def _first_time(times, values, test):
     return next((round(t, 1) for t, v in zip(times, values) if test(v)), None)
 
 
-def summarize(rid, hd, dh, dd, completed):
+def summarize(rid, hd, dh, dd, completed, ext=False):
     """postprocess.py's summary plus analysis/probes.py's extinguisher numbers, from the CSVs.
     'out' = HRR below 10 % of the design HRR after the discharge starts; 'reignited' = back above 50 %.
-    The ext360 inputs have no CO2 probe: crew max_co2 is the agent (CO2) fraction, 0 in the control."""
+    The ext360 inputs have no CO2 probe: crew max_co2 is the agent fraction when the agent is CO2, 0 in the
+    control and with another agent (no extinguisher CO2). ext: the run's params.ext (default: params_of(rid))."""
     t = [r[0] for r in dd]
     series = {k: [row[j] for row in dd] for j, k in enumerate(dh[1:], start=1)}
     m = {"completed": completed, "t_last_s": round(t[-1], 1) if t else 0.0,
@@ -305,10 +335,11 @@ def summarize(rid, hd, dh, dd, completed):
             m[f"{probe}_max_temp_c"] = round(max(tmp), 1)
         if co:
             m[f"{probe}_max_co_ppm"] = round(max(co) * 1e6, 0)
-    ext = params_of(rid)["ext"]
+    if ext is False:
+        ext = params_of(rid)["ext"]
     q = PARAMS["hrr_kw"]
     t0 = ext["start_s"] if ext else EXT["start_s"]
-    t1 = t0 + EXT["duration_s"]
+    t1 = t0 + (ext.get("duration_s", EXT["duration_s"]) if ext else EXT["duration_s"])
     th, hh = [r[0] for r in hd], [r[1] for r in hd]
     t_out = next((round(a - t0, 1) for a, h in zip(th, hh) if t0 <= a < FIRE_END_S and h < 0.1 * q), None) if ext else None
     m["t_out_after_discharge_s"] = t_out
@@ -318,7 +349,9 @@ def summarize(rid, hd, dh, dd, completed):
     after = [h for a, h in zip(th, hh) if t0 <= a < FIRE_END_S]
     m["mean_hrr_after_discharge_kw"] = round(sum(after) / len(after), 2) if after else None
     if ext:
-        m["agent_kg"] = round(EXT["flow_l_s"] / 1000 * CO2_DENSITY * EXT["duration_s"], 3)
+        rho = AGENT_DENSITY.get(ext.get("agent", "CO2"), CO2_DENSITY)
+        m["agent_kg"] = round(ext.get("flow_l_s", EXT["flow_l_s"]) / 1000 * rho * (t1 - t0), 3)
+    co2_agent = bool(ext) and ext.get("agent", "CO2") == "CO2"
     win = [i for i, a in enumerate(t) if t0 <= a <= t1 + 10]
     for k, f, name in (("flame_base_oxygen", min, "flame_base_min_o2"), ("flame_base_agent", max, "flame_base_max_agent")):
         if series.get(k) and win:
@@ -327,7 +360,7 @@ def summarize(rid, hd, dh, dd, completed):
         ag, o2 = series.get(f"{p}_agent"), series.get(f"{p}_oxygen")
         if ag:
             m[f"{p}_max_agent"] = round(max(ag), 4)
-        m[f"{p}_max_co2"] = round(max(ag), 4) if ag else (0.0 if not ext else None)
+        m[f"{p}_max_co2"] = (round(max(ag), 4) if ag else None) if co2_agent else 0.0
         if o2:
             m[f"{p}_min_o2"] = round(min(o2), 4)
     return m
@@ -336,10 +369,12 @@ def summarize(rid, hd, dh, dd, completed):
 _DONE = "STOP: FDS completed successfully"
 
 
-def read_run(rid, runs_dir):
-    """(status, metrics, hrr series) of one run folder; status "pending" when it has no CSVs."""
-    d = os.path.join(runs_dir, rid)
-    chid = f"kvant1_{rid}"
+def read_run(rid, runs_dir, folder=None, ext=False):
+    """(status, metrics, hrr series) of one run folder (<runs_dir>/<folder or rid>, CHID kvant1_<folder>);
+    status "pending" when it has no CSVs. ext: the run's params.ext when it is not a preset run."""
+    folder = folder or rid
+    d = os.path.join(runs_dir, folder)
+    chid = f"kvant1_{folder}"
     hrr, devc = os.path.join(d, f"{chid}_hrr.csv"), os.path.join(d, f"{chid}_devc.csv")
     if not (os.path.exists(hrr) and os.path.exists(devc)):
         return "pending", {}, []
@@ -349,8 +384,8 @@ def read_run(rid, runs_dir):
     for f in (os.path.join(d, f"{chid}.out"), os.path.join(d, "run.log")):
         if os.path.exists(f) and _DONE in open(f, encoding="utf-8", errors="replace").read():
             completed = True
-    m = summarize(rid, hd, dh, dd, completed)
-    return run_status(rid, m, PARAMS["t_end_s"], runs_dir), m, [[round(r[0], 1), round(r[1], 2)] for r in decimate(hd)]
+    m = summarize(rid, hd, dh, dd, completed, ext)
+    return run_status(folder, m, PARAMS["t_end_s"], runs_dir), m, [[round(r[0], 1), round(r[1], 2)] for r in decimate(hd)]
 
 
 def run_ids(geo):
@@ -377,6 +412,83 @@ def build_v41(geo, runs_dir=None, flow_dir=None):
     add_derived(runs, {r["id"]: FIRE_END_S for r in runs})
     gen = datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat(timespec="seconds")
     return _index(runs, geo, False, gen)
+
+
+# ---------------------------------------------------------------- extra (free-point) runs
+def short_id(folder):
+    """ext360full_C2_CO2q3 -> ext360_C2_CO2q3 (bundle run ids are <family>_<suffix>)."""
+    m = re.match(r"ext360(?:full)?_(.+)$", folder)
+    if not m:
+        raise ValueError(f"extra run folder {folder!r} is not ext360full_<suffix>")
+    return f"{FAMILY}_{m.group(1)}"
+
+
+AGENT_TEXT = {"CO2": "CO2", "N2": "N2", "He": "He"}
+
+
+def load_extra(manifest):
+    """[{id, folder, label, ext}] from a manifest {folder: {about, xyz, aim, uvw_asked, agent, flow_l_s,
+    start_s, duration_s}} (runs/demo_cache/cached_demo_runs.json)."""
+    out = []
+    for folder, d in json.load(open(manifest, encoding="utf-8")).items():
+        for k in ("xyz", "aim", "agent", "flow_l_s", "start_s", "duration_s"):
+            if d.get(k) is None:
+                raise ValueError(f"{manifest}: {folder} has no {k}")
+        u = d.get("uvw_asked") or {}
+        ext = {"position": FREE_POINT, "agent": d["agent"], "flow_l_s": _num(d["flow_l_s"]),
+               "start_s": _num(d["start_s"]), "duration_s": _num(d["duration_s"]),
+               "uvw": [_num(u.get(k, 0.0)) for k in "uvw"] if u else None,
+               "xyz": [_num(v) for v in d["xyz"]], "aim": d["aim"]}
+        about = d.get("about") or folder
+        # "C2 ceiling, above the candle (as proposed)" -> "C2 ceiling, above the candle";
+        # "C1 opposite wall, facing the jet, modified: N2 15 L/s (was CO2 5)" -> "C1 opposite wall, facing the jet (modified)"
+        short = re.sub(r"\s*\(as proposed\)", "", about)
+        short = re.sub(r",\s*modified:.*$", " (modified)", short)
+        label = f"{short} · {AGENT_TEXT.get(d['agent'], d['agent'])} · {_num(d['flow_l_s'])} L/s"
+        out.append({"id": short_id(folder), "folder": folder, "label": label, "about": about, "ext": ext})
+    return out
+
+
+def build_extra(extras, runs_dir, control_dir=None, flow_dir=None):
+    """The index runs of the extra runs (derived metrics against <control_dir>/ext360_control when it is done)."""
+    fi = os.path.join(flow_dir, "index.json") if flow_dir else None
+    flow_index = json.load(open(fi, encoding="utf-8")) if fi and os.path.exists(fi) else {}
+    runs = []
+    for x in extras:
+        status, metrics, hrr = read_run(x["id"], runs_dir, folder=x["folder"], ext=x["ext"])
+        f = flow_index.get(x["id"])
+        flow = {"file": f.get("file", f"flow/flow_{x['id']}.b64.txt"), "frames": f.get("frames"), "bytes": f.get("bytes")} \
+            if isinstance(f, dict) and status == "done" else None
+        runs.append({"id": x["id"], "label": x["label"], "group": "extinguisher", "params": params_of(x["id"], x),
+                     "status": status, "metrics": metrics, "series": {"hrr": hrr}, "flow": flow,
+                     "seed": False})   # not a first-visit job on /mir/main (sim_jobs.js seedRuns): opened when a card is run
+    ctl = []
+    if control_dir and os.path.isdir(os.path.join(control_dir, CONTROL_ID)):
+        status, metrics, hrr = read_run(CONTROL_ID, control_dir)
+        ctl = [{"id": CONTROL_ID, "group": "control", "params": params_of(CONTROL_ID), "status": status,
+                "metrics": metrics, "series": {"hrr": hrr}}]
+    add_derived(ctl + runs, {r["id"]: FIRE_END_S for r in ctl + runs})
+    return runs
+
+
+def merge_into(bundle, runs):
+    """Merge runs into <bundle>/index.json: kept in place when the id is there, else appended; factors widened."""
+    path = os.path.join(bundle, "index.json")
+    text = open(path, encoding="utf-8").read()
+    idx = json.loads(text)
+    by = {r["id"]: r for r in runs}
+    merged = [by.pop(r["id"], r) for r in idx["runs"]] + list(by.values())
+    idx["runs"] = merged
+    old, new = idx.get("factors") or {}, factors_of(merged)
+    idx["factors"] = {k: list(old.get(k, [])) + [v for v in new.get(k, []) if v not in old.get(k, [])]
+                      for k in list(old) + [k for k in new if k not in old]}   # widened: the levels already there are kept
+    idx["generated"] = datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat(timespec="seconds")
+    if text.startswith("{\n"):   # an indented index (the committed sample bundle) stays indented, so its diffs read
+        out = json.dumps(idx, indent=1) + "\n"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(out)
+        return idx, len(out.encode())
+    return idx, write_json(idx, path)
 
 
 # ---------------------------------------------------------------- mock
@@ -486,7 +598,19 @@ def main(argv=None):
                     help="folder with the flow index.json and flow_<id>.b64.txt files (default <geo>/viewer/flow)")
     ap.add_argument("--flyin", default=DEFAULT_FLYIN,
                     help="fly-in page copied to <out>/flyin.html (default: Eric's Mac path if it exists)")
+    ap.add_argument("--extra", metavar="MANIFEST", help="free-point runs to add (e.g. runs/demo_cache/cached_demo_runs.json)")
+    ap.add_argument("--extra-runs", metavar="DIR", help="folder with the extra run folders (default: the manifest's folder)")
+    ap.add_argument("--into", metavar="BUNDLE", help="with --extra: merge them into BUNDLE/index.json and write nothing else")
     a = ap.parse_args(argv)
+    if a.extra:
+        if not a.into:
+            ap.error("--extra needs --into BUNDLE (the bundle whose index.json gets the runs)")
+        runs = build_extra(load_extra(a.extra), a.extra_runs or os.path.dirname(os.path.abspath(a.extra)),
+                           control_dir=os.path.join(a.geo, "runs"))
+        idx, n = merge_into(a.into, runs)
+        print(f"{len(runs)} extra runs ({', '.join(r['id'] + ' ' + r['status'] for r in runs)}) -> "
+              f"{os.path.join(a.into, 'index.json')}: {len(idx['runs'])} runs, {n} bytes")
+        return 0
     if a.mock:
         out = a.out or MOCK_OUT
         idx = build_mock()

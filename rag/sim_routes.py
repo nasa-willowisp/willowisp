@@ -989,6 +989,63 @@ def _next_with_q(nxt: str | None, q: str | None) -> str | None:
     return nxt + ("&" if "?" in nxt else "?") + "q=" + quote(q, safe="")
 
 
+# A fly-in page that carries <meta name="flyin-glb" content="external"> can fetch its station model instead of
+# reading it inline: it is served without the ~9 MB base64 GLB (which then comes from /mir/flyin.glb?v=<version>, cached
+# for a year), with a preload for it. Pages without the marker are served as they are.
+_FLYIN_MARK = b'<meta name="flyin-glb" content="external">'
+_FLYIN_GLB = re.compile(rb'<script id="glb" type="application/octet-stream">(.*?)</script>', re.S)
+
+
+@lru_cache(maxsize=2)
+def _flyin_parts(path: str, mtime: float, size: int) -> tuple[bytes, bytes | None, str]:
+    """(page bytes to serve, the GLB it fetches or None, version) for one version of a fly-in page file."""
+    import base64
+    import hashlib
+    raw = Path(path).read_bytes()
+    ver = hashlib.sha1(raw).hexdigest()[:16]
+    m = _FLYIN_GLB.search(raw) if _FLYIN_MARK in raw else None
+    if not m:
+        return raw, None, ver
+    glb = base64.b64decode(b"".join(m.group(1).split()))
+    if glb[:4] != b"glTF":
+        return raw, None, ver
+    url = f"/mir/flyin.glb?v={ver}".encode()
+    page = (raw[:m.start()] + b'<script id="glb" type="application/octet-stream" data-src="' + url + b'"></script>'
+            + raw[m.end():])
+    page = page.replace(_FLYIN_MARK, _FLYIN_MARK + b'\n<link rel="preload" href="' + url + b'" as="fetch" crossorigin>', 1)
+    return page, glb, ver
+
+
+def _flyin_current(path: Path) -> tuple[bytes, bytes | None, str]:
+    st = path.stat()
+    return _flyin_parts(str(path), st.st_mtime, st.st_size)
+
+
+def flyin_response(request: Request, path: Path) -> Response:
+    """The fly-in page with an ETag (a repeat visit gets 304 Not Modified instead of the page again)."""
+    page, _, ver = _flyin_current(path)
+    etag = f'"flyin-{ver}"'
+    headers = {**NO_CACHE, "ETag": etag}
+    if etag in (request.headers.get("if-none-match") or ""):
+        return Response(status_code=304, headers=headers)
+    return Response(page, media_type="text/html; charset=utf-8", headers=headers)
+
+
+@router.get("/mir/flyin.glb")
+def mir_flyin_glb(request: Request):
+    """The station model the fly-in page fetches. With the current ?v= it never changes, so browsers keep it."""
+    p = flyin_path()
+    glb, ver = (None, "") if p is None else _flyin_current(p)[1:]
+    if not glb:
+        return _not_found("no fly-in model")
+    etag = f'"flyin-glb-{ver}"'
+    cache = "public, max-age=31536000, immutable" if request.query_params.get("v") == ver else "no-cache"
+    headers = {"Cache-Control": cache, "ETag": etag}
+    if etag in (request.headers.get("if-none-match") or ""):
+        return Response(status_code=304, headers=headers)
+    return Response(glb, media_type="model/gltf-binary", headers=headers)
+
+
 @router.get("/mir/flyin")
 def mir_flyin(request: Request):
     nxt = request.query_params.get("next") or "/mir/main"
@@ -1002,7 +1059,7 @@ def mir_flyin(request: Request):
         if not any(k == "next" for k, _ in pairs):
             pairs.append(("next", merged))
         return RedirectResponse("/mir/flyin?" + urlencode(pairs, quote_via=quote), status_code=307, headers=NO_CACHE)
-    return _html(p)
+    return flyin_response(request, p)
 
 
 def _serve_page(request: Request, path: Path):

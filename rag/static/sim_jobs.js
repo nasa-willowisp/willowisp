@@ -16,7 +16,8 @@
 //   list(), get(id), add({name, devices, run, status}), rename(id, name) -> bool, remove(id)
 //   nextName()            "run1", "run2", ... (one past the highest runN in the list; old "run-N" names count too)
 //   nextSweepName()       "sweep1", "sweep2", ... (one past the highest sweepN among the list's sweep groups)
-//   seedRuns(runs)        the done runs (index runs[]) that carry field data, in index order
+//   seedRuns(runs)        the done runs (index runs[]) that carry field data, in index order; a run with "seed": false
+//                         (the demo answer's candidate runs, opened only when a card is run) is left out
 //   seed(runs)            first visit: fill an empty list with one done job per seedRuns(runs) entry, named
 //                         "P5 · CO₂ 20" ("Control" for the run without an extinguisher); returns the jobs added.
 //                         Once per browser ("sim-jobs-seeded", next to the jobs): removed entries are not added back.
@@ -104,7 +105,7 @@
   function seeded() {
     try { return localStorage.getItem(SEED_KEY) === "1" || seededMem; } catch (e) { return seededMem; }
   }
-  const seedRuns = (runs) => (Array.isArray(runs) ? runs : []).filter((r) => r && r.status === "done" && typeof r.id === "string" && r.fields && r.fields.data);
+  const seedRuns = (runs) => (Array.isArray(runs) ? runs : []).filter((r) => r && r.status === "done" && r.seed !== false && typeof r.id === "string" && r.fields && r.fields.data);
   function seed(runs) {
     const pick = seedRuns(runs);
     if (jobs.length || !pick.length || seeded()) return [];
