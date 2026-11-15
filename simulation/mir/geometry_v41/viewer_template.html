@@ -115,6 +115,7 @@ p { margin: 0 0 10px; }
   line-height: 14px; white-space: nowrap; transform: translate(-50%, -130%);
   text-shadow: -1px -1px 0 var(--bg), 1px -1px 0 var(--bg), -1px 1px 0 var(--bg), 1px 1px 0 var(--bg), 0 0 3px var(--bg), 0 0 5px var(--bg); }
 .lbl3d { pointer-events: none; }
+html.embed .lbl3d { transform: translate(-50%, -100%); }
 .ptag { pointer-events: auto; cursor: pointer; }
 .lbl3d[data-c]::before, .ptag[data-c]::before { content: "\25CF\00a0"; color: var(--c); text-shadow: none; }
 .ptag[aria-pressed="true"] { --c: var(--accent); }
@@ -1021,12 +1022,62 @@ function drawFrame(t) {
   if (!reduce) { const f = 1 + 0.06 * Math.sin(t / 90) + 0.04 * Math.sin(t / 37); flame.scale.set(1, f, 1); core.scale.set(1, 2 - f, 1); }
   renderer.render(scene, camera);
   const w = el.clientWidth, h = el.clientHeight;
+  if (EMBED) { layoutLabels(w, h); return; }
   labels.forEach(l => {
     const vis = labelsOn && (!l.grp || l.grp.visible);
     v3.copy(l.pos).project(camera);
     l.d.style.display = vis && v3.z < 1 ? 'block' : 'none';
     l.d.style.left = ((v3.x + 1) / 2 * w) + 'px'; l.d.style.top = ((1 - v3.y) / 2 * h) + 'px';
   });
+}
+/* embed (the sim screens): every name sits a little above its spot, joined to it by a thin leader, and the names push
+   each other apart instead of overlapping (most important first: fire and fan, then the hatches and the nozzle, then the
+   rest), staying below the HUD row. They are page text at a fixed size, so zooming or a larger pane never grows them. */
+const LEAD = (() => {
+  if (!EMBED) return null;
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;overflow:visible';
+  const line = document.createElementNS(NS, 'path'), dot = document.createElementNS(NS, 'path');
+  line.setAttribute('fill', 'none'); line.setAttribute('stroke-width', '1');
+  svg.append(line, dot); el.after(svg);   // before the labels in the page, so the names draw over the leaders
+  return { line, dot };
+})();
+const LIFT = 20, HUD_H = 40, PAD = 3;
+const labelRank = (d) => ({ key: 0, fan: 0, door: 1, callout: 1 }[d.dataset.av] ?? (d.dataset.av ? 2 : 3));
+function layoutLabels(w, h) {
+  const items = [];
+  labels.forEach(l => {
+    const vis = labelsOn && (!l.grp || l.grp.visible) && l.d.textContent;
+    v3.copy(l.pos).project(camera);
+    const ax = (v3.x + 1) / 2 * w, ay = (1 - v3.y) / 2 * h;
+    const on = !!vis && v3.z < 1 && ax > -40 && ax < w + 40 && ay > -40 && ay < h + 40;
+    l.d.style.display = on ? 'block' : 'none';
+    if (on) items.push({ l, ax, ay, rank: labelRank(l.d) });
+  });
+  items.sort((a, b) => a.rank - b.rank);
+  const placed = [], hits = (r) => placed.find(p => p.x0 < r.x1 && r.x0 < p.x1 && p.y0 < r.y1 && r.y0 < p.y1);
+  let lines = '', dots = '';
+  items.forEach(it => {
+    const bw = it.l.d.offsetWidth + 8, bh = it.l.d.offsetHeight + 2;
+    const x = Math.min(w - bw / 2 - 4, Math.max(bw / 2 + 4, it.ax));
+    const box = (y) => ({ x0: x - bw / 2, x1: x + bw / 2, y0: y - bh, y1: y });   // y: the name's bottom edge
+    // above the spot first, climbing over whatever is there; if that runs into the HUD, below the spot instead
+    let y = it.ay - LIFT, r = box(y), k = 0, o;
+    while ((o = hits(r)) && k++ < 12) { y = o.y0 - PAD; r = box(y); }
+    if (r.y0 < HUD_H) {
+      y = Math.max(it.ay + LIFT + bh, HUD_H + bh); r = box(y); k = 0;
+      while ((o = hits(r)) && k++ < 12) { y = o.y1 + PAD + bh; r = box(y); }
+    }
+    placed.push(r);
+    it.l.d.style.left = x + 'px'; it.l.d.style.top = y + 'px';
+    const ly = y > it.ay ? y - bh : y;   // the leader meets the name's near edge
+    lines += `M${it.ax.toFixed(1)} ${it.ay.toFixed(1)}L${x.toFixed(1)} ${ly.toFixed(1)}`;
+    dots += `M${(it.ax - 2).toFixed(1)} ${it.ay.toFixed(1)}a2 2 0 1 0 4 0a2 2 0 1 0 -4 0`;
+  });
+  const ink = spaceOn ? 'rgba(230,233,238,.55)' : 'rgba(24,34,43,.5)';
+  LEAD.line.setAttribute('d', lines); LEAD.line.setAttribute('stroke', ink);
+  LEAD.dot.setAttribute('d', dots); LEAD.dot.setAttribute('fill', ink);
 }
 requestAnimationFrame(frame);
 
@@ -1544,7 +1595,7 @@ const AV = (() => {
   const fanRing = new THREE.Mesh(new THREE.RingGeometry(fanS * 0.78, fanS * 0.78 + 0.035, 40),
     new THREE.MeshBasicMaterial({ color: FAN_COL, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
   fanRing.position.copy(fan.position); fanRing.rotation.y = Math.PI / 2; fanRing.renderOrder = 10; G.add(fanRing);
-  const LBL_T = 'translate(-50%,-130%)';
+  const LBL_T = 'translate(-50%,-100%)';   // the leader layout (layoutLabels) puts each name's bottom centre at its point
   function keyLabel(l, col) {
     if (!l) return; const st = l.d.style;
     l.d.dataset.c = ''; st.setProperty('--c', col);
@@ -1585,7 +1636,7 @@ const AV = (() => {
     hiGlow.material.color.set(t.col); hiRing.material.color.set(t.col);
     if (t.lab) {
       const st = t.lab.d.style; t.lab.d.dataset.z0 = st.zIndex;
-      st.transform = LBL_T + ' scale(1.15)'; st.zIndex = '2';
+      st.transform = LBL_T; st.zIndex = '2';   // no scaling: a highlighted name keeps its size (its dot and the 3D glow say it)
       glowLab = t.lab;
     }
   }
@@ -1674,7 +1725,7 @@ const AV = (() => {
     setSeg(toFire, p, jetO);
     
     drop.visible = foot.visible = false;   // the height ruler is gone: names only
-    callout.pos.copy(p).add(new THREE.Vector3(0, 0.6, 0));
+    callout.pos.copy(p);   // the name is lifted above the nozzle by the leader layout
     callout.d.textContent = 'Nozzle';
   }
   // follow the nozzle and the jet the parent sets (window.__ext is the extinguisher model above)
