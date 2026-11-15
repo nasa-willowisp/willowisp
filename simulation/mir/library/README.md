@@ -257,46 +257,55 @@ curl -s -X POST localhost:8010/api/sim/sweep -H 'content-type: application/json'
 
 ## 5. Viewer embed
 
-URL: `/mir/viewer/?embed=1&scenario=<id>&q=temp|smoke|both`
+The served viewer is the v4.1 Kvant-1 viewer. Build it from the repo root (output is ignored by git):
+
+    python3 simulation/mir/geometry_v41/make_viewer.py --out simulation/mir/geometry_v41/viewer/dist
+
+`/mir/viewer/` serves the first `index.html` found in: the bundle's `viewer/`, that v4.1 build,
+the v2 build (`simulation/mir/viewer/dist/`). URL: `/mir/viewer/?embed=1&scenario=<id>&q=temp|smoke|both`.
 
 | Param | Effect |
 |---|---|
-| `embed=1` | 3-D view only: side panel collapsed, its toggle hidden |
-| `scenario=<id>` | run to show first, if it has 3-D results |
-| `q` | iso-surfaces shown: `temp` (60 C, 200 C), `smoke` (visibility 3 m, 10 m), `both` |
+| `embed=1` | 3-D view only: dark site theme, side panel collapsed, layer/scenario/iso toggles hidden; extinguisher off until `highlight`/`setPosition`; nothing loaded until `setScenario` (unless `scenario` is given). While a run is loaded: the playback box (Play, time, slider) and a Temp / Smoke / Both switch |
+| `scenario=<id>` | run to load first, if the flow index has it (both modes) |
+| `q` | iso-surfaces: `temp` (60 °C, 200 °C), `smoke` (dense, haze), `both` (both modes) |
 
-postMessage API:
+**Ids.** Run ids, flow scenario ids and viewer ids: letters, digits, `_`, `.`, `+`, `-`, 1–128
+characters (e.g. `ext_u-1p2_v+0p4_w+0p3`). Flow files are `flow_<id>.b64.txt`. In a query string,
+always `encodeURIComponent` an id (`+` would decode to a space).
 
-| Direction | Message |
+**Routes.** `GET /api/sim/viewer` → `{"built": bool, "scenarios": [ids with 3-D results]}`.
+`GET /mir/viewer/flow/{name}` (a missing `index.json` answers `{}` when a viewer is built).
+`GET /mir/viewer/detail/{soyuz_dm.json|soyuz_dm.b64.txt|soyuz_dm.bin}` from the viewer's `detail/`,
+else the committed `simulation/mir/geometry_v41/viewer/detail/`.
+
+Messages (embed only; accepted only from the parent window at the viewer's own origin, known `type`,
+valid fields; the viewer posts only when framed, to its own origin):
+
+| Parent → viewer | Effect |
 |---|---|
-| parent → viewer | `{type: 'mir:setScenario', id}` (only ids with 3-D results; earlier ones are queued until the viewer is ready) |
-| parent → viewer | `{type: 'mir:highlight', position: 'P3'}` or `position: null` |
-| parent → viewer | `{type: 'mir:setQuantity', q: 'temp'\|'smoke'\|'both'}` |
-| viewer → parent | `{type: 'mir:ready', scenarios: [ids with 3-D], positions: ['P1',...]}` |
-| viewer → parent | `{type: 'mir:loaded', id, frames}` |
-| viewer → parent | `{type: 'mir:pick', position}` (user clicked a nozzle) |
+| `{type:'mir:setScenario', id \| null}` | known id: load and show; `null` or unknown id: clear the result; before the index loads: remembered (last wins) |
+| `{type:'mir:highlight', position \| null}` | preset id (`'P4'`): extinguisher on at that preset; `null`: off |
+| `{type:'mir:setPosition', u, v, w, aim?}` | metres from the candle face centre, clamped (u −4…3, v −0.4…3, w −1…1.8); `aim` one of `auto, jet, ±x, ±y, ±z` (default `auto`) |
+| `{type:'mir:setQuantity', q}` | `temp`, `smoke` or `both`; the Temp / Smoke / Both switch follows |
 
-- The viewer accepts messages only from its parent window, with a known `type`.
-- `scenarios` in `mir:ready` is `[]` when the bundle has no flow files (the mock has none, every
-  `run.flow` is `null`). Then `mir:setScenario` does nothing; show "no 3-D results for this run".
-- The viewer's own side-panel charts use the results baked in at build time, not the API.
+| Viewer → parent | When |
+|---|---|
+| `{type:'mir:ready', scenarios, positions}` | once, after the flow index fetch; `scenarios` `[]` without 3-D results, `positions` P1–P7 |
+| `{type:'mir:loaded', id, frames}` | a requested run is shown; on failure `frames: 0, error` |
+| `{type:'mir:pick', position}` | the user clicked a preset sphere or tag |
+
+Use the bridge (`rag/static/sim_viewer.js`, global `SimViewer`) instead of raw postMessage. It asks
+`/api/sim/viewer` first and shows "3D view not available" when nothing is built:
 
 ```html
-<iframe id="mir" src="/mir/viewer/?embed=1&scenario=ext_control&q=smoke"
-        style="width:100%;height:480px;border:0" title="Kvant-1 3-D view"></iframe>
+<div id="mir3d" style="width:100%;aspect-ratio:16/9"></div>
+<script src="/static/sim_viewer.js"></script>
 <script>
-const mir = document.getElementById('mir');
-const send = m => mir.contentWindow.postMessage(m, location.origin);   // viewer origin
-let has3d = [];
-window.addEventListener('message', e => {
-  if (e.source !== mir.contentWindow || !e.data) return;
-  const d = e.data;
-  if (d.type === 'mir:ready') has3d = d.scenarios;                     // [] in the mock
-  if (d.type === 'mir:loaded') console.log('showing', d.id, d.frames, 'frames');
-  if (d.type === 'mir:pick') setPositionKnob(d.position);               // your handler
-});
-function showRun(run) { if (run.flow && has3d.includes(run.id)) send({ type: 'mir:setScenario', id: run.id }); }
-function highlight(p) { send({ type: 'mir:highlight', position: p || null }); }
+const view = SimViewer.mount(document.getElementById('mir3d'), { scenario: 'ext_control', q: 'smoke' });
+view.highlight('P4');                                   // or null; setPosition({u, v, w, aim})
+view.on('pick', p => setPositionKnob(p));               // your handler; on() returns an unsubscribe
+function showRun(id) { view.setScenario(view.has3d(id) ? id : null); }   // has3d: true once ready
 </script>
 ```
 
