@@ -168,3 +168,11 @@ def test_a_one_test_chart_is_replaced(monkeypatch):
     monkeypatch.setattr(P, "_call", lambda *a, **k: next(msgs))
     spec = P.graph_agent(None, "m", testdb.connect, "Which gas should the extinguisher use?", [])
     assert spec and len(spec["points"]) >= P.MIN_ITEMS
+
+
+def test_candidates_on_the_air_speed_map_without_agent_values(agents, monkeypatch):
+    fin = dict(FINAL, candidates=[dict(FINAL["candidates"][1], graph_x=None, graph_y=None, flow_l_s=6)])
+    monkeypatch.setattr(P, "final_agent", lambda *a: fin)
+    monkeypatch.setattr(P, "graph_agent", lambda *a: dict(GRAPH, type="flammability_map"))
+    c = _run()[-1][1]["candidates"][0]
+    assert c["graph"]["x"] == 60.0 and c["graph"]["y"] == 21.0 and "6 L/s" in c["graph"]["basis"]

@@ -376,6 +376,9 @@ def run(client, model, question, hits, goal, search, connect, source_card):
         by_name = {" ".join(str(c.get("name") or "").split())[:60]: gp for c, gp in zip(rawd, _graph_points(rawd))}
         for c in picked:   # matched by name: _clean drops invalid candidates
             c["graph"] = by_name.get(c["name"]) if graph and graph_axes(graph) else None
+            if c["graph"] is None and graph and graph.get("type") == "flammability_map":   # what the setup itself gives
+                c["graph"] = {"x": round(float(c["flow_l_s"]) * 10, 1), "y": 21.0,
+                              "basis": f"nozzle exit speed: {c['flow_l_s']:g} L/s x 10 cm/s; cabin air 21 % O2"}
         pretty = sim_candidates.check_formatted(ans["text"], str(fin.get("answer") or ""))   # same content, or the original
         out = {"on_topic": on_topic, "summary": short_summary(_clean_text(fin.get("summary"), valid)),
                "answer": _clean_text(pretty or ans["text"], valid) if on_topic else "",
