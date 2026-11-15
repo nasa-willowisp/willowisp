@@ -110,7 +110,10 @@ def _split_tools(text: str):
         calls = json.loads(body.strip())
     except json.JSONDecodeError:
         m = re.search(r"\[.*\]", body, re.S)
-        calls = json.loads(m.group(0)) if m else []
+        try:
+            calls = json.loads(m.group(0)) if m else []
+        except json.JSONDecodeError:  # the model wrote malformed tool JSON: treat as no tool call
+            calls = []
     if isinstance(calls, dict):
         calls = [calls]
     uses = [Block(type="tool_use", id=f"toolu_{uuid.uuid4().hex[:16]}", name=str(c.get("name")),

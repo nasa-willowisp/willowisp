@@ -51,7 +51,7 @@ EMBEDDER = "voyage-4"  # active model for rag.retrieve / rag.answer: right page 
 EMBED_BATCH = 8
 
 # Retrieval mode: "dense" (vectors only), "bm25" (keywords only) or "hybrid" (both, fused by RRF)
-RETRIEVAL_MODE = "hybrid"
+RETRIEVAL_MODE = os.environ.get("WILLOWISP_RETRIEVAL", "hybrid")  # local.sh sets "bm25" when there is no VOYAGE_API_KEY
 RRF_K = 60            # reciprocal-rank-fusion constant
 HYBRID_CANDIDATES = 50  # per method, before fusion
 
