@@ -10,6 +10,12 @@
 (function () {
   "use strict";
   var CSS = [
+    ".av-ask{padding:6px}.av-ask .path{max-width:100%}",
+    ".av-ask .path-a p,.av-ask .path.vertical .path-a p{color:var(--ink)}.av-ask .path-a{box-shadow:none}",
+    ".av-plot{height:240px;margin:2px 0 6px}",
+    ".av-next{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}",
+    ".av-chip{border:1px solid var(--line-2);border-radius:999px;padding:1px 8px;font:11.5px var(--mono,monospace);color:var(--ink-2)}",
+    ".av-apply{border:1px solid var(--accent);background:var(--accent);color:var(--paper);border-radius:6px;padding:2px 10px;font:600 11.5px var(--sans,sans-serif);cursor:pointer}",
     ".av-path{margin:10px 0 4px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel);padding:8px 9px;max-width:100%;min-width:0}",
     ".av-h{font:11px var(--mono,monospace);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:0 0 6px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}",
     ".av-key{display:inline-flex;gap:3px;align-items:center;text-transform:none;letter-spacing:0}",
@@ -75,6 +81,30 @@
   function clear(e) { while (e.firstChild) e.removeChild(e.firstChild); }
 
   // ------------------------------------------------------------------ answer path
+  // The Ask page's own diagram (rag/static/path.js WWPath.answerPath, vertical for the chat column) with the test graph
+  // under it when Plotly is loaded (ww.js WW.evidenceMap), then the cards this answer proposed and "Apply in 3D".
+  function askPath(host, spec, cards) {
+    host.hidden = false; host.classList.add("av-path", "av-ask");
+    var sp = Object.assign({}, spec, { question: String(spec.question || "").replace(/\s*\[Context:[^\]]*\]\s*$/, "") });
+    var box = h("div", "av-askbox"); host.appendChild(box);
+    var view = window.WWPath.answerPath(box, sp, { vertical: true, graph: false });
+    var ev = spec.evidence && spec.evidence.points && spec.evidence.points.length && window.WW && WW.evidenceMap && window.Plotly ? spec.evidence : null;
+    if (ev) {
+      var k = h("div", "av-lab", "The tests behind it · " + ev.points.length + " tests from " + ev.groups.length + " experiment" + (ev.groups.length > 1 ? "s" : "") + " · ringed = used in the answer");
+      var plot = h("div", "av-plot"); host.appendChild(k); host.appendChild(plot);
+      setTimeout(function () { try { WW.evidenceMap(plot, ev, { height: 240, compact: true }); } catch (e) { plot.remove(); k.remove(); } }, 0);
+    }
+    var accepted = cards.filter(function (c) { return c && c.accepted !== false; });
+    if (accepted.length) {
+      var row = h("div", "av-next");
+      row.appendChild(h("span", "av-lab", "Proposed runs"));
+      accepted.forEach(function (c) { row.appendChild(h("span", "av-chip", c.name || "run")); });
+      var go = h("button", "av-apply", "Apply in 3D ↓"); go.type = "button";
+      go.onclick = function () { var t = host.closest("[class*=turn], .msg, .answer") || host.parentElement; var c = t && t.querySelector(".ga-cards, .cards"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); };
+      row.appendChild(go); host.appendChild(row);
+    }
+    if (view && view.draw) setTimeout(view.draw, 0);
+  }
   var ROLES = ["direct", "supporting", "context"];
   function path(host, spec, cards) {
     if (!host) return;
@@ -84,6 +114,7 @@
     if (cards !== undefined) st.cards = Array.isArray(cards) ? cards : [];
     spec = st.spec; cards = st.cards || [];
     clear(host);
+    if (spec && window.WWPath && Array.isArray(spec.lanes)) return askPath(host, spec, cards);
     var studies = spec && Array.isArray(spec.studies) ? spec.studies.filter(Boolean) : [];
     if (!studies.length) { host.hidden = true; return; }
     host.hidden = false;
