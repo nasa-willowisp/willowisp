@@ -963,6 +963,12 @@ def mir_doe(request: Request):
     return _page_or_404(request, PAGES["doe"])
 
 
+@router.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    """Browsers ask for it on every page; the Mir pages carry their own icon, so answer with nothing instead of a 404."""
+    return Response(status_code=204)
+
+
 @router.get("/mir/dashboard")
 def mir_dashboard(request: Request):
     """Sim + Dashboard: the sweep's best runs beside the PSI tests behind them (same URL params as DoE)."""

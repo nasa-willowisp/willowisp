@@ -1,6 +1,7 @@
-// Dashboard, the PSI side of the sweep (/mir/dashboard?f&s&sel&d): one block per dataset, FLEX (PSI-69) with the
-// sweep's best runs as "model" rows on top, BASS (PSI-26) once, Saffire once. d=psi-69|psi-26|saffire shows only that
-// block (a Backed-by chip on DoE); no d shows all three (Explore data). Evidence comes from the static Lab files (/graph/data/psi-69|psi-26|saffire.json), so no database is needed.
+// Sim + Dashboard (/mir/dashboard?f&s&sel&d): the sweep's runs ranked best first, each beside the PSI tests that back it
+// (model next to measurement), inside the sim frame (sim_shell.js: top bar, run column, Q&A). No f, or an unreadable f,
+// shows the default sweep: none + P1-P7 at the fixed settings. d=psi-69|psi-26|saffire shows only that evidence.
+// Evidence comes from the static Lab files (/graph/data/psi-69|psi-26|saffire.json), so no database is needed.
 // Tests: rag/test_mir_dashboard.py (loads this file in node through module.exports).
 (function () {
   "use strict";
@@ -20,10 +21,24 @@
   const LAB = { flex: "/lab?d=psi-69", bass: "/lab?d=psi-26", saffire: "/lab?d=saffire" };
   const OUTCOME = { out: "Put out", relit: "Knocked down, re-lit", reduced: "Reduced", none: "No effect" };
   const OUTCOME_RANK = { out: 0, relit: 1, reduced: 2, none: 3 };
+  const DATASETS = { "psi-69": "flex", "psi-26": "bass", "saffire": "saffire" };
+  const FILTERS = [["", "All"], ["psi-69", "FLEX PSI-69"], ["psi-26", "BASS PSI-26"], ["saffire", "Saffire PSI-98–100"]];
+  // the default sweep: every spot plus the control, at the fixed settings (SimState.FIXED)
+  const FIXED = { atmosphere: "cabin", fan_on: true, hrr_kw: 20, ext_agent: "CO2", ext_flow_l_s: 20, discharge_start_s: 60 };
+  const POSITIONS = ["none", "P1", "P2", "P3", "P4", "P5", "P6", "P7"];
 
   const num = (v) => typeof v === "number" && isFinite(v);
   const labHref = (base, id) => base + "#" + encodeURIComponent(id);
   const towerFor = (psi) => (psi === "PSI-69" ? TOWER.flex : null);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const pct = (v, d) => (num(v) ? (v * 100).toFixed(d == null ? 1 : d) + " %" : "–");
+  const AGENT_SUB = { CO2: "CO&#8322;", N2: "N&#8322;", He: "He" };
+
+  function defaultFactors() {
+    const fx = (typeof SimState !== "undefined" && SimState.FIXED) || FIXED, out = { ext_position: POSITIONS.slice() };
+    for (const k of Object.keys(FIXED)) out[k] = [k in fx ? fx[k] : FIXED[k]];
+    return out;
+  }
 
   function outcomeOf(row) {
     const m = row.metrics || {};
@@ -32,17 +47,21 @@
     return null;
   }
 
-  // done runs with an extinguisher, best outcome first, then most knock-down
-  function bestRuns(rows, n) {
+  // Runs with an extinguisher, best first: outcome, then knock-down, then the agent reaching the jet, then the least crew CO2.
+  // Runs not done follow; the control (no extinguisher) is pinned last.
+  function rankRuns(rows) {
+    const ext = (r) => !!(r.params && r.params.ext);
+    const tier = (r) => (!ext(r) ? 2 : r.status === "done" ? 0 : 1);
     const rank = (r) => { const o = outcomeOf(r); return o in OUTCOME_RANK ? OUTCOME_RANK[o] : 9; };
-    const knock = (r) => { const k = (r.metrics || {}).knockdown_pct; return num(k) ? k : -1; };
-    return (rows || []).filter((r) => r.status === "done" && r.params && r.params.ext)
-      .sort((a, b) => rank(a) - rank(b) || knock(b) - knock(a))
-      .slice(0, n == null ? 3 : n);
+    const m = (r, k, d) => { const v = (r.metrics || {})[k]; return num(v) ? v : d; };
+    return (rows || []).slice().sort((a, b) => tier(a) - tier(b) || (tier(a) ? 0 :
+      rank(a) - rank(b) || m(b, "knockdown_pct", -1) - m(a, "knockdown_pct", -1) ||
+      m(b, "flame_base_max_agent", -1) - m(a, "flame_base_max_agent", -1) || m(a, "crew_co2_excess", 9) - m(b, "crew_co2_excess", 9)));
   }
 
   // every run shows FLEX and Saffire; BASS (a GN2 jet at the flame) only for jet-style nozzle spots
-  const wantsBass = (row) => JET_POSITIONS.includes(((row.params || {}).ext || {}).position);
+  const positionOf = (row) => ((row.params || {}).ext || {}).position;
+  const wantsBass = (row) => JET_POSITIONS.includes(positionOf(row));
 
   function byId(data) { const m = {}; for (const t of (data && data.tests) || []) m[t.id] = t; return m; }
 
@@ -53,6 +72,20 @@
       const a = agent === "CO2" ? t.co2 : agent === "He" ? t.he : null;
       return { id, fuel: t.fuel, o2: t.o2, agent: a, href: labHref(LAB.flex, id) };
     });
+  }
+  // The FLEX limit for an agent: its value in the lowest-O2 test (null when the study gives none, e.g. N2 balance)
+  function flexLimit(agent, data) {
+    const t = flexTests(agent, data).filter((x) => num(x.o2) && num(x.agent)).sort((a, b) => a.o2 - b.o2)[0];
+    return t ? t.agent : null;
+  }
+  // per fuel: the lowest-O2 test with an agent value, [{fuel, agent, o2, id, href}] (heptane, methanol)
+  function flexLimits(agent, data) {
+    const best = {};
+    for (const t of flexTests(agent, data)) {
+      if (!num(t.o2) || !num(t.agent)) continue;
+      if (!best[t.fuel] || t.o2 < best[t.fuel].o2) best[t.fuel] = t;
+    }
+    return Object.keys(best).sort().map((k) => best[k]);
   }
 
   function bassResult(text) {
@@ -86,131 +119,182 @@
     return "/mir/doe" + (q ? "?" + q : "");
   }
 
-  // The FLEX limit for an agent: its value in the lowest-O2 test (null when the study gives none, e.g. N2 balance)
-  function flexLimit(agent, data) {
-    const t = flexTests(agent, data).filter((x) => num(x.o2) && num(x.agent)).sort((a, b) => a.o2 - b.o2)[0];
-    return t ? t.agent : null;
+  // ---------------------------------------------------------------- run rows (pure: data in, HTML out)
+  const psiChip = (text, href) => `<a class="psi" href="${esc(href)}">${text}</a>`;
+  const posText = (row) => { const l = String(row.label || ""); return l ? l.split(" · ")[0] : positionOf(row) || row.id; };
+
+  // FLEX: the run's agent at the flame as a bar, the FLEX limit of each fuel as a dashed line (scale = scaleMax %)
+  function flexCell(row, flex, scaleMax) {
+    const e = (row.params || {}).ext || {}, agent = e.agent || "CO2", sub = AGENT_SUB[agent] || esc(agent);
+    const head = `<div class="db-evh">${psiChip("PSI-69", TOWER.flex)}<span>FLEX &middot; ${sub} limit vs the run at the flame</span></div>`;
+    if (!flex) return head + `<div class="db-none">FLEX data not available</div>`;
+    const lims = flexLimits(agent, flex), at = (row.metrics || {}).flame_base_max_agent;
+    if (!lims.length) {
+      const t = flexTests(agent, flex).sort((a, b) => (a.o2 || 99) - (b.o2 || 99))[0];
+      return head + `<div class="db-none">${sub} only dilutes here, no agent limit${t ? ` &middot; <a href="${esc(t.href)}">${esc(t.id)}</a>` : ""}</div>`;
+    }
+    const x = (v) => Math.max(0, Math.min(100, (v / scaleMax) * 100)).toFixed(1);
+    let svg = `<svg class="db-gauge" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="7" width="100" height="5" class="trk"/>`;
+    if (num(at)) svg += `<rect x="0" y="5" width="${x(at * 100)}" height="9" class="bar"/>`;
+    for (const l of lims) svg += `<line x1="${x(l.agent)}" x2="${x(l.agent)}" y1="1" y2="17" class="lim"/>`;
+    svg += `</svg>`;
+    const legend = lims.map((l) => `<a class="lim" href="${esc(l.href)}" title="${esc(l.id)} &middot; O&#8322; ${l.o2} %">${esc(l.fuel)} ${l.agent} %</a>`).join("");
+    return head + `<div class="db-gwrap">${svg}<span class="atval">${num(at) ? pct(at) : "–"}</span></div><div class="db-lims">${legend}</div>`;
   }
 
-  const DATASETS = { "psi-69": "flex", "psi-26": "bass", "saffire": "saffire" };
-
-  // ---------------------------------------------------------------- run cards (pure: string in, HTML out)
-  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const pct = (v, d) => (num(v) ? (v * 100).toFixed(d == null ? 1 : d) + " %" : "–");
-  const AGENT_SUB = { CO2: "CO&#8322;", N2: "N&#8322;", He: "He" };
-  let library = {};
-
-  // FLEX: the sweep's best runs as "model" rows, then the lowest-O2 tests per agent
-  function flexBlock(best, flex) {
-    const agent = best.length ? best[0].params.ext.agent : "CO2", sub = AGENT_SUB[agent] || esc(agent);
-    const tests = flex ? flexTests(agent, flex) : [];
-    let h = `<section class="panel db-block"><div class="panel-h"><a class="psi" href="${TOWER.flex}">PSI-69</a><h2>FLEX</h2><span class="sub">${sub} at the flame</span></div><div class="panel-b">`;
-    h += `<div class="mir-table-wrap"><table class="mir-table"><thead><tr><th>Test</th><th>Fuel</th><th>O&#8322;</th><th>${sub}</th></tr></thead><tbody>`;
-    for (const r of best) {
-      const m = r.metrics || {};
-      h += `<tr class="run"><td>${esc(r.params.ext.position)} (model)</td><td>model</td><td class="num">${pct(m.flame_base_min_o2)}</td><td class="num">${pct(m.flame_base_max_agent)}</td></tr>`;
-    }
-    for (const t of tests) {
-      h += `<tr><td><a href="${esc(t.href)}">${esc(t.id)}</a></td><td>${esc(t.fuel)}</td><td class="num">${num(t.o2) ? t.o2 + " %" : "–"}</td>` +
-        `<td class="num">${num(t.agent) ? t.agent + " %" : agent === "N2" ? "balance" : "–"}</td></tr>`;
-    }
-    if (!tests.length) h += `<tr><td colspan="4">${flex ? "–" : "FLEX data not available"}</td></tr>`;
-    return h + `</tbody></table></div></div></section>`;
-  }
-
-  function bassBlock(bass) {
-    let h = `<section class="panel db-block"><div class="panel-h"><a class="psi" href="${LAB.bass}">PSI-26</a><h2>BASS</h2><span class="sub">N&#8322; jet</span></div><div class="panel-b">`;
-    if (!bass) return h + `<div class="db-count">BASS data not available</div></div></section>`;
+  function bassCell(row, bass, d) {
+    const head = `<div class="db-evh">${psiChip("PSI-26", LAB.bass)}<span>BASS &middot; N&#8322; jet</span></div>`;
+    if (!wantsBass(row)) return d === "psi-26" ? head + `<div class="db-none">not a jet-style spot</div>` : "";
+    if (!bass) return head + `<div class="db-none">BASS data not available</div>`;
     const tests = bassJetTests(bass), c = (k) => tests.filter((t) => t.result === k).length;
-    h += `<div class="db-count"><b class="out">${c("out")} put out</b> · <b class="partial">${c("partial")} partly</b> · <b>${c("not")} not</b> of ${tests.length}</div><div class="db-chips">`;
+    let h = head + `<div class="db-count"><b class="out">${c("out")} put out</b> &middot; <b class="partial">${c("partial")} partly</b> &middot; ${c("not")} not, of ${tests.length}</div><div class="db-chips sq">`;
     for (const t of tests) {
-      const tip = `${t.n2} · ${t.fuel || ""} · air ${num(t.air) ? t.air + " cm/s" : "–"} · O2 ${num(t.o2) ? t.o2 + " %" : "–"}`;
-      h += `<a class="${t.result === "not" ? "" : t.result}" href="${esc(t.href)}" title="${esc(tip)}">${esc(t.id.replace(/^\d{4}_/, ""))}</a>`;
+      const tip = `${t.id} · ${t.n2} · ${t.fuel || ""} · air ${num(t.air) ? t.air + " cm/s" : "–"}`;
+      h += `<a class="${t.result === "not" ? "" : t.result}" href="${esc(t.href)}" title="${esc(tip)}" aria-label="${esc(t.id)}"></a>`;
     }
-    return h + `</div></div></section>`;
+    return h + `</div>`;
   }
 
-  function saffireBlock(fanOn, saffire) {
-    let h = `<section class="panel db-block"><div class="panel-h"><a class="psi" href="${LAB.saffire}">PSI-98/99/100</a><h2>Saffire</h2><span class="sub">fan ${fanOn ? "on" : "off"} in these runs</span></div><div class="panel-b">`;
-    if (!saffire) return h + `<div class="db-count">Saffire data not available</div></div></section>`;
-    const tests = saffireTests(saffire);
-    h += `<div class="db-count"><b class="fan">${tests.filter((t) => t.fan).length} ended by the fan stop</b></div><div class="db-chips">`;
-    for (const t of tests) {
-      const tip = `${t.mission} · ${t.dir} · ${t.fuel} · ${num(t.air) ? t.air + " cm/s" : "–"}${num(t.spread) ? " · spread " + t.spread + " mm/s" : ""} · ${t.end || ""}`;
-      h += `<a class="${t.fan ? "fan" : ""}" href="${esc(t.href)}" title="${esc(tip)}">${esc(t.id)} · ${num(t.air) ? t.air + " cm/s" : "–"}</a>`;
+  function saffireCell(row, saffire) {
+    const fanOn = (row.params || {}).fan_on !== false;
+    const head = `<div class="db-evh">${psiChip("PSI-98–100", LAB.saffire)}<span>Saffire &middot; fan ${fanOn ? "on" : "off"} &middot; <b class="fanl">blue</b> fan stop</span></div>`;
+    if (!saffire) return head + `<div class="db-none">Saffire data not available</div>`;
+    let h = head + `<div class="db-chips">`;
+    for (const t of saffireTests(saffire)) {
+      const tip = `${t.fan ? "ended by the fan stop · " : ""}${t.mission} · ${t.dir} · ${num(t.air) ? t.air + " cm/s" : "–"} · ${t.fuel} · ${num(t.spread) ? "spread " + t.spread + " mm/s · " : ""}${t.end || ""}`;
+      h += `<a class="${t.fan ? "fan" : ""}" href="${esc(t.href)}" title="${esc(tip)}">${esc(t.id)}</a>`;
     }
-    return h + `</div></div></section>`;
+    return h + `</div>`;
   }
 
-  // The page body: best = the sweep's best runs, ev = {flex, bass, saffire} (each the Lab file or null),
-  // d = "psi-69" | "psi-26" | "saffire" for one block, anything else for all three
-  function blocksHtml(best, ev, d) {
+  function evidenceHtml(row, ev, d) {
     const one = DATASETS[d] || null, want = (k) => !one || one === k;
-    const fanOn = !best.length || best.every((r) => r.params.fan_on !== false);
-    return (want("flex") ? flexBlock(best, ev.flex) : "") + (want("bass") ? bassBlock(ev.bass) : "") +
-      (want("saffire") ? saffireBlock(fanOn, ev.saffire) : "");
+    return (want("flex") ? `<div class="db-ev flex">${flexCell(row, ev.flex, ev.scaleMax || 40)}</div>` : "") +
+      (want("bass") ? (wantsBass(row) || one === "bass" ? `<div class="db-ev bass">${bassCell(row, ev.bass, d)}</div>` : "") : "") +
+      (want("saffire") ? `<div class="db-ev saffire">${saffireCell(row, ev.saffire)}</div>` : "");
   }
 
-  const API = { FLEX, JET_POSITIONS, SAFFIRE_FAN, TOWER, LAB, bestRuns, wantsBass, flexTests, bassJetTests,
-    saffireTests, doeHref, flexLimit, towerFor, outcomeOf, blocksHtml };
+  function numsHtml(row) {
+    const m = row.metrics || {}, vis = m.soyuz_hatch_min_vis_m;
+    const tile = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
+    return tile("agent at jet", pct(m.flame_base_max_agent)) + tile("knock-down", pct(m.knockdown_pct, 0)) +
+      tile("crew CO&#8322;", num(m.crew_co2_excess) ? "+" + pct(m.crew_co2_excess) : "–") +
+      tile("Soyuz", num(vis) ? (vis >= 3 ? `<i class="ok">&#10003;</i>` : `<i class="no">&#10007;</i>`) : "–");
+  }
+
+  // ev = {flex, bass, saffire} (each the Lab file or null); d = "psi-69" | "psi-26" | "saffire" for one evidence kind, else all;
+  // sel = run id to highlight; combos = [{ext_position}] of combinations with no run yet
+  function rowsHtml(rows, ev, d, sel, combos) {
+    const ranked = rankRuns(rows);
+    const lims = [].concat(...["CO2", "He"].map((a) => flexLimits(a, ev.flex)));
+    const top = Math.max(40, ...ranked.map((r) => ((r.metrics || {}).flame_base_max_agent || 0) * 100), ...lims.map((l) => l.agent));
+    const evx = Object.assign({}, ev, { scaleMax: Math.ceil(top / 10) * 10 });
+    let n = 0, h = "";
+    for (const r of ranked) {
+      const isExt = !!(r.params && r.params.ext), done = r.status === "done", o = outcomeOf(r);
+      const rk = isExt && done ? ++n : "";
+      if (!done) { h += `<article class="db-run miss" id="run-${esc(r.id)}"><div class="db-main"><div class="db-h"><span class="rk"></span><b>${esc(posText(r))}</b><span class="db-none">not simulated yet</span></div></div></article>`; continue; }
+      h += `<article class="db-run${isExt ? "" : " ctl"}${r.id === sel ? " sel" : ""}" id="run-${esc(r.id)}"><div class="db-main"><div class="db-h"><span class="rk">${rk}</span><b>${isExt ? esc(posText(r)) : "none (control)"}</b>` +
+        (o in OUTCOME ? `<span class="mir-badge ${o}">${OUTCOME[o]}</span>` : "") + `</div><div class="db-nums">${numsHtml(r)}</div></div>` +
+        (isExt ? `<div class="db-evs">${evidenceHtml(r, evx, d)}</div>` : `<div class="db-evs"><div class="db-none">reference run, no extinguisher</div></div>`) + `</article>`;
+    }
+    for (const c of combos || []) h += `<article class="db-run miss"><div class="db-main"><div class="db-h"><span class="rk"></span><b>${esc(c.ext_position == null ? "none" : c.ext_position)}</b><span class="db-none">not simulated yet</span></div></div></article>`;
+    return h;
+  }
+
+  const API = { FLEX, JET_POSITIONS, SAFFIRE_FAN, TOWER, LAB, FILTERS, defaultFactors, rankRuns, wantsBass, flexTests, flexLimit, flexLimits,
+    bassJetTests, saffireTests, doeHref, towerFor, outcomeOf, rowsHtml };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (typeof document === "undefined") return;
-  window.MirDashboard = API;                          // DoE reads flexLimit from here
-  if (!document.getElementById("db-runs")) return;    // loaded by DoE as a helper: no page to draw
+  window.MirDashboard = API;                                   // DoE reads flexLimit from here
+  if (document.body.dataset.page !== "dashboard") return;      // loaded by DoE as a helper: no page to draw
 
   // ---------------------------------------------------------------- page
-  const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  const dset = (params.get("d") || "").toLowerCase();
-  let mock = false;
+  let dset = (params.get("d") || "").toLowerCase();
+  if (!(dset in DATASETS)) dset = "";
+  let mock = false, fparam = null, sweepEntry = null, runs = [], combos = [], ev = {}, selected = params.get("sel");
 
-  function decodeFactors(s) {
-    if (!s) return null;
+  const sh = SimShell.mount(document.body, {
+    onRun: () => runCurrent(),
+    getContextLabel: () => (sweepEntry ? `SWEEP${sweepEntry.n} · ${sweepEntry.runs} runs` : "Sweep"),
+    exploreHref: () => "/mir/dashboard" + (fparam ? "?f=" + fparam + "&s=" + SimState.url("/mir/x").split("?s=")[1] : ""),
+    getSettings: () => {
+      const s = SimState.get(), ext = s.devices.ext;
+      return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: s.devices.fan_on, hrr_kw: SimState.FIXED.hrr_kw };
+    },
+  });
+  sh.setView("sweep");
+  sh.renderSaved({ main: false, run: null, sweep: null });
+  sh.centre.innerHTML = `<div class="db-headrow"><span class="title" id="db-title">Sim + PSI tests</span><span class="db-filter" id="db-filter" role="group" aria-label="Evidence"></span></div>
+    <div id="db-msg"></div><div class="db-runs" id="db-runs"></div>`;
+  const $ = (id) => document.getElementById(id);
+
+  // top bar: the back link to the sweep goes after the environment chip
+  const back = document.createElement("a");
+  back.className = "sweep"; back.id = "db-back"; back.hidden = true; back.href = "/mir/doe";
+  const env = sh.root.querySelector(".sim-top .env");
+  if (env) env.after(back);
+
+  async function runCurrent() {   // Run on the current setup: the cached run opens on Main, else the status line says so
+    sh.runBtn.disabled = true;
     try {
-      let b = s.replace(/-/g, "+").replace(/_/g, "/");
-      while (b.length % 4) b += "=";
-      const f = JSON.parse(decodeURIComponent(escape(atob(b))));
-      if (!f || typeof f !== "object" || Array.isArray(f) || !Object.keys(f).length) return null;
-      for (const k of Object.keys(f)) if (!Array.isArray(f[k]) || !f[k].length) return null;
-      return f;
-    } catch (e) { return null; }
-  }
-  // top bar: back to Start, the environment chip, "↩ SWEEPn" back to DoE, the Synthetic data badge
-  function renderHead() {
-    const w = window.SimState ? SimState.sweeps().find((x) => x.f === params.get("f")) : null;
-    $("db-back").hidden = !params.get("f");
-    $("db-back").href = doeHref(location.search);
-    $("db-back").textContent = "↩ " + (w ? "SWEEP" + w.n : "Sweep");
-    $("db-mock").hidden = !mock;
-  }
-  function fail(msg) {
-    renderHead();
-    $("db-msg").innerHTML = `<div class="mir-note warn"><b>${esc(msg)}</b></div>`;
+      const s = SimState.get(), r = await SimLibrary.lookup(s);
+      if (r.status === "done" && r.run) {
+        SimState.remember(r.run, s.devices);
+        location.href = SimState.url("/mir/main", Object.assign(s, { run: r.run.id }));
+      } else sh.setStatus((s.devices.ext ? s.devices.ext.position : "No extinguisher") + " not simulated yet", "warn");
+    } catch (e) { sh.setStatus(e.message, "warn"); } finally { sh.runBtn.disabled = false; }
   }
 
+  function draw() {
+    $("db-runs").innerHTML = rowsHtml(runs, ev, dset, selected, combos);
+    $("db-filter").innerHTML = FILTERS.map(([k, label]) => `<button type="button" data-d="${k}" aria-pressed="${k === dset}">${esc(label)}</button>`).join("");
+    const el = selected && $("run-" + selected);
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+  }
+  $("db-filter").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-d]");
+    if (!b) return;
+    dset = b.dataset.d; draw();
+    try { const u = new URL(location.href); if (dset) u.searchParams.set("d", dset); else u.searchParams.delete("d"); history.replaceState(null, "", u.pathname + u.search); } catch (err) { /* ignore */ }
+  });
+
+  function renderHead() {
+    back.hidden = !fparam;
+    if (!fparam) return;
+    back.href = doeHref("?f=" + fparam + "&s=" + SimState.url("/mir/x").split("?s=")[1] + (selected ? "&sel=" + encodeURIComponent(selected) : ""));
+    back.textContent = "↩ " + (sweepEntry ? "SWEEP" + sweepEntry.n : "Sweep");
+    $("db-title").textContent = (sweepEntry ? "SWEEP" + sweepEntry.n + " · " : "") + runs.filter((r) => r.params && r.params.ext).length + " spots, best first";
+  }
   async function getJSON(url) {
     try { const r = await fetch(url); return r.ok ? await r.json() : null; } catch (e) { return null; }
   }
+  async function sweep(f) {
+    try {
+      const r = await fetch("/api/sim/sweep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factors: f }) });
+      return r.ok ? { data: await r.json(), mock: r.headers.get("X-Sim-Mock") === "1" } : null;
+    } catch (e) { return null; }
+  }
 
   async function load() {
-    const f = decodeFactors(params.get("f"));
-    if (!f) { fail("This sweep link is not valid."); return; }
-    renderHead();
-    let sweepRes;
     const evP = Promise.all(["psi-69", "psi-26", "saffire"].map((k) => getJSON("/graph/data/" + k + ".json")));
-    const libP = fetch("/api/sim/library").catch(() => null);
-    try {
-      sweepRes = await fetch("/api/sim/sweep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factors: f }) });
-    } catch (e) { fail("Could not reach the run library."); return; }
-    if (!sweepRes.ok) { fail("The run library could not answer this sweep."); return; }
-    const data = await sweepRes.json();
-    const libRes = await libP;
-    if (libRes && libRes.ok) { try { library = await libRes.json(); } catch (e) { /* mock flag only */ } }
-    mock = sweepRes.headers.get("X-Sim-Mock") === "1" || !!library.mock;
-    renderHead();
-    const best = bestRuns(data.rows, 3);
+    let f = SimState.decodeFactors(params.get("f")), res = f ? await sweep(f) : null;
+    if (!res) { f = defaultFactors(); res = await sweep(f); }   // no link, an unreadable link or one the library cannot answer
+    if (!res) { $("db-msg").innerHTML = `<div class="mir-note warn"><b>The run library is not available</b></div>`; return; }
+    try { const lib = await getJSON("/api/sim/library"); mock = res.mock || !!(lib && lib.mock); } catch (e) { mock = res.mock; }
+    sh.setMock(mock);
+    fparam = SimState.encodeFactors(f);
+    runs = res.data.rows || [];
+    combos = (res.data.missing || []).map((c) => ({ ext_position: c && c.ext_position }));
+    sweepEntry = SimState.rememberSweep(fparam, runs.length + (res.data.missing_count || combos.length));
+    sh.renderSaved({ main: false, run: null, sweep: fparam });
+    sh.refreshContext();
     const [flex, bass, saffire] = await evP;
-    $("db-runs").innerHTML = blocksHtml(best, { flex, bass, saffire }, dset);
+    ev = { flex, bass, saffire };
+    renderHead();
+    if (!runs.length) { $("db-msg").innerHTML = `<div class="mir-note warn">No runs</div>`; return; }
+    draw();
   }
   load();
 })();
