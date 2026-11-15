@@ -1,48 +1,74 @@
-// DoE results page (/mir/doe?f&s&q&sel): one row per run (best first, missing combinations as empty
-// rows), the selected run in the 3D viewer, heat release against the control and knock-down against
-// crew CO2. f = sweep factors, s = Main's settings (passed through), q = question, sel = selected run.
+// DoE results page (/mir/doe?f&s&sel): the sweep inside the sim frame (sim_shell.js: top bar, run column, Q&A).
+// Centre: banner (best run), "Backed by" PSI chips, two charts (or the 3D view), the run table. A row click selects
+// the run (sel in the URL; the 3D view and both charts follow); Open ▸ on the selected row opens it on Main.
+// f = sweep factors, s = Main's setup and question (SimState), sel = selected run id.
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const esc = SimState.esc;
   const params = new URLSearchParams(location.search);
-  const question = (params.get("q") || "").trim();
 
   const OUTCOME = { out: "Put out", relit: "Knocked down, re-lit", reduced: "Reduced", none: "No effect" };
   const OUTCOME_RANK = { out: 0, relit: 1, reduced: 2, none: 3 };
   const FACTOR_NAME = {
-    atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", ext_position: "Position",
+    atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", ext_position: "Spot",
     ext_agent: "Agent", ext_flow_l_s: "Flow", discharge_start_s: "Burst starts",
   };
   const FACTOR_ORDER = ["ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s", "fan_on", "hrr_kw", "atmosphere"];
+  const BACKED = [["psi-69", "FLEX PSI-69"], ["psi-26", "BASS PSI-26"], ["saffire", "Saffire PSI-98–100"]];
 
-  let library = null, data = {}, rows = [], factors = {}, cols = [], selected = null, scenarios = null, mock = false, control = null;
+  let library = null, data = {}, rows = [], factors = {}, cols = [], selected = null, mock = false, control = null;
+  let flexPct = null, sweepEntry = null, viewer = null, view = "charts";
 
   // ---------------------------------------------------------------- links
-  // A link carrying this page's sweep (f), Main's settings (s) and the question (q).
-  function link(path, keys, extra) {
+  const fparam = params.get("f");
+  const stateS = () => SimState.url("/mir/x").split("?s=")[1];
+  const openHref = (id) => SimState.url("/mir/main", Object.assign(SimState.get(), { run: id }));
+  // Dashboard: the sweep, the setup, the selected run, and d= for one dataset (none = every dataset the sweep cites)
+  function dashHref(d) {
     const u = new URLSearchParams();
-    for (const k of keys) if (params.get(k)) u.set(k, params.get(k));
-    for (const k in extra || {}) if (extra[k] != null) u.set(k, extra[k]);
-    return path + "?" + u.toString();
+    u.set("f", fparam); u.set("s", stateS());
+    if (selected) u.set("sel", selected);
+    if (d) u.set("d", d);
+    return "/mir/dashboard?" + u.toString();
   }
-  const mainHref = () => link("/mir/main", ["s", "q"]);
-  const dashHref = () => link("/mir/dashboard", ["f", "s", "q"], { sel: selected });
+
+  const sh = SimShell.mount(document.body, {
+    onRun: () => runCurrent(),
+    getContextLabel: () => (sweepEntry ? `SWEEP${sweepEntry.n} · ${sweepEntry.runs} runs` : "Sweep"),
+    exploreHref: () => dashHref(null),
+    getSettings: () => {
+      const s = SimState.get(), ext = s.devices.ext;
+      return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: s.devices.fan_on, hrr_kw: SimState.FIXED.hrr_kw };
+    },
+  });
+  sh.setView("sweep");
+  const centre = sh.centre;
+  centre.innerHTML = `<div class="doe-headrow"><span class="title" id="doe-title"></span>
+      <span class="doe-tog" role="group" aria-label="View"><button type="button" id="doe-v-charts" aria-pressed="true">Charts</button><button type="button" id="doe-v-3d" aria-pressed="false">3D view</button></span></div>
+    <div class="doe-msg" id="doe-msg"></div>
+    <section class="panel doe-banner" id="doe-banner" hidden></section>
+    <div class="doe-backed" id="doe-backed"></div>
+    <div class="doe-charts" id="doe-grid" hidden>
+      <section class="panel"><div class="panel-h"><h2>Fire effect vs crew cost</h2></div><div class="panel-b"><div class="doe-chart" id="doe-ch-sc"></div></div></section>
+      <section class="panel"><div class="panel-h"><h2>Heat release vs control</h2></div><div class="panel-b"><div class="doe-chart" id="doe-ch-hrr"></div></div></section>
+    </div>
+    <div class="doe-3d" id="doe-3d" hidden></div>
+    <section class="panel" id="doe-tablebox" hidden><div class="panel-b"><div class="mir-table-wrap" id="doe-table"></div></div></section>`;
+  sh.renderSaved({ main: false, run: null, sweep: fparam });
+
+  async function runCurrent() {   // Run on the current setup: the cached run opens on Main, else the status line says so
+    sh.runBtn.disabled = true;
+    try {
+      const s = SimState.get(), r = await SimLibrary.lookup(s);
+      if (r.status === "done" && r.run) {
+        SimState.remember(r.run, s.devices);
+        location.href = SimState.url("/mir/main", Object.assign(s, { run: r.run.id }));
+      } else sh.setStatus((s.devices.ext ? s.devices.ext.position : "No extinguisher") + " not simulated yet", "warn");
+    } catch (e) { sh.setStatus(e.message, "warn"); } finally { sh.runBtn.disabled = false; }
+  }
 
   // ---------------------------------------------------------------- helpers
-  function decodeFactors(s) {
-    if (!s) return null;
-    try {
-      let b = s.replace(/-/g, "+").replace(/_/g, "/");
-      while (b.length % 4) b += "=";
-      const f = JSON.parse(decodeURIComponent(escape(atob(b))));
-      if (!f || typeof f !== "object" || Array.isArray(f)) return null;
-      const keys = Object.keys(f);
-      if (!keys.length) return null;
-      for (const k of keys) if (!Array.isArray(f[k]) || !f[k].length) return null;
-      return f;
-    } catch (e) { return null; }
-  }
   function posName(p) {
     if (p == null || p === "none") return "None";
     const pos = library && library.positions && library.positions[p];
@@ -97,6 +123,7 @@
     const m = row.metrics || {}, lr = library.byId[row.id] || {}, e = (row.params || {}).ext;
     const d = { done: row.status === "done" };
     if (!d.done) return d;
+    d.control = !e;
     const start = e ? e.start_s : null;
     d.outcome = m.outcome !== undefined ? m.outcome : null;
     if (m.outcome === undefined && e && m.t_out_after_discharge_s != null) d.outcome = m.reignited_s != null ? "relit" : "out";
@@ -111,13 +138,15 @@
       d.co2x = Math.max(0, m.core_hatch_max_co2 - control.metrics.core_hatch_max_co2);
     }
     d.soyuzVis = m.soyuz_hatch_min_vis_m;
+    d.hrr = m.mean_hrr_after_discharge_kw;
+    d.atJet = m.flame_base_max_agent;
     d.hasRun = !!e;
     return d;
   }
 
-  // done runs best first (outcome, then knock-down), then runs not done, then missing combinations
+  // done runs best first (outcome, then knock-down), then runs not done, then missing combinations, the control last
   function sortRows() {
-    const tier = (r) => (r.combo ? 2 : r.d.done ? 0 : 1);
+    const tier = (r) => (r.combo ? 2 : r.d.control ? 3 : r.d.done ? 0 : 1);   // the control row is pinned last
     rows.sort((a, b) => {
       if (tier(a) !== tier(b)) return tier(a) - tier(b);
       const ra = a.d.outcome in OUTCOME_RANK ? OUTCOME_RANK[a.d.outcome] : 9;
@@ -128,12 +157,29 @@
     });
   }
 
-  // ---------------------------------------------------------------- header
+  const posLabel = (r) => cols.map((k) => levelText(k, runValue(r, k))).join(" · ") || r.label || r.id;
+  const best = () => rows.find((r) => !r.combo && r.d.done && !r.d.control && r.d.outcome in OUTCOME_RANK) || rows.find((r) => !r.combo && r.d.done && !r.d.control);
+  const soyuzMark = (d) => (num(d.soyuzVis) ? (d.soyuzVis >= 3 ? `<span class="doe-mark-ok" title="min ${d.soyuzVis} m">&#10003;</span>` : `<span class="doe-mark-no" title="min ${d.soyuzVis} m">&#10007;</span>`) : "");
+  const outBadge = (d) => (d.outcome in OUTCOME ? `<span class="mir-badge ${d.outcome}">${OUTCOME[d.outcome]}</span>` : "");
+  // above or below the FLEX limit (the agent value at the lowest-O2 FLEX test), from the run's agent at the jet
+  const vsFlex = (d) => (flexPct != null && num(d.atJet) ? (d.atJet * 100 >= flexPct ? "above" : "below") : "");
+
+  // ---------------------------------------------------------------- header, banner, Backed by
   function renderHead() {
-    $("doe-head").innerHTML = `<h1 class="title">${question ? esc(question) : "DoE results"}</h1>` +
-      (mock ? `<span class="mir-badge mock">synthetic data</span>` : "") +
-      `<a class="mir-btn" id="doe-main" href="${esc(mainHref())}">&larr; Main</a>` +
-      `<a class="mir-btn primary" id="doe-dash" href="${esc(dashHref())}">Dashboard &rarr;</a>`;
+    const n = sweepEntry ? sweepEntry.n : "";
+    const runs = sweepEntry ? sweepEntry.runs : rows.filter((r) => !r.combo).length;
+    $("doe-title").textContent = fparam && Object.keys(factors).length ? `SWEEP${n} · nozzle · ${runs} runs` : "Sweep";
+    sh.setMock(mock);
+  }
+  function renderBackedBy() {
+    $("doe-backed").innerHTML = BACKED.map(([d, t]) => `<a href="${esc(dashHref(d))}">${esc(t)}</a>`).join("");
+  }
+  function renderBanner() {
+    const b = best(), box = $("doe-banner");
+    box.hidden = !b;
+    if (!b) return;
+    box.innerHTML = `<b>best</b><span>${esc(posLabel(b))}</span>${outBadge(b.d)}` +
+      (num(b.d.co2x) ? `<span class="m">crew CO&#8322; ${pct(b.d.co2x)}</span>` : "") + `<span class="m">Soyuz ${soyuzMark(b.d) || "–"}</span>`;
   }
   function fail(msg, detail) {
     renderHead();
@@ -141,84 +187,81 @@
   }
 
   // ---------------------------------------------------------------- table
-  function outcomeCell(r) {
-    const d = r.d;
-    if (r.combo) return "";
-    if (!d.done) return `<span class="mir-badge pending">${esc(r.status === "failed" ? "failed" : "not computed")}</span>`;
-    if (d.outcome in OUTCOME) return `<span class="mir-badge ${d.outcome}">${OUTCOME[d.outcome]}</span>`;
-    return `<span class="mir-badge none">${d.hasRun ? "–" : "No burst"}</span>`;
-  }
   function renderTable() {
+    const withJet = rows.some((r) => num(r.d.atJet));
     let h = `<table class="mir-table"><thead><tr>` + cols.map((k) => `<th>${esc(FACTOR_NAME[k] || k)}</th>`).join("") +
-      `<th>Outcome</th><th>Knock-down</th><th>Agent</th><th>Crew CO&#8322;</th><th>Soyuz hatch</th></tr></thead><tbody>`;
+      `<th>Outcome</th><th>HRR kW</th><th>kg</th>${withJet ? "<th>At jet</th><th>vs FLEX</th>" : ""}<th>Crew CO&#8322;</th><th>Soyuz</th><th></th></tr></thead><tbody>`;
     for (const r of rows) {
-      const d = r.d, show = d.done;
-      const soyuz = show && num(d.soyuzVis) ? (d.soyuzVis >= 3 ? `<span class="doe-mark-ok" title="min ${d.soyuzVis} m">&#10003;</span>` : `<span class="doe-mark-no" title="min ${d.soyuzVis} m">&#10007;</span>`) : "";
-      const cls = r.combo ? "doe-miss" : (r.id === selected ? "sel" : "") + (show ? "" : " doe-off");
-      h += r.combo ? `<tr class="${cls}">` : `<tr data-id="${esc(r.id)}" tabindex="0" class="${cls}" aria-selected="${r.id === selected}">`;
-      h += cols.map((k) => { const v = runValue(r, k); return `<td>${v === undefined ? "" : esc(levelText(k, v))}</td>`; }).join("") +
-        `<td>${outcomeCell(r)}</td>` +
-        `<td class="num">${show && num(d.knock) ? Math.round(d.knock * 100) + " %" : ""}</td>` +
-        `<td class="num">${show && num(d.agentKg) ? d.agentKg.toFixed(2) + " kg" : ""}</td>` +
-        `<td class="num">${show && num(d.co2x) ? pct(d.co2x) : ""}</td>` +
-        `<td>${soyuz}</td></tr>`;
+      const d = r.d, show = d.done, on = r.id === selected;
+      const cls = r.combo ? "doe-miss" : (on ? "sel" : "");
+      h += r.combo ? `<tr class="${cls}">` : `<tr data-id="${esc(r.id)}" tabindex="0" class="${cls}" aria-selected="${on}">`;
+      h += cols.map((k) => { const v = runValue(r, k); return `<td>${v === undefined ? "" : esc(levelText(k, v))}</td>`; }).join("");
+      if (r.combo || !show) {
+        h += `<td colspan="${6 + (withJet ? 2 : 0)}" style="color:var(--faint)">${r.status === "failed" ? "failed" : "not simulated yet"}</td>`;
+      } else {
+        h += `<td>${d.control ? "control" : outBadge(d) || '<span class="mir-badge none">–</span>'}</td>` +
+          `<td class="num">${num(d.hrr) ? d.hrr.toFixed(1) : ""}</td>` +
+          `<td class="num">${num(d.agentKg) ? d.agentKg.toFixed(2) : ""}</td>` +
+          (withJet ? `<td class="num">${num(d.atJet) ? d.atJet.toFixed(2) : ""}</td><td>${vsFlex(d)}</td>` : "") +
+          `<td class="num">${d.control ? "" : num(d.co2x) ? pct(d.co2x) : ""}</td>` +
+          `<td>${soyuzMark(d)}</td>`;
+      }
+      h += `<td>${on && !r.combo ? `<a class="open" href="${esc(openHref(r.id))}" data-open="${esc(r.id)}">Open &#9656;</a>` : ""}</td></tr>`;
     }
     $("doe-table").innerHTML = h + `</tbody></table>`;
     for (const tr of $("doe-table").querySelectorAll("tbody tr[data-id]")) {
       const go = () => select(tr.dataset.id);
-      tr.addEventListener("click", go);
+      tr.addEventListener("click", (e) => { if (!e.target.closest("a.open")) go(); });
       tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     }
-    const runs = rows.filter((r) => !r.combo).length;
-    const missing = num(data.missing_count) ? data.missing_count : (data.missing || []).length;
-    $("doe-count").textContent = `${runs} run${runs === 1 ? "" : "s"} · ${missing} missing`;
+    const op = $("doe-table").querySelector("a.open");
+    if (op) op.addEventListener("click", () => {   // Open ▸ saves the run as an EXP entry; the setup is not changed
+      const r = rows.find((x) => x.id === op.dataset.open), e = (r.params || {}).ext;
+      SimState.remember({ id: r.id, label: r.label || r.id }, { fan_on: (r.params || {}).fan_on, ext: e ? { position: e.position } : null });
+    });
   }
 
-  // ---------------------------------------------------------------- viewer
-  const frame = () => $("doe-viewer");
-  function post(msg) { try { frame().contentWindow.postMessage(msg, location.origin); } catch (e) { /* viewer not ready */ } }
+  // ---------------------------------------------------------------- 3D view (sim_viewer.js)
   function showScenario() {
-    const row = rows.find((r) => r.id === selected);
-    $("doe-sel-label").textContent = row ? (row.label || row.id) : "";
-    const has = row && row.d.done && scenarios && scenarios.includes(row.id);
-    const note = !row ? "" : !row.d.done ? "Not computed yet" : scenarios && !has ? "No 3D result for this run" : "";
-    $("doe-vnote").innerHTML = note ? `<div class="mir-note">${esc(note)}</div>` : "";
-    if (has) post({ type: "mir:setScenario", id: row.id });
+    if (!viewer) return;
+    const row = rows.find((r) => r.id === selected), e = row && row.params && row.params.ext;
+    viewer.highlight(e ? e.position : null);
+    viewer.setScenario(row && row.d.done && library.byId[row.id] && library.byId[row.id].flow ? row.id : null);
   }
+  function setView(v) {
+    view = v;
+    $("doe-v-charts").setAttribute("aria-pressed", v === "charts"); $("doe-v-3d").setAttribute("aria-pressed", v === "3d");
+    $("doe-grid").hidden = v !== "charts" || !rows.length; $("doe-3d").hidden = v !== "3d";
+    if (v === "3d" && !viewer) { viewer = SimViewer.mount($("doe-3d"), { q: "both" }); showScenario(); }
+    if (v === "charts") drawCharts();
+  }
+  $("doe-v-charts").onclick = () => setView("charts");
+  $("doe-v-3d").onclick = () => setView("3d");
+
   function select(id) {
     selected = id;
-    for (const tr of $("doe-table").querySelectorAll("tbody tr[data-id]")) {
-      const on = tr.dataset.id === id;
-      tr.classList.toggle("sel", on); tr.setAttribute("aria-selected", on);
-    }
+    renderTable();
     try {
       const u = new URL(location.href); u.searchParams.set("sel", id);
       history.replaceState(null, "", u.pathname + u.search);
     } catch (e) { /* ignore */ }
-    const dash = $("doe-dash"); if (dash) dash.href = dashHref();
+    renderBackedBy();
     showScenario();
     drawCharts();
   }
-  window.addEventListener("message", (ev) => {
-    if (ev.origin !== location.origin || ev.source !== frame().contentWindow || !ev.data) return;
-    if (ev.data.type === "mir:ready") { scenarios = ev.data.scenarios || []; showScenario(); }
-  });
 
   // ---------------------------------------------------------------- charts
   function css(name, fb) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb; }
   function theme() {
-    return {
-      ink: css("--ink-2", "#b8bcc8"), line: css("--line", "#262a36"), muted: css("--muted", "#8a8fa0"), accent: css("--accent", "#ff7a3d"),
-      outcome: { out: css("--ok", "#4cd08a"), relit: css("--fire", "#ff7a3d"), reduced: "#ffc65c", none: css("--muted", "#8a8fa0"), null: css("--series-1", "#6ea0ff") },
-      series: [css("--series-1", "#6ea0ff"), css("--series-2", "#4cd08a"), css("--series-3", "#c9b8ff"), "#5cc8ff", "#ffc65c", "#ff7a9a", "#7ee0a8", "#e0a0ff"],
-    };
+    return { ink: css("--ink-2", "#b8bcc8"), line: css("--line", "#262a36"), muted: css("--muted", "#8a8fa0"), accent: css("--accent", "#ff9a4d"),
+      fire: css("--fire", "#ff7a3d"), agent: css("--agent", "#5cc8ff") };
   }
   function layout(t, extra) {
     const ax = { gridcolor: t.line, zerolinecolor: t.line, linecolor: t.line };
     return Object.assign({
       paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
       font: { family: "Inter, system-ui, sans-serif", size: 12, color: t.ink },
-      margin: { l: 56, r: 12, t: 10, b: 44 }, showlegend: false,
+      margin: { l: 52, r: 12, t: 8, b: 40 }, showlegend: false,
     }, extra, { xaxis: Object.assign({}, ax, extra.xaxis), yaxis: Object.assign({}, ax, extra.yaxis) });
   }
   function chartMsg(id, text) { if (window.Plotly) Plotly.purge(id); $(id).innerHTML = `<div class="doe-chart-note">${esc(text)}</div>`; }
@@ -227,58 +270,59 @@
     if (el.querySelector(".doe-chart-note")) el.innerHTML = "";
     Plotly.react(el, traces, lay, { displayModeBar: false, responsive: true });
   }
-  const shortName = (r) => cols.map((k) => levelText(k, runValue(r, k)).split(" ")[0]).join(" · ") || r.label || r.id;
 
   function drawCharts() {
+    if (view !== "charts" || !rows.length) return;
     if (!window.Plotly) { chartMsg("doe-ch-hrr", "Chart library not loaded"); chartMsg("doe-ch-sc", "Chart library not loaded"); return; }
-    const t = theme(), done = rows.filter((r) => !r.combo && r.d.done);
-    const anySel = done.some((r) => r.id === selected);
+    const t = theme(), done = rows.filter((r) => !r.combo && r.d.done && !r.d.control), b = best();
+    const hot = (r) => r.id === selected || (!selected && b && r.id === b.id);   // selected or best run: --fire
+    const colour = (r) => (hot(r) ? t.fire : t.agent);
 
-    // heat release of each run against the control (dashed); the selected run drawn bold
+    // fire effect (agent at the jet) vs crew cost (extra crew CO2); the FLEX limit dashed; the control a hollow dot
+    const pts = done.filter((r) => num(r.d.atJet) && num(r.d.co2x));
+    if (!pts.length) chartMsg("doe-ch-sc", "No computed runs");
+    else {
+      const traces = [{
+        type: "scatter", mode: "markers+text", x: pts.map((r) => r.d.co2x * 100), y: pts.map((r) => r.d.atJet * 100),
+        text: pts.map((r) => levelText(cols[0], runValue(r, cols[0])).split(" ")[0]), textposition: "top center", textfont: { size: 11, color: t.ink },
+        marker: { size: pts.map((r) => (hot(r) ? 15 : 10)), color: pts.map(colour), line: { width: 1, color: t.line } },
+        customdata: pts.map((r) => (num(r.d.knock) ? Math.round(r.d.knock * 100) : "–")),
+        hovertemplate: "%{text}<br>%{y:.1f} % agent at jet<br>+%{x:.1f} % CO&#8322;<br>%{customdata} % knock-down<extra></extra>",
+      }];
+      if (control) traces.push({ type: "scatter", mode: "markers+text", x: [0], y: [0], text: ["ctl"], textposition: "top center", textfont: { size: 11, color: t.muted },
+        marker: { size: 10, color: "rgba(0,0,0,0)", line: { width: 1.6, color: t.muted } }, hoverinfo: "skip" });
+      const shapes = [], notes = [];
+      if (flexPct != null) {
+        shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, y0: flexPct, y1: flexPct, line: { color: t.accent, width: 1.4, dash: "dash" } });
+        notes.push({ xref: "paper", x: 1, xanchor: "right", y: flexPct, yanchor: "bottom", text: "FLEX limit (context)", showarrow: false, font: { size: 11, color: t.accent } });
+      }
+      plot("doe-ch-sc", traces, layout(t, { shapes, annotations: notes,
+        xaxis: { title: "crew CO₂ (% points)", rangemode: "tozero" }, yaxis: { title: "agent at jet (%)", rangemode: "tozero" } }));
+    }
+
+    // heat release of each run against the control (dashed); the selected or best run bold
     const withSeries = done.filter((r) => library.byId[r.id] && library.byId[r.id].series && library.byId[r.id].series.hrr);
     if (!withSeries.length) chartMsg("doe-ch-hrr", "No computed runs");
     else {
-      const traces = withSeries.map((r, i) => {
-        const s = library.byId[r.id].series.hrr, on = r.id === selected;
-        return { x: s.map((p) => p[0]), y: s.map((p) => p[1]), type: "scatter", mode: "lines", name: shortName(r),
-          opacity: anySel && !on ? 0.35 : 1, line: { color: t.series[i % t.series.length], width: on ? 3.2 : 1.6 },
-          hovertemplate: "%{y:.1f} kW at %{x:.0f} s<extra>" + esc(shortName(r)) + "</extra>" };
+      const traces = withSeries.map((r) => {
+        const s = library.byId[r.id].series.hrr, on = hot(r);
+        return { x: s.map((p) => p[0]), y: s.map((p) => p[1]), type: "scatter", mode: "lines", name: posLabel(r),
+          line: { color: colour(r), width: on ? 3 : 1.4 }, opacity: on ? 1 : 0.6,
+          hovertemplate: "%{y:.1f} kW at %{x:.0f} s<extra>" + esc(posLabel(r)) + "</extra>" };
       });
-      // the selected run on top
-      traces.sort((a, b) => (a.line.width > b.line.width) - (b.line.width > a.line.width));
+      traces.sort((a, b2) => (a.line.width > b2.line.width) - (b2.line.width > a.line.width));
       if (control && control.series && control.series.hrr) {
         const c = control.series.hrr;
         traces.push({ x: c.map((p) => p[0]), y: c.map((p) => p[1]), type: "scatter", mode: "lines", name: "Control", line: { color: t.muted, width: 1.6, dash: "dash" }, hovertemplate: "%{y:.1f} kW at %{x:.0f} s<extra>Control</extra>" });
       }
-      plot("doe-ch-hrr", traces, layout(t, {
-        showlegend: true, legend: { orientation: "h", y: -0.28, font: { size: 11 } }, margin: { l: 56, r: 12, t: 10, b: 70 },
-        xaxis: { title: "Time (s)" }, yaxis: { title: "Heat release (kW)", rangemode: "tozero" },
-      }));
-    }
-
-    // knock-down against extra crew CO2; the selected run ringed
-    const pts = done.filter((r) => r.d.hasRun && num(r.d.knock) && num(r.d.co2x));
-    if (!pts.length) chartMsg("doe-ch-sc", "No computed runs");
-    else {
-      plot("doe-ch-sc", [{
-        type: "scatter", mode: "markers+text", x: pts.map((r) => r.d.co2x * 100), y: pts.map((r) => Math.round(r.d.knock * 100)),
-        text: pts.map(shortName), textposition: "top center", textfont: { size: 11, color: t.ink },
-        marker: {
-          size: pts.map((r) => (r.id === selected ? 17 : 11)),
-          color: pts.map((r) => t.outcome[r.d.outcome] || t.outcome.null),
-          opacity: pts.map((r) => (anySel && r.id !== selected ? 0.45 : 1)),
-          line: { width: pts.map((r) => (r.id === selected ? 3 : 1)), color: pts.map((r) => (r.id === selected ? t.accent : t.line)) },
-        },
-        hovertemplate: "%{text}<br>%{y} % knock-down<br>+%{x:.1f} % CO&#8322;<extra></extra>",
-      }], layout(t, { xaxis: { title: "Extra crew CO₂ (% points)", rangemode: "tozero" }, yaxis: { title: "Knock-down (%)", range: [0, 108] } }));
+      plot("doe-ch-hrr", traces, layout(t, { xaxis: { title: "s" }, yaxis: { title: "kW", rangemode: "tozero" } }));
     }
   }
 
   // ---------------------------------------------------------------- load
   async function load() {
-    const fparam = params.get("f");
-    const f = decodeFactors(fparam);
-    if (!f) { fail(fparam ? "Sweep settings could not be read" : "No sweep settings"); return; }
+    const f = SimState.decodeFactors(fparam);
+    if (!f) { fail("This sweep link is not valid"); return; }
     factors = f;
     renderHead();
     let sweepRes, libRes;
@@ -300,6 +344,10 @@
     for (const r of library.runs || []) library.byId[r.id] = r;
     control = library.byId.ext_control || (library.runs || []).find((r) => r.group === "control") || null;
     if (!control) { try { const r = await fetch("/api/sim/run/ext_control"); if (r.ok) control = await r.json(); } catch (e) { /* no control */ } }
+    try {   // the FLEX limit, from PSI-69 (mir_dashboard.js)
+      const r = await fetch("/graph/data/psi-69.json");
+      if (r.ok && window.MirDashboard) flexPct = window.MirDashboard.flexLimit("CO2", await r.json());
+    } catch (e) { /* no line */ }
 
     rows = (data.rows || []).map((r) => Object.assign({}, r, { d: {} }));
     // columns: the swept factors plus any factor that differs between the returned runs
@@ -309,17 +357,19 @@
     for (const r of rows) r.d = derive(r);
     for (const c of data.missing || []) rows.push({ combo: c, d: {} });
     sortRows();
+    const missing = num(data.missing_count) ? data.missing_count : (data.missing || []).length;
+    sweepEntry = SimState.rememberSweep(fparam, rows.filter((r) => !r.combo).length + missing);
+    sh.renderSaved({ main: false, run: null, sweep: fparam });
+    sh.refreshContext();
     renderHead();
     if (!rows.length) { $("doe-msg").innerHTML = `<div class="mir-note warn">No runs</div>`; return; }
-    $("doe-grid").hidden = false;
     const runRows = rows.filter((r) => !r.combo);
     const want = params.get("sel");
     selected = runRows.find((r) => r.id === want) ? want : runRows.length ? (runRows.find((r) => r.d.done) || runRows[0]).id : null;
-    renderHead();
+    $("doe-tablebox").hidden = false;
+    renderBanner(); renderBackedBy();
     renderTable();
-    const first = library.byId[selected];
-    frame().src = "/mir/viewer/?embed=1&q=both" + (first && first.flow ? "&scenario=" + encodeURIComponent(selected) : "");
-    showScenario();
+    setView(view);
     drawCharts();
   }
   load();

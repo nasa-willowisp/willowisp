@@ -12,44 +12,42 @@
 <link rel="stylesheet" href="/static/mir.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.34.0/plotly-basic.min.js"></script>
 <style>
-.doe-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.doe-head .title { margin: 0 auto 0 0; font-size: 22px; line-height: 1.25; }
-.doe-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 1100px) { .doe-grid { grid-template-columns: 1fr; } }
-.doe-grid[hidden] { display: none; }
-.doe-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.doe-chart { width: 100%; height: 300px; }
+.doe-headrow { display: flex; align-items: center; gap: 10px; }
+.doe-headrow .title { font: 600 14px/1.4 var(--sans); margin-right: auto; }
+.doe-tog { display: inline-flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
+.doe-tog button { background: transparent; border: 0; color: var(--ink-2); padding: 4px 12px; font: 500 12.5px/1.4 var(--sans); cursor: pointer; }
+.doe-tog button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); }
+.doe-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: var(--accent-soft); border-color: var(--accent-line); }
+.doe-banner b { font-weight: 600; }
+.doe-banner .m { font: 500 12.5px/1.4 var(--mono); color: var(--ink-2); }
+.doe-backed { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.doe-backed a { font: 500 11.5px/1.5 var(--mono); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent); text-decoration: none; }
+.doe-backed a:hover { border-color: var(--accent); }
+.doe-charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sim-gap); }
+.doe-charts[hidden], .doe-3d[hidden] { display: none; }
+.doe-chart { width: 100%; height: 250px; }
 .doe-chart-note { color: var(--muted); font-size: 12.5px; padding: 40px 12px; text-align: center; }
-.doe-vnote { margin-top: 8px; }
+.doe-3d { height: 380px; }
+.doe-3d .mir-viewer { height: 100%; }
 .doe-mark-ok { color: var(--ok); } .doe-mark-no { color: var(--warn); }
-.mir-table tr.doe-off td { color: var(--faint); }
 .mir-table tr.doe-miss td { color: var(--faint); cursor: default; }
 .mir-table tr.doe-miss:hover td { background: none; }
 .mir-table td:first-child { white-space: nowrap; }
+.mir-table a.open { color: var(--accent); text-decoration: none; white-space: nowrap; }
+.doe-msg:empty { display: none; }
 </style>
 </head>
 <body>
-<header class="top" data-page="mir"></header>
-<main class="mir-wrap" id="doe-root">
-  <div class="doe-head" id="doe-head"></div>
-  <div id="doe-msg"></div>
-  <div class="doe-grid" id="doe-grid" hidden>
-    <div class="doe-col">
-      <section class="panel"><div class="panel-h"><h2>Runs</h2><span class="meta" id="doe-count"></span></div>
-        <div class="panel-b"><div class="mir-table-wrap" id="doe-table"></div></div></section>
-      <section class="panel"><div class="panel-h"><h2>3D</h2><span class="meta" id="doe-sel-label"></span></div>
-        <div class="panel-b"><div class="mir-viewer"><iframe id="doe-viewer" title="3D view of the selected run"></iframe></div><div class="doe-vnote" id="doe-vnote"></div></div></section>
-    </div>
-    <div class="doe-col">
-      <section class="panel"><div class="panel-h"><h2>Heat release vs control</h2></div>
-        <div class="panel-b"><div class="doe-chart" id="doe-ch-hrr"></div></div></section>
-      <section class="panel"><div class="panel-h"><h2>Knock-down vs crew CO&#8322;</h2></div>
-        <div class="panel-b"><div class="doe-chart" id="doe-ch-sc"></div></div></section>
-    </div>
-  </div>
-</main>
 <script src="/static/ww.js"></script>
-<script src="/static/rail.js" defer></script>
+<script src="/static/sim_state.js"></script>
+<script src="/static/sim_library.js"></script>
+<script src="/static/sim_viewer.js"></script>
+<script src="/static/mir_sweep.js"></script>
+<script src="/static/mir_dashboard.js"></script>
+<script src="/graph/datasets.js"></script>
+<script src="/static/ask_client.js"></script>
+<script src="/static/mir_qa.js"></script>
+<script src="/static/sim_shell.js"></script>
 <script src="/static/mir_doe.js"></script>
 </body>
 </html>

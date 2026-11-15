@@ -121,7 +121,8 @@ body:has(> .sim-shell) { margin: 0; }
 
 .sim-centre { min-width: 0; min-height: 0; display: grid; gap: var(--sim-gap); grid-template-rows: minmax(0, 1fr) auto; }   /* setup: 3D over Devices */
 .sim-centre[data-view="run"] { grid-template-rows: auto minmax(0, 1.5fr) minmax(0, 1fr); }
-.sim-centre[data-view="sweep"] { grid-template-rows: auto minmax(0, 1fr) auto; overflow-y: auto; }
+.sim-centre[data-view="sweep"] { display: flex; flex-direction: column; overflow-y: auto; }
+.sim-centre[data-view="sweep"] > * { flex: none; }
 .sim-centre .mir-viewer { aspect-ratio: auto; height: 100%; min-height: 0; background: var(--bg); }
 .sim-centre[data-view="run"] .sim-devices, .sim-centre[data-view="setup"] .sim-head, .sim-centre[data-view="setup"] .sim-plot { display: none; }
 .sim-head, .sim-plot { padding: 10px 14px; min-width: 0; min-height: 0; }

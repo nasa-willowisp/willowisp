@@ -40,14 +40,14 @@ def test_doe_page_served_with_its_script(client):
 def test_missing_count_uses_the_total():
     # the sweep route caps "missing" at MAX_MISSING; the page must count "missing_count"
     assert "const missing = num(data.missing_count) ? data.missing_count : (data.missing || []).length;" in JS
-    assert "${missing} missing`" in JS
+    assert "missing_count" in JS
     assert not re.search(r"missing\.length\s*===?\s*1", JS)
 
 
-def test_one_postmessage_target():
-    targets = re.findall(r"postMessage\([^,]+,\s*([^)]+)\)", JS)
-    assert targets and set(t.strip() for t in targets) == {"location.origin"}
-    assert "ev.origin !== location.origin" in JS
+def test_row_select_drives_the_viewer_through_the_bridge():
+    # no second postMessage channel: sim_viewer.js owns it
+    assert "postMessage" not in JS
+    assert "SimViewer.mount(" in JS and "viewer.setScenario(" in JS and "viewer.highlight(" in JS
 
 
 def _function_body(name):
@@ -63,17 +63,28 @@ def test_row_select_redraws_charts():
     assert re.search(r"^\s*showScenario\(\);\s*$", body, re.M)
 
 
-def test_links_to_dashboard_and_main_with_settings():
-    # Main gets the settings and question back; Dashboard gets the sweep too, plus the selected row
-    assert 'const mainHref = () => link("/mir/main", ["s", "q"]);' in JS
-    assert 'const dashHref = () => link("/mir/dashboard", ["f", "s", "q"], { sel: selected });' in JS
-    assert "for (const k of keys) if (params.get(k)) u.set(k, params.get(k));" in JS
-    assert JS.count("mainHref()") >= 1 and JS.count("dashHref()") >= 2  # head link, and refreshed on select
+def test_chips_open_the_dashboard_with_sweep_setup_and_dataset():
+    assert 'u.set("f", fparam); u.set("s", stateS());' in JS
+    assert 'if (d) u.set("d", d);' in JS and 'if (selected) u.set("sel", selected);' in JS
+    for d in ("psi-69", "psi-26", "saffire"):
+        assert f'["{d}",' in JS
+    assert "exploreHref: () => dashHref(null)" in JS         # Q&A: every dataset the sweep cites
+    assert "q=" not in JS and 'set("q"' not in JS            # the question rides inside s only
+    assert "openHref(r.id)" in JS and "run: id" in JS
 
 
-def test_two_charts_only_and_no_explanatory_text():
-    ids = set(re.findall(r'id="(doe-ch-[a-z]+)"', HTML))
-    assert ids == {"doe-ch-hrr", "doe-ch-sc"}
-    for gone in ("Read this with care", "What NASA's experiments say", "Up and to the left"):
+def test_sim_frame_not_the_site_rail():
+    for gone in ('<header class="top"', "rail.js"):
         assert gone not in HTML
-    assert '<script src="/static/rail.js" defer></script>' in HTML
+    for need in ("sim_shell.js", "sim_viewer.js", "mir_qa.js", "mir_sweep.js", "mir_dashboard.js"):
+        assert f'<script src="/static/{need}"></script>' in HTML
+    assert "SimShell.mount(" in JS and 'sh.setView("sweep")' in JS
+
+
+def test_two_charts_and_titles_and_no_explanatory_text():
+    ids = set(re.findall(r'id="(doe-ch-[a-z]+)"', JS))
+    assert ids == {"doe-ch-hrr", "doe-ch-sc"}
+    assert "Fire effect vs crew cost" in JS and "Heat release vs control" in JS
+    assert "FLEX limit (context)" in JS
+    for gone in ("Read this with care", "What NASA's experiments say", "Up and to the left"):
+        assert gone not in HTML and gone not in JS

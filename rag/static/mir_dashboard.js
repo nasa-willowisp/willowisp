@@ -155,6 +155,8 @@
     saffireTests, doeHref, flexLimit, towerFor, outcomeOf, blocksHtml };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (typeof document === "undefined") return;
+  window.MirDashboard = API;                          // DoE reads flexLimit from here
+  if (!document.getElementById("db-runs")) return;    // loaded by DoE as a helper: no page to draw
 
   // ---------------------------------------------------------------- page
   const $ = (id) => document.getElementById(id);

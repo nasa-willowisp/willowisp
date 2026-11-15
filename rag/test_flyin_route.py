@@ -86,13 +86,20 @@ def test_no_file_rejects_offsite_next(env, nxt):
 
 def test_start_tile_goes_to_flyin():
     html = (ROOT / "rag" / "static" / "index.html").read_text()
-    assert 'class="tile" href="/mir/flyin?autoplay&next=/mir/main"' in html
+    assert 'class="tile" href="/mir/flyin?autoplay=1&clean=1&next=/mir/main"' in html
     assert 'href="/simulation"' not in html
+    # a typed question rides along as next=/mir/main?q=<encoded>, so Main's chat asks it
+    assert 'encodeURIComponent("/mir/main?q=" + q)' in html and "clean=1" in html
+
+
+def test_flyin_fallback_carries_the_question_to_main(env):
+    r = _client().get("/mir/flyin?autoplay=1&clean=1&next=%2Fmir%2Fmain%3Fq%3Dhow%2520to", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main?q=how%20to"
 
 
 def test_tile_url_with_autoplay_serves_or_falls_back(env):
     tmp, mp = env
-    url = "/mir/flyin?autoplay&next=/mir/main"
+    url = "/mir/flyin?autoplay=1&clean=1&next=/mir/main"
     r = _client().get(url, follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == "/mir/main"
     f = tmp / "mir_fire_flyin.html"

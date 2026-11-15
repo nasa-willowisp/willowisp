@@ -948,9 +948,9 @@ def test_recommend_rate_limit(rec, monkeypatch):
 
 # ------------------------------------------------------------------ sweep table page assets
 
-def test_sweep_script_exports_the_recommended_mount():
+def test_sweep_script_exports_the_recommended_popup():
     js = (sim_routes.STATIC_DIR / "mir_sweep.js").read_text(encoding="utf-8")
-    assert "mountRecommended" in js and "/api/sim/recommend" in js and "/mir/doe" in js
+    assert "openRecommended" in js and "/api/sim/recommend" in js and "<dialog" in js and "rememberSweep" in js
 
 
 # ------------------------------------------------------------------ pages on the main server
@@ -1011,7 +1011,7 @@ def test_main_server_serves_sim_api(main_app):
     assert r.status_code == 200 and r.headers.get("X-Sim-Mock")
 
 
-@pytest.mark.parametrize("name", sorted(set(MIR_PAGES.values())))
+@pytest.mark.parametrize("name", sorted(set(MIR_PAGES.values()) - {"mir_doe.html"}))   # DoE is in the sim frame, no rail
 def test_mir_pages_load_the_rail(name):
     html = (sim_routes.STATIC_DIR / name).read_text(encoding="utf-8")
     assert '<script src="/static/rail.js" defer></script>' in html
@@ -1035,5 +1035,5 @@ def test_main_loads_the_shared_scripts_before_its_own():
 
 def test_start_tile_opens_main_and_tour_follows_it():
     html = (sim_routes.STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    assert '<a class="tile" href="/mir/flyin?autoplay&next=/mir/main">' in html and 'href="/simulation"' not in html
+    assert '<a class="tile" href="/mir/flyin?autoplay=1&clean=1&next=/mir/main">' in html and 'href="/simulation"' not in html
     assert html.count('.tile[href^="/mir/flyin"]') == 1 and '.tile:not([href^="/mir/flyin"])' in html
