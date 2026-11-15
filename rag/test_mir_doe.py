@@ -1,7 +1,8 @@
 """DoE results page (/mir/doe): what the served page and its script promise (SA-16).
 
 Run: <venv>/bin/python -m pytest -q rag/test_mir_doe.py
-The click behaviour (row select -> 3D view and charts) is checked in the browser (seam 2).
+The click behaviour (row select -> 3D view and charts) is checked in the browser (seam 2); the JS
+checks here are source guards on the exact expressions, so dropping a key or a call fails them.
 """
 import re
 import sys
@@ -38,7 +39,8 @@ def test_doe_page_served_with_its_script(client):
 
 def test_missing_count_uses_the_total():
     # the sweep route caps "missing" at MAX_MISSING; the page must count "missing_count"
-    assert "missing_count" in JS
+    assert "const missing = num(data.missing_count) ? data.missing_count : (data.missing || []).length;" in JS
+    assert "${missing} missing`" in JS
     assert not re.search(r"missing\.length\s*===?\s*1", JS)
 
 
@@ -48,18 +50,25 @@ def test_one_postmessage_target():
     assert "ev.origin !== location.origin" in JS
 
 
+def _function_body(name):
+    m = re.search(r"\n(\s*)function " + name + r"\([^)]*\) \{\n(.*?)\n\1\}\n", JS, re.S)
+    assert m, f"function {name} not found"
+    return m.group(2)
+
+
 def test_row_select_redraws_charts():
-    body = JS[JS.index("function select("):]
-    body = body[:body.index("\n  }\n")]
-    assert "drawCharts()" in body
+    # an unconditional statement, not a guarded or commented-out call
+    body = _function_body("select")
+    assert re.search(r"^\s*drawCharts\(\);\s*$", body, re.M)
+    assert re.search(r"^\s*showScenario\(\);\s*$", body, re.M)
 
 
 def test_links_to_dashboard_and_main_with_settings():
-    assert "\"/mir/dashboard\"" in JS
-    assert "\"/mir/main\"" in JS
-    # factors, settings and question carried over
-    for p in ('"f"', '"s"', '"q"'):
-        assert p in JS
+    # Main gets the settings and question back; Dashboard gets the sweep too, plus the selected row
+    assert 'const mainHref = () => link("/mir/main", ["s", "q"]);' in JS
+    assert 'const dashHref = () => link("/mir/dashboard", ["f", "s", "q"], { sel: selected });' in JS
+    assert "for (const k of keys) if (params.get(k)) u.set(k, params.get(k));" in JS
+    assert JS.count("mainHref()") >= 1 and JS.count("dashHref()") >= 2  # head link, and refreshed on select
 
 
 def test_two_charts_only_and_no_explanatory_text():
