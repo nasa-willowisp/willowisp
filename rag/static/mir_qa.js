@@ -50,36 +50,55 @@
     return "";
   }
 
-  // [3], [1, 4], [2-5] -> one small link per cited number (the Ask page's citation syntax).
-  function linkCitations(html, sources) {
-    return html.replace(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, function (m, inner) {
-      var nums = [];
-      inner.split(/\s*,\s*/).forEach(function (part) {
-        var r = part.split(/\s*[–-]\s*/).map(Number);
-        if (r.length === 2 && r[1] >= r[0] && r[1] - r[0] < 20) { for (var k = r[0]; k <= r[1]; k++) nums.push(k); }
-        else nums.push.apply(nums, r);
-      });
-      return nums.map(function (n) {
-        var s = null;
-        for (var i = 0; i < sources.length; i++) if (sources[i].n === n) { s = sources[i]; break; }
-        var href = s ? sourceHref(s) : "", title = s ? ' title="' + esc(s.title || "") + '"' : "";
-        return href
-          ? '<a class="mqa-cite" href="' + href + '" target="_blank" rel="noopener"' + title + ">" + n + "</a>"
-          : '<span class="mqa-cite"' + title + ">" + n + "</span>";
-      }).join("");
+  // [3], [1, 4], [2-5] -> one small link per cited number (the Ask page's citation syntax). Runs on the rendered
+  // answer's text nodes only (never inside a link, code or an attribute), after the HTML was sanitised.
+  var CITE = /\[(\d+(?:\s*[,\u2013-]\s*\d+)*)\]/g;
+  function citeNums(inner) {
+    var nums = [];
+    inner.split(/\s*,\s*/).forEach(function (part) {
+      var r = part.split(/\s*[\u2013-]\s*/).map(Number);
+      if (r.length === 2 && r[1] >= r[0] && r[1] - r[0] < 20) { for (var k = r[0]; k <= r[1]; k++) nums.push(k); }
+      else nums.push.apply(nums, r);
+    });
+    return nums;
+  }
+  function citeEl(n, sources) {
+    var s = null;
+    for (var i = 0; i < sources.length; i++) if (sources[i].n === n) { s = sources[i]; break; }
+    var href = s ? sourceHref(s) : "", el = document.createElement(href ? "a" : "span");
+    el.className = "mqa-cite"; el.textContent = String(n);
+    if (s && s.title) el.title = String(s.title);
+    if (href) { el.href = href; el.target = "_blank"; el.rel = "noopener"; }
+    return el;
+  }
+  function linkCitations(root, sources) {
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = [];
+    while (walker.nextNode()) {
+      var t = walker.currentNode;
+      if (!t.parentElement.closest("a, code, pre")) { CITE.lastIndex = 0; if (CITE.test(t.nodeValue)) nodes.push(t); }
+    }
+    nodes.forEach(function (t) {
+      var str = t.nodeValue, frag = document.createDocumentFragment(), last = 0, m;
+      CITE.lastIndex = 0;
+      while ((m = CITE.exec(str))) {
+        frag.appendChild(document.createTextNode(str.slice(last, m.index)));
+        citeNums(m[1]).forEach(function (n) { frag.appendChild(citeEl(n, sources)); });
+        last = m.index + m[0].length;
+      }
+      frag.appendChild(document.createTextNode(str.slice(last)));
+      t.parentNode.replaceChild(frag, t);
     });
   }
 
-  function render(md, sources) {
+  function render(md) {
     var mark = function (html) { return html.replace(/==(?=\S)([^=<>\n]{2,160}?)==/g, "<mark>$1</mark>"); };
     var html = null;
     try {
       if (window.marked && window.DOMPurify) {
-        html = window.DOMPurify.sanitize(typeof window.marked.parse === "function" ? window.marked.parse(md) : window.marked(md));
+        html = window.DOMPurify.sanitize(mark(typeof window.marked.parse === "function" ? window.marked.parse(md) : window.marked(md)));
       }
     } catch (e) { html = null; }
-    if (html == null) html = "<p>" + esc(md).replace(/\n/g, "<br>") + "</p>";
-    return linkCitations(mark(html), sources);
+    return html == null ? "<p>" + esc(md).replace(/\n/g, "<br>") + "</p>" : html;
   }
 
   // The Lab view for the answer: its diagram's studies first, then studies by how often the cited sources name them.
@@ -144,7 +163,7 @@
       btn.disabled = true;
 
       var text = "", sources = [], ranked = [], paintQueued = false;
-      function paint() { paintQueued = false; if (live()) ansEl.innerHTML = render(text, sources); }
+      function paint() { paintQueued = false; if (!live()) return; ansEl.innerHTML = render(text); linkCitations(ansEl, sources); }
       function dropStatus() { if (statusEl.parentNode) statusEl.remove(); }
       function showSources(list) {
         sources = Array.isArray(list) ? list : [];
@@ -189,8 +208,9 @@
           }
         }, function (e) {
           if (!live() || (e && e.name === "AbortError")) return;
+          if (ctrl) { try { ctrl.abort(); } catch (x) { /* ignore */ } }   // stop reading a stream that failed half way
           if (text) paint();
-          var missing = e && (e.status === 404 || e.status === 405 || e instanceof TypeError);
+          var missing = !text && e && (e.status === 404 || e.status === 405 || e instanceof TypeError);
           showError(missing ? "Answers are not available on this server."
             : "The answer could not be loaded: " + (e && e.message ? e.message : "unknown error"));
         })
