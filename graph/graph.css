@@ -175,9 +175,11 @@ h1, h2, h3, p { margin: 0; }
 .tl .track i { position: absolute; top: 0; bottom: 0; border-radius: 4px; min-width: 3px; }
 .tl .v { font: 500 12px var(--mono); text-align: right; color: var(--ink); }
 h3.k { font: 500 10.5px/1 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 16px 0 8px; }
-.kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content); gap: 4px 12px; font-size: 13px; }
 .kv dt { color: var(--ink-2); }
 .kv dd { margin: 0; font: 500 12.5px var(--mono); text-align: right; white-space: nowrap; }
+/* a long text value (an end condition, a note) wraps under its label instead of pushing the labels into a sliver */
+.kv dd.long { grid-column: 1 / -1; white-space: normal; text-align: left; color: var(--ink-2); margin: -2px 0 4px; }
 .kv dd small { color: var(--muted); font-weight: 400; }
 .quote { margin-top: 10px; font-size: 12.5px; color: var(--ink-2); border-left: 2px solid var(--line-2); padding-left: 10px; }
 .quote span { display: block; color: var(--muted); font-size: 11.5px; }
@@ -285,3 +287,6 @@ body.embed #help { display: none; }
 .help-go b { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 .help-go:hover { filter: brightness(1.08); }
 @keyframes help-bob { 50% { transform: translateX(4px); } }
+/* the left panel never grows past its column: wide content (camera frames, long rows) shrinks or wraps instead of pushing the panel over the chart */
+.panel, .panel > section { min-width: 0; }
+.panel img, .panel video, .panel canvas:not(.dg-stage canvas) { max-width: 100%; }

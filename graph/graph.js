@@ -726,7 +726,7 @@
 
     const kv = (title, pairs) => {
       const dl = h("dl", "kv");
-      for (const [k, v, note] of pairs) { if (v == null || v === "—") continue; const dd = h("dd", "", v); if (note) dd.append(h("small", "", " " + note)); dl.append(h("dt", "", k), dd); }
+      for (const [k, v, note] of pairs) { if (v == null || v === "—") continue; const dd = h("dd", String(v).length > 22 ? "long" : "", v); if (note) dd.append(h("small", "", " " + note)); dl.append(h("dt", "", k), dd); }
       if (dl.childElementCount) box.append(h("h3", "k", title), dl);
     };
     const burner = DS.diagram === "burner", psi = t.p != null ? `${(t.p * 14.5038).toFixed(1)} psi` : null;
