@@ -45,7 +45,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, sim_routes, testdb
+from . import config, mir_routes, testdb
 from .answer import stream_answer
 from .chat import stream_with_tools
 from .retrieve import Retriever
@@ -226,11 +226,11 @@ def index():
     return _page("index.html")
 
 
-# the simulation side: /mir, /mir/flyin, /api/sim/* (rag/sim_routes.py)
-sim_routes.state = state
-sim_routes.allow_live = _allow_live
-sim_routes.client_ip = _client_ip
-app.include_router(sim_routes.router)
+# the simulation side: /mir, /mir/flyin, /api/mir/* (rag/mir_routes.py)
+mir_routes.state = state
+mir_routes.allow_live = _allow_live
+mir_routes.client_ip = _client_ip
+app.include_router(mir_routes.router)
 
 
 @app.get("/api/investigations")

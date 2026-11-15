@@ -523,7 +523,7 @@ let busy = false, model = "", models = [], nTurn = 0;
       list.append(a);
     }
   };
-  fetch("/api/sim/store").then((r) => r.json()).then((s) => { store = s; render(); }).catch(() => {});
+  fetch("/api/mir/store").then((r) => r.json()).then((s) => { store = s; render(); }).catch(() => {});
   $("#hs-filters").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; filter = b.dataset.f; for (const x of $("#hs-filters").children) x.classList.toggle("on", x === b); render(); };
   $("#hs-fold").onclick = () => setSide(true);
   window.WWHistory = { add: (q, inv) => { store.history = [...(store.history || []).filter((h) => h.q !== q), { q, inv, at: Date.now() / 1000 }]; render(); } };
@@ -688,7 +688,7 @@ async function ask() {
 
   const inv = $("#inv").value, tests = $("#tests").checked, t0 = performance.now();
   try { localStorage.setItem("ww-last-q", JSON.stringify({ q: question, inv: inv || "", at: Date.now() })); } catch {}
-  fetch("/api/sim/history", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: question, inv: inv || null }) }).catch(() => {});
+  fetch("/api/mir/history", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: question, inv: inv || null }) }).catch(() => {});
   window.WWHistory?.add(question, inv || "");
   document.getElementById("ww-back")?.remove();
   const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

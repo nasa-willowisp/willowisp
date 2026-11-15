@@ -6,9 +6,9 @@ Pages
   GET  /static/mir/<name>      the page assets (main.js, main.css, scene3d.js, scene.json)
 
 Run library (precomputed FDS runs; the device panel snaps to its levels)
-  GET  /api/sim/library        {runs, levels, nozzles, probes, source}
-  GET  /api/sim/library/<run>/series   probe time series (data/sim/<run>/series.json), 404 until the library lands
-  GET  /api/sim/library/<run>/flow     3D iso-surfaces in the viewer's .b64 format (data/sim/<run>/flow.b64.txt)
+  GET  /api/mir/library        {runs, levels, nozzles, probes, source}
+  GET  /api/mir/library/<run>/series   probe time series (data/sim/<run>/series.json), 404 until the library lands
+  GET  /api/mir/library/<run>/flow     3D iso-surfaces in the viewer's .b64 format (data/sim/<run>/flow.b64.txt)
 
   The library is data/sim/index.json when it exists (the contract below). Until then it is built from the
   committed experiment summaries: the stage-1 extinguisher sweep (before the auto-ignition fix) and the
@@ -21,20 +21,20 @@ Run library (precomputed FDS runs; the device panel snaps to its levels)
      "has_series": bool, "has_flow": bool}]}
 
 Shared demo workspace (data/sim/store.json; one workspace for everyone, so judges see the runs from any device)
-  GET  /api/sim/store                 {runs, history, conversation}
-  POST /api/sim/runs                  {name, kind: "run", setup} or {name, kind: "sweep", goal, rows: [setup...]}
-  PATCH /api/sim/runs/<id>            {name}
-  DELETE /api/sim/runs/<id>
-  POST /api/sim/runs/<id>/cancel
-  POST /api/sim/history               {q, inv}   a question asked on Start / Ask
-  POST /api/sim/conversation          {role, text, context}
-  POST /api/sim/recommend             {setup} -> {goal, rows, source}   the LLM's sweep, or a default from the library
-  POST /api/sim/place                 {setup, question?} -> {candidates: [{id, xyz, aim, label, why, in_air, nearest_spot, ...}], note, source}
+  GET  /api/mir/store                 {runs, history, conversation}
+  POST /api/mir/runs                  {name, kind: "run", setup} or {name, kind: "sweep", goal, rows: [setup...]}
+  PATCH /api/mir/runs/<id>            {name}
+  DELETE /api/mir/runs/<id>
+  POST /api/mir/runs/<id>/cancel
+  POST /api/mir/history               {q, inv}   a question asked on Start / Ask
+  POST /api/mir/conversation          {role, text, context}
+  POST /api/mir/recommend             {setup} -> {goal, rows, source}   the LLM's sweep, or a default from the library
+  POST /api/mir/place                 {setup, question?} -> {candidates: [{id, xyz, aim, label, why, in_air, nearest_spot, ...}], note, source}
                                       explicit nozzle coordinates from the LLM, checked against the voxel grid (simulation/inputs/fds_grid.npz)
-  GET  /api/sim/coordinates           every saved run's nozzle coordinate, for the simulation team
-  GET  /api/sim/bass                  BASS (PSI-26) and BASS-II (PSI-25) burns on the axes the simulation shares: air speed vs O2, with the
+  GET  /api/mir/coordinates           every saved run's nozzle coordinate, for the simulation team
+  GET  /api/mir/bass                  BASS (PSI-26) and BASS-II (PSI-25) burns on the axes the simulation shares: air speed vs O2, with the
                                       nitrogen-jet attempts and how each burn ended; library runs carry air_cm_s from the fan flow
-  POST /api/sim/reset                 team-only (this machine): back to the seeded demo workspace
+  POST /api/mir/reset                 team-only (this machine): back to the seeded demo workspace
 """
 import functools
 import json
@@ -207,18 +207,18 @@ def nearest(setup: dict, runs: list[dict]) -> tuple[dict | None, float]:
     return best, bd
 
 
-@router.get("/api/sim/library")
+@router.get("/api/mir/library")
 def api_library():
     return _with_air(library())
 
 
-@router.get("/api/sim/library/{run}/series")
+@router.get("/api/mir/library/{run}/series")
 def api_series(run: str):
     p = _simfile(run, "series.json")
     return FileResponse(p, media_type="application/json", headers={"Cache-Control": "max-age=600"})
 
 
-@router.get("/api/sim/library/{run}/flow")
+@router.get("/api/mir/library/{run}/flow")
 def api_flow(run: str):
     p = _simfile(run, "flow.b64.txt")
     return FileResponse(p, media_type="text/plain", headers={"Cache-Control": "max-age=3600"})
@@ -327,13 +327,13 @@ def _check(s: Setup):
         raise HTTPException(400, "fire must be 20 or 40 kW; discharge standard or late")
 
 
-@router.get("/api/sim/store")
+@router.get("/api/mir/store")
 def api_store():
     with _lock:
         return _load()
 
 
-@router.post("/api/sim/runs")
+@router.post("/api/mir/runs")
 def api_new_run(req: NewRun):
     name = " ".join(req.name.split())
     if not name:
@@ -376,7 +376,7 @@ class Rename(BaseModel):
     name: str = Field(min_length=1, max_length=60)
 
 
-@router.patch("/api/sim/runs/{rid}")
+@router.patch("/api/mir/runs/{rid}")
 def api_rename(rid: str, req: Rename):
     with _lock:
         data = _load()
@@ -395,7 +395,7 @@ def api_rename(rid: str, req: Rename):
     return {"name": new}
 
 
-@router.delete("/api/sim/runs/{rid}")
+@router.delete("/api/mir/runs/{rid}")
 def api_delete(rid: str):
     with _lock:
         data = _load()
@@ -408,7 +408,7 @@ def api_delete(rid: str):
     return {"deleted": sorted(ids)}
 
 
-@router.post("/api/sim/runs/{rid}/cancel")
+@router.post("/api/mir/runs/{rid}/cancel")
 def api_cancel(rid: str):
     with _lock:
         data = _load()
@@ -427,7 +427,7 @@ class Question(BaseModel):
     inv: str | None = None
 
 
-@router.post("/api/sim/history")
+@router.post("/api/mir/history")
 def api_history(req: Question):
     with _lock:
         data = _load()
@@ -444,7 +444,7 @@ class Message(BaseModel):
     run: str | None = None
 
 
-@router.post("/api/sim/conversation")
+@router.post("/api/mir/conversation")
 def api_conversation(req: Message):
     with _lock:
         data = _load()
@@ -454,7 +454,7 @@ def api_conversation(req: Message):
     return {"ok": True}
 
 
-@router.post("/api/sim/reset")
+@router.post("/api/mir/reset")
 def api_reset(request: Request):
     local = not request.headers.get("x-forwarded-for") and request.client and \
         request.client.host in ("127.0.0.1", "::1", state.get("host"))
@@ -525,7 +525,7 @@ Propose 4 to 8 runs that answer one clear question, varying as few knobs as poss
 {{"goal": "<one sentence, what the sweep is for>", "rows": [{{"spot": "P2", "agent": "CO2", "flow": 20, "fan": true, "fire": 20, "discharge": "standard"}}, ...]}}"""
 
 
-@router.post("/api/sim/recommend")
+@router.post("/api/mir/recommend")
 def api_recommend(req: RecommendReq, request: Request):
     lib = library()
     setup = req.setup.model_dump()
@@ -654,7 +654,7 @@ def _default_candidates(setup: dict) -> list[dict]:
             for i, (k, aim) in enumerate(picks, 1) if k in pre]
 
 
-@router.post("/api/sim/place")
+@router.post("/api/mir/place")
 def api_place(req: PlaceReq, request: Request):
     from . import geometry
     setup = req.setup.model_dump()
@@ -704,7 +704,7 @@ def api_place(req: PlaceReq, request: Request):
     return {"candidates": cands, "note": note, "source": source, "frame": FRAME}
 
 
-@router.get("/api/sim/coordinates")
+@router.get("/api/mir/coordinates")
 def api_coordinates():
     """Every saved run with its nozzle: the explicit coordinate when one was placed, else the preset's coordinate."""
     pre = _presets()
@@ -812,6 +812,6 @@ def bass_points() -> dict:
             "note": "BASS burned acrylic spheres, rods, films and candles, not a jet fire: context, not validation."}
 
 
-@router.get("/api/sim/bass")
+@router.get("/api/mir/bass")
 def api_bass():
     return bass_points()
