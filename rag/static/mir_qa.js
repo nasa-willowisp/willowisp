@@ -10,6 +10,10 @@
                         Lab on the answer's main study (needs window.WW_DATASETS from /graph/datasets.js, else /lab)
      storageKey         sessionStorage key of the thread (default "mir-qa-thread"), so Main, 4a and DoE share it
      extraBody()        optional: fields merged into the /api/ask body at every ask (Main's Goal A context: {goal})
+     pipeline           true: ask /api/sim/ask (rag/sim_pipeline.py) instead; only its "status" lines show while it works,
+                        then its "final" response: summary, renderFinal(host, final) (Main: candidates, graph, DAG), the long
+                        answer, the citations
+     renderFinal(host, final)  with pipeline: draws the final response's candidates, graph and DAG into host
      afterAnswer(t, {question, text, cards})  optional: called once an answer is complete; may return (a promise of)
                         {text?, extra?}: text replaces the answer (Main: the formatted answer), extra is saved with the turn
                         and handed to redrawExtra(t, extra) when the turn is drawn again
@@ -33,6 +37,9 @@
     ".mqa-cite{display:inline-block;min-width:17px;margin:0 1px;padding:0 4px;border-radius:5px;border:1px solid var(--line-2);background:var(--sunk);color:var(--ink-2);font:500 11px/16px var(--mono,monospace);text-align:center;text-decoration:none;vertical-align:1px}",
     "a.mqa-cite{color:var(--accent);border-color:var(--accent-line)}a.mqa-cite:hover{border-color:var(--accent)}",
     ".mqa-status{color:var(--muted);font-size:13px}",
+    ".mqa-sum{font-size:14.5px;line-height:1.5;margin:0 0 10px;padding:9px 12px;border-left:3px solid var(--accent);background:var(--sunk);border-radius:0 8px 8px 0}",
+    ".mqa-sum p:last-child{margin-bottom:0}",
+    ".mqa-extra{display:grid;gap:12px;margin:0 0 12px;min-width:0}",
     ".mqa-err{color:var(--warn);font-size:13.5px;margin-top:8px}",
     ".mqa-retry{margin-left:8px;font:inherit;font-size:12.5px;background:none;border:1px solid var(--line-2);border-radius:6px;color:var(--ink-2);padding:1px 8px;cursor:pointer}",
     ".mqa-src{margin:10px 0 0;font-size:12.5px;color:var(--muted)}",
@@ -280,19 +287,42 @@
           dropStatus();
           try { opts.renderCards(t, cards); } catch (e) { console.error(e); }
         },
-        error: function (d) { if (live()) fail(typeof d === "string" ? d : "The answer failed."); }
+        error: function (d) { if (live()) fail(typeof d === "string" ? d : "The answer failed."); },
+        // pipeline mode (opts.pipeline, /api/sim/ask): progress lines while the agents work, then one final response
+        status: function (d) { if (live() && typeof d === "string") { statusEl.textContent = d; statusEl.hidden = false; } },
+        final: function (d) { if (live() && d && typeof d === "object") final = d; }
       };
+      var final = null;
+      function drawFinal(f) {   // summary, the page's extras (candidates, graph, DAG), the long answer, the citations
+        sources = Array.isArray(f.sources) ? f.sources : [];
+        text = String(f.answer || "");
+        var sum = document.createElement("div"); sum.className = "mqa-ans mqa-sum";
+        sum.innerHTML = f.summary ? render(f.summary) : ""; linkCitations(sum, sources);
+        var extra = document.createElement("div"); extra.className = "mqa-extra";
+        var ans = t.querySelector(".mqa-ans");
+        ans.before(sum); ans.before(extra);
+        if (opts.renderFinal) { try { opts.renderFinal(extra, f); } catch (e) { console.error(e); } }
+        if (text) { drawAnswer(t, text, sources); ans.classList.add("mqa-long"); }
+        drawSources(t, sources);
+        if (f.note) { var n = document.createElement("div"); n.className = "mqa-status"; n.textContent = f.note; t.appendChild(n); }
+      }
 
       var signal = ctrl ? ctrl.signal : undefined;
       client()
         .then(function (A) {
           var body = { question: A.withContext(question, settings()), include_tests: true };
           if (opts.extraBody) { try { Object.assign(body, opts.extraBody() || {}); } catch (e) { console.error(e); } }
-          return A.stream(body, on, { signal: signal });
+          return A.stream(body, on, { signal: signal, url: opts.pipeline ? "/api/sim/ask" : undefined });
         })
         .then(function () {
           if (!live()) return;
           dropStatus();
+          if (opts.pipeline) {   // nothing was shown while the agents worked: the final response, in its order
+            if (final) drawFinal(final);
+            else if (!errors.length) fail("The assistant gave no answer.");
+            save("");
+            return;
+          }
           var href = "";
           if (text) {
             paint();

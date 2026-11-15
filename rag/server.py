@@ -336,6 +336,58 @@ def ask(req: AskRequest, request: Request):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@app.post("/api/sim/ask")
+def sim_ask(req: AskRequest, request: Request):
+    """The sim Main page's assistant (rag/sim_pipeline.py): retrieval once, then the answer, answer-path and graph agents in
+    parallel, then a final agent that writes one response. Streams status lines, then one "final" event."""
+    if req.model not in MODELS:
+        raise HTTPException(400, f"unknown model {req.model}")
+    local = request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("cf-connecting-ip")
+
+    def events():
+        why = None if local else _allow_live(_client_ip(request))
+        if why:
+            yield _sse("error", why)
+            yield _sse("done", {})
+            return
+        try:
+            with _search_lock:
+                hits = state["retriever"].search(req.question, k_tests=config.TOP_K_TESTS if req.include_tests else 0)
+        except Exception as e:  # noqa: BLE001
+            yield _sse("error", f"Retrieval failed: {e}")
+            yield _sse("done", {})
+            return
+        from . import goal_a, sim_pipeline
+        goal = None
+        if req.goal:
+            ctx = mir_routes.goal_a_ctx(req.goal.targets)
+            page = goal_a.run_setup({"setup": req.goal.setup, "timing": goal_a.TIMING}, ctx["presets"]) if req.goal.setup else None
+            goal = {"ctx": ctx, "text": goal_a.context_text(ctx["lib"], ctx["presets"], req.goal.targets, page)}
+
+        def search(query, acc):
+            with _search_lock:
+                return state["retriever"].search(query, accession=acc, k_docs=6, k_tests=2 if req.include_tests else 0)
+
+        def connect():
+            try:
+                return testdb.connect() if state["db"] and testdb.DB_PATH.exists() else None
+            except Exception:  # noqa: BLE001
+                return None
+        try:
+            for ev, data in sim_pipeline.run(state["client"], req.model, _with_context(req), hits, goal, search, connect, _source_card):
+                yield _sse(ev, data)
+        except anthropic.APIError as e:
+            yield _sse("error", f"Anthropic API error: {getattr(e, 'message', e)}")
+        except Exception as e:  # noqa: BLE001
+            log_msg = f"{type(e).__name__}: {e}"
+            print("sim ask failed:", log_msg, flush=True)
+            yield _sse("error", "The assistant failed on this question. Try again.")
+        yield _sse("done", {})
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 def _with_context(req) -> str:
     """The question as the model sees it: retrieval uses the question alone, the model also gets what is on screen."""
     if not req.context:

@@ -59,7 +59,11 @@
 .gc-f .ok{border-color:var(--ok);color:var(--ok)}.gc-f .new{border-color:var(--accent-line);color:var(--accent)}.gc-f .mv{color:var(--muted)}
 .gc-go{justify-self:stretch;border:1px solid var(--gc);background:transparent;color:var(--ink);border-radius:7px;padding:5px 10px;font:600 12px var(--sans);cursor:pointer}
 .gc-go:hover,.gc-c.on .gc-go{background:var(--gc);color:var(--paper)}
-.gc-note{font:11px var(--mono);color:var(--faint)}`;
+.gc-note{font:11px var(--mono);color:var(--faint)}
+.fx-box{border:1px solid var(--line-2);border-radius:10px;padding:10px 12px;background:var(--panel);min-width:0;overflow:hidden}
+.fx-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}.fx-h b{font-size:13px}.fx-h span{font:11px var(--mono);color:var(--muted)}
+.fx-plot{min-height:200px}
+.fx-dag .path{font-size:12.5px}`;
   function style() {
     if (document.getElementById("ga-style")) return;
     const st = document.createElement("style"); st.id = "ga-style"; st.textContent = CSS; document.head.appendChild(st);
@@ -176,8 +180,8 @@
     return { name: c.name, nozzle_xyz: c.xyz, nozzle_aim: c.aim, describe: "", kpi: null,
       apply: { fan: d.fan_on !== false, hatch: hatch === "closed" ? "closed" : "open", agent: c.agent, flow: c.flow_l_s, start_s: SimState.FIXED.discharge_start_s, nozzle: true } };
   }
-  function drawTop(t, data) {
-    const box = topBox(t);
+  function drawTop(t, data) { drawCands(topBox(t), data, t); }
+  function drawCands(box, data, t) {
     if (!data || !data.candidate_question || !(data.candidates || []).length) { box.remove(); return; }
     style();
     box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · press one to put it in the geometry, then Run</span></div><div class="gc-row"></div>`;
@@ -195,10 +199,54 @@
       list.push({ id: c.id, card: asCard(c), el });
     });
     if (data.note) box.insertAdjacentHTML("beforeend", `<div class="gc-note">${esc(data.note)}</div>`);
-    const old = t.querySelector(".ga-cards"); if (old) old.hidden = true;   // the row replaces the answer's own card list
+    const old = t && t.querySelector(".ga-cards"); if (old) old.hidden = true;   // the row replaces the answer's own card list
     shown = list; activeId = null;
     if (cardsFn) cardsFn(candidates());
   }
+  // the final response of the assistant (rag/sim_pipeline.py), its middle part: candidates, graph, DAG
+  function drawFinal(host, f) {
+    style();
+    if (f.candidates && f.candidates.length) {
+      const c = document.createElement("div"); c.className = "gc-top"; host.appendChild(c);
+      drawCands(c, { candidate_question: true, candidates: f.candidates }, null);
+    }
+    if (f.graph) drawGraph(host, f.graph);
+    if (f.path) drawDag(host, f.path);
+  }
+  const plotly = () => (window.Plotly ? Promise.resolve(window.Plotly) : Promise.reject(new Error("chart library did not load")));
+  function figure(host, title, meta) {
+    const box = document.createElement("div"); box.className = "fx-box";
+    box.innerHTML = `<div class="fx-h"><b></b><span></span></div><div class="fx-plot"></div>`;
+    box.querySelector("b").textContent = title; box.querySelector("span").textContent = meta || "";
+    host.appendChild(box);
+    return box.querySelector(".fx-plot");
+  }
+  function drawGraph(host, g) {
+    if (!window.WW) return;
+    const n = (g.points || g.tests || g.rows || []).length;
+    const el = figure(host, g.title || "PSI test data", `${g.acronym ? g.acronym + " · " : ""}${n} tests`);
+    plotly().then(() => {
+      if (g.type === "conditions_3d") return WW.experimentChart(el, g, { height: 280 });
+      if (g.type === "evidence_map") return WW.evidenceMap(el, g, { height: 300, compact: true });
+      if (g.type === "flammability_map") return WW.flammabilityMap(el, g.points, { height: 300, highlight_o2: g.highlight_o2 });
+      if (g.type === "conditions_map") return WW.conditionsMap(el, g.tests, { height: 300 });
+      if (g.type === "o2_limits") return WW.o2Limits(el, g.rows, { highlight_o2: g.highlight_o2 });
+      el.textContent = "This chart type cannot be drawn here.";
+    }).catch((e) => { el.textContent = e.message; });
+  }
+  function drawDag(host, p) {
+    if (!window.WWPath) return;
+    const box = document.createElement("div"); box.className = "fx-box fx-dag";
+    box.innerHTML = `<div class="fx-h"><b>How the answer was built</b><span>question → PSI studies → result</span></div><div></div>`;
+    host.appendChild(box);
+    try { WWPath.answerPath(box.lastElementChild, p, { vertical: true, onCite: () => {} }); } catch (e) { box.remove(); return; }
+    const ev = p.evidence;
+    if (ev && ev.points && ev.points.length && window.WW) {
+      const el = figure(host, "The tests behind it", `${ev.points.length} tests from ${ev.groups.length} experiment${ev.groups.length > 1 ? "s" : ""} · ringed = used`);
+      plotly().then(() => WW.evidenceMap(el, ev, { height: 300, compact: true })).catch(() => {});
+    }
+  }
+
   // after an answer: ask for its candidates and the formatted text; -> {text, extra} for the chat to keep
   async function formatTurn(t, a) {
     const box = topBox(t);
@@ -239,7 +287,7 @@
     onApply: (fn) => { applyFn = fn; },
     onCards: (fn) => { cardsFn = fn; },   // fn([{id, u, v, w, aim, label}]) whenever an answer's cards are drawn
     candidates, applyId, activeId: () => activeId,
-    formatTurn, drawTop,   // the second pass: the answer's candidates as its first row (mir_qa.js afterAnswer / redrawExtra)
+    formatTurn, drawTop, drawFinal,   // the second pass: the answer's candidates as its first row (mir_qa.js afterAnswer / redrawExtra)
     point: () => point,
     hatch: () => hatch,
     clearPoint: () => { point = null; },

@@ -168,6 +168,7 @@
         getSettings: opts.getSettings, getContextLabel: opts.getContextLabel, exploreHref: opts.exploreHref,
         initialQuestion: SimState.get().question, autoAsk: !!SimState.get().question,
         extraBody: opts.extraBody, renderCards: opts.renderCards, afterAnswer: opts.afterAnswer, redrawExtra: opts.redrawExtra,
+        pipeline: opts.pipeline, renderFinal: opts.renderFinal,
       });
       const ta = chat.querySelector("textarea");
       if (ta) { ta.setAttribute("aria-label", "Ask a follow-up"); ta.placeholder = "Ask a follow-up…"; }

@@ -158,7 +158,6 @@ def test_main_wires_the_second_pass():
     assert "opts.afterAnswer(t, { question: question, text: text, cards: cards })" in qa and "opts.redrawExtra(t, rec.extra)" in qa
     assert "rec.raw = rec.text; rec.text = r.text" in qa
     assert "afterAnswer: opts.afterAnswer, redrawExtra: opts.redrawExtra" in (STATIC / "sim_shell.js").read_text()
-    main = (STATIC / "mir_main.js").read_text()
-    assert "window.MirGoalA.formatTurn(t, a)" in main and "window.MirGoalA.drawTop(t, data)" in main
+    # Main now uses the full pipeline (rag/sim_pipeline.py); the second-pass hooks stay available to the chat
     ga = (STATIC / "mir_goal_a.js").read_text()
     assert '"/api/sim/candidates"' in ga and "Put in geometry" in ga and "applyId(c.id)" in ga
