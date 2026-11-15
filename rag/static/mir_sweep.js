@@ -12,6 +12,9 @@
        runs under the sweep "<name>"); a row's label lists the settings that differ between the picked rows, with units
        ("N₂ · 35 L/s", "fan off"), R1 … when none do; opts.name is the sweep's name shown in the title. Without onRun the old flow stays:
        the picked nozzle positions are remembered as SWEEPn (SimState.rememberSweep) and DoE opens with them.
+     opts.rows [{name, devices, hint?}] (with opts.rationale): the rows are given (the chat's candidates, mir_goal_a.js
+       Run sweep) and /api/sim/recommend is not asked; a row's free nozzle point (hint {xyz, aim}) shows as coordinates,
+       stays the run's nozzle unless its cell is changed, and goes to onRun as the row's hint.
      Closed by ×, Esc and a click on the backdrop.
    MirSweep.COLUMNS   the settings a column can be, in menu order
    MirSweep.check(col, text) -> {ok, value, error}   one cell's value
@@ -200,7 +203,7 @@ dialog.msw[open] { display: flex; flex-direction: column; }
     const dlg = document.createElement("dialog");
     dlg.className = "msw";
     dlg.setAttribute("aria-label", "Recommended sweep");
-    dlg.innerHTML = `<div class="msw-h"><span>Recommended sweep</span>${opts.name ? `<span class="nm">${esc(opts.name)}</span>` : ""}<span class="msw-src" data-src hidden>default sweep</span>
+    dlg.innerHTML = `<div class="msw-h"><span>${Array.isArray(opts.rows) && opts.rows.length ? "Candidate sweep" : "Recommended sweep"}</span>${opts.name ? `<span class="nm">${esc(opts.name)}</span>` : ""}<span class="msw-src" data-src hidden>default sweep</span>
       <button type="button" class="x" data-x aria-label="Close">&times;</button></div>
       <div class="msw-goal" data-goal><p class="msw-why">Thinking…</p></div>
       <div class="msw-tools" data-tools hidden><span class="lab">Runs</span>
@@ -226,15 +229,20 @@ dialog.msw[open] { display: flex; flex-direction: column; }
 
     // the built-in rule sweep (fast: no model call), shown after a short "Thinking…" (0.5 s); no rationale or evidence line
     let spec;
+    const given = Array.isArray(opts.rows) && opts.rows.length ? opts.rows : null;   // the chat's candidates: no recommend call
     const shown = new Promise((res) => setTimeout(res, 500)), lib = loadLibrary();
     lib.catch(() => {});   // awaited below; no unhandled rejection while the recommendation is still loading
     try {
-      const r = await fetch("/api/sim/recommend", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: st.question || "", settings: { devices: st.devices || null }, fast: true }) });
-      try { spec = await r.json(); } catch (_) { spec = null; }
-      if (!r.ok) throw new Error((spec && typeof spec.detail === "string" && spec.detail) || "the server answered " + r.status);
+      if (given) {
+        spec = { rationale: opts.rationale || "", evidence: [], source: "claude", factors: {} };
+      } else {
+        const r = await fetch("/api/sim/recommend", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: st.question || "", settings: { devices: st.devices || null }, fast: true }) });
+        try { spec = await r.json(); } catch (_) { spec = null; }
+        if (!r.ok) throw new Error((spec && typeof spec.detail === "string" && spec.detail) || "the server answered " + r.status);
+      }
       await lib;
-      await shown;
+      if (!given) await shown;
     } catch (e) {
       if (!dlg.isConnected) return;
       q("data-goal").remove();
@@ -245,13 +253,24 @@ dialog.msw[open] { display: flex; flex-direction: column; }
     if (!dlg.isConnected) return;
     q("data-goal").remove();
 
-    let { cols, rows } = tableOf(spec, base);
-    let draft = null;   // while editing: {cols, rows: [{vals: {key: text|value}, on}]}
+    // given rows (opts.rows [{name, devices, hint}]): one table row each, on its own devices; a free nozzle point
+    // (hint {xyz, aim}) is shown as its coordinates and kept as it is unless the cell is changed to another position
+    let { cols, rows } = given ? {
+      cols: ["ext_position", "ext_agent", "ext_flow_l_s"],
+      rows: given.map((g) => ({ on: true, base: g.devices, hint: g.hint || null, name: g.name || "",
+        vals: Object.fromEntries(COLUMNS.map((c) => [c.key, c.get(g.devices || base)])) })),
+    } : tableOf(spec, base);
+    let draft = null;   // while editing: {cols, rows: [{vals: {key: text|value}, on, base?, hint?}]}
+    const extra = (r) => ({ base: r.base, hint: r.hint, name: r.name });
+    // a given row's own nozzle: its point text, and whether the position cell still holds it
+    const pointTxt = (r) => (r.hint && S() && S().nozzleText ? S().nozzleText({ xyz: r.hint.xyz, aim: r.hint.aim }) : "");
+    const ownPos = (r) => !!(r.base && r.base.ext && (r.vals.ext_position === r.base.ext.position || (pointTxt(r) && r.vals.ext_position === pointTxt(r))));
+    const posCell = (r) => (ownPos(r) && pointTxt(r) ? pointTxt(r) : cellText("ext_position", r.vals.ext_position));
 
     // a row's devices: the page's setup with the row's value of every column (a missing extinguisher ignores its detail)
     function devicesOf(row, cs) {
-      let d = JSON.parse(JSON.stringify(base));
-      cs.forEach((k) => { if (k === "ext_position") d = COL[k].set(d, row.vals[k]); });
+      let d = JSON.parse(JSON.stringify(row.base || base));
+      cs.forEach((k) => { if (k === "ext_position" && !ownPos(row)) d = COL[k].set(d, row.vals[k]); });
       cs.forEach((k) => { if (k !== "ext_position") d = COL[k].set(d, row.vals[k]); });
       if (d.core_hatch === "closed") d.fan_on = false;   // the fan's duct runs through the core hatchway
       return d;
@@ -265,11 +284,14 @@ dialog.msw[open] { display: flex; flex-direction: column; }
     };
     function runLabel(r, all) {
       const has = (x) => !isNone(x.vals.ext_position);
-      const val = (x, k) => (COL[k].ext && cols.indexOf("ext_position") >= 0 && !has(x) ? null : x.vals[k]);
+      const own = (x, k) => k === "ext_position" && ownPos(x) && pointTxt(x);   // a given row's free point: its coordinates
+      const val = (x, k) => (COL[k].ext && cols.indexOf("ext_position") >= 0 && !has(x) ? null : own(x, k) ? pointTxt(x) : x.vals[k]);
       const varied = cols.filter((k) => new Set(all.map((x) => JSON.stringify(val(x, k)))).size > 1);
-      return varied.map((k) => (val(r, k) == null ? "" : WORD[k](val(r, k)))).filter(Boolean).join(" · ");
+      return varied.map((k) => (val(r, k) == null ? "" : own(r, k) ? pointTxt(r) : WORD[k](val(r, k)))).filter(Boolean).join(" · ");
     }
-    const inLibrary = (d) => (window.SimLibrary && SimLibrary.cached ? SimLibrary.cached(d) : null);
+    // a given row with its own free point is matched by coordinates (MirGoalA.findRun), like its run will be
+    const inLibrary = (d, r) => (r && ownPos(r) && r.hint && window.MirGoalA && MirGoalA.findRun ? !!MirGoalA.findRun(d, r.hint)
+      : window.SimLibrary && SimLibrary.cached ? SimLibrary.cached(d) : null);
     const cellText = (k, v) => { const c = COL[k]; return c.kind === "number" ? String(v) : c.text(v); };
 
     // validation of the draft: per cell, plus the one rule across columns (a closed core hatch stops the fan)
@@ -280,6 +302,7 @@ dialog.msw[open] { display: flex; flex-direction: column; }
           const c = COL[k];
           if (c.ext && draft.cols.indexOf("ext_position") >= 0 && isNone(r.vals.ext_position)) return;   // no extinguisher: not used
           if (c.kind === "toggle") return;
+          if (k === "ext_position" && ownPos(r)) return;   // a given row's own nozzle point: always valid
           const ch = check(k, r.vals[k]);
           if (!ch.ok) out.push({ i, k, msg: `R${i + 1} · ${c.label}: ${ch.error}` });
         });
@@ -301,9 +324,9 @@ dialog.msw[open] { display: flex; flex-direction: column; }
     function rowsHtml() {
       if (!editing) {
         return rows.map((r, i) => {
-          const d = devicesOf(r, cols), lib = inLibrary(d);
+          const d = devicesOf(r, cols), lib = inLibrary(d, r);
           return `<tr class="${r.on ? "" : "off"}"><td class="tick"><input type="checkbox" data-pick="${i}" aria-label="R${i + 1}"${r.on ? " checked" : ""}></td><td class="rn">R${i + 1}</td>` +
-            cols.map((k) => `<td>${COL[k].ext && !d.ext ? "—" : esc(cellText(k, r.vals[k]))}</td>`).join("") +
+            cols.map((k) => `<td>${COL[k].ext && !d.ext ? "—" : esc(k === "ext_position" ? posCell(r) : cellText(k, r.vals[k]))}</td>`).join("") +
             `<td class="lib">${lib ? '<span class="ok">&#10003;</span>' : lib === false ? '<span class="new">not simulated yet</span>' : ""}</td></tr>`;
         }).join("");
       }
@@ -346,8 +369,8 @@ dialog.msw[open] { display: flex; flex-direction: column; }
         // the cells show the same text as the table (CO₂, Short …); typing an id (CO2, 90) is accepted too
         draft = { cols: cols.slice(), rows: rows.map((r) => {
           const vals = Object.assign({}, r.vals);
-          cols.forEach((k) => { if (COL[k].kind !== "toggle" && vals[k] != null) vals[k] = cellText(k, vals[k]); });
-          return { on: r.on, vals };
+          cols.forEach((k) => { if (COL[k].kind !== "toggle" && vals[k] != null) vals[k] = k === "ext_position" ? posCell(r) : cellText(k, vals[k]); });
+          return Object.assign({ on: r.on, vals }, extra(r));
         }) };
         editing = true; paint();
         const first = dlg.querySelector("input.cell"); if (first) first.focus();
@@ -359,15 +382,19 @@ dialog.msw[open] { display: flex; flex-direction: column; }
       cols = draft.cols.slice();
       rows = draft.rows.map((r) => {
         const vals = Object.assign({}, r.vals);
-        cols.forEach((k) => { const c = COL[k]; if (c.kind !== "toggle") { const ch = check(k, vals[k]); if (ch.ok) vals[k] = ch.value; } });
-        return { on: r.on, vals };
+        cols.forEach((k) => {
+          const c = COL[k];
+          if (k === "ext_position" && ownPos(r)) { vals[k] = r.base.ext.position; return; }   // still the row's own point
+          if (c.kind !== "toggle") { const ch = check(k, vals[k]); if (ch.ok) vals[k] = ch.value; }
+        });
+        return Object.assign({ on: r.on, vals }, extra(r));
       });
       editing = false; draft = null; paint();
     };
     q("data-discard").onclick = () => { const s = JSON.parse(snapshot); cols = s.cols; rows = s.rows; editing = false; draft = null; paint(); };
     q("data-addrow").onclick = () => {
       const last = draft.rows[draft.rows.length - 1];
-      draft.rows.push({ on: true, vals: Object.assign({}, last ? last.vals : {}) }); paint();
+      draft.rows.push(Object.assign({ on: true, vals: Object.assign({}, last ? last.vals : {}) }, last ? extra(last) : {})); paint();
       const cells = dlg.querySelectorAll(`input[data-cell^="${draft.rows.length - 1}:"]`); if (cells[0]) cells[0].focus();
     };
     q("data-addcol").onclick = () => {
@@ -409,7 +436,8 @@ dialog.msw[open] { display: flex; flex-direction: column; }
       const picked = rows.map((r, i) => ({ r, i })).filter((x) => x.r.on);
       if (!picked.length) return;
       if (typeof opts.onRun === "function") {
-        const out = picked.map((x) => ({ label: runLabel(x.r, picked.map((p) => p.r)) || "R" + (x.i + 1), devices: devicesOf(x.r, cols) }));
+        const out = picked.map((x) => ({ label: runLabel(x.r, picked.map((p) => p.r)) || "R" + (x.i + 1), devices: devicesOf(x.r, cols),
+          hint: ownPos(x.r) ? x.r.hint : null }));   // a given row's free nozzle point goes with its run
         const seen = {};
         out.forEach((o) => { seen[o.label] = (seen[o.label] || 0) + 1; if (seen[o.label] > 1) o.label += " #" + seen[o.label]; });
         try { dlg.close(); } catch (e) { /* not open */ } dlg.remove();

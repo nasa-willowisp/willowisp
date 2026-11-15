@@ -526,15 +526,17 @@
   }
   // "recommended": the name first (sweep1 …), then the sweep popup (mir_sweep.js); Run selected adds one run per picked
   // row under the sweep, named by what it varies ("sweep1 · N₂ · 35 L/s"), the first opening as a kept tab
-  function runRecommended() {
+  // given ({rationale, rows: [{name, devices, hint}]}, the chat's ▶ Run sweep): the popup shows those rows instead of
+  // asking for a recommendation; each run keeps its row's free nozzle point (hint)
+  function runRecommended(given) {
     // the name box holds the next runN by default: a sweep takes the next sweepN instead, a typed name stays
-    let name = form.name();
+    let name = given ? "" : form.name();
     if (!name || /^run\d+$/i.test(name)) name = SimJobs.nextSweepName();
     if (SimJobs.list().some((j) => j.sweep && String(j.sweep.name).toLowerCase() === name.toLowerCase())) {
       sh.setStatus(name + " is taken", "warn"); form.input.focus(); return;
     }
     window.MirSweep.openRecommended(SimState.get(), {
-      name,
+      name, rows: given ? given.rows : undefined, rationale: given ? given.rationale : undefined,
       onRun: async ({ rows }) => {
         sh.runBtn.disabled = true;
         try {
@@ -543,7 +545,7 @@
           for (const r of rows) {
             let nm = (name + " · " + r.label).slice(0, 40);
             if (SimJobs.nameTaken(nm)) nm = (nm.slice(0, 36) + " " + Date.now().toString(36).slice(-3));
-            const j = await addJob(nm, r.devices, null, { fds: true });
+            const j = await addJob(nm, r.devices, r.hint || null, { fds: true });
             SimJobs.patch(j.id, { sweep, label: r.label });
             if (!first) first = j;
           }
@@ -586,6 +588,8 @@
       cfg.el.classList.remove("flash"); void cfg.el.offsetWidth; cfg.el.classList.add("flash");
       sh.setStatus("Change the setup below, then press Run", "");
     });
+    // ▶ Run sweep under the candidates: the same sweep popup as the Setup panel's Sweep run, filled with the candidates
+    if (window.MirGoalA.onSweep && window.MirSweep) window.MirGoalA.onSweep((given) => runRecommended(given));
     window.MirGoalA.onCards(() => viewer.setCandidates(null));   // a new answer: nothing is placed until a card is pressed
     window.MirGoalA.onClear(() => { viewer.setCandidates(null); form.reset(); syncViewer(); renderContext(); });   // pressed again: taken out
   }

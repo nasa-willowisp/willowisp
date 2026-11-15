@@ -34,6 +34,7 @@ log = logging.getLogger("willowisp.sim.pipeline")
 CHART_TOOLS = {t["name"] for t in chat.TOOLS if t["name"].startswith("show_")} | {chat.EVIDENCE_TOOL["name"]}
 FINAL_TOOL = "final_response"
 TIMEOUT_S = 180
+SWEEP_VARS = ("agent", "flow_l_s", "position")   # the inputs a candidate sweep may vary, one at a time
 
 
 def _call(client, model, system, tools, messages, max_tokens=6000, effort="medium"):
@@ -318,6 +319,20 @@ def _final_tool() -> dict:
         "graph_x": {"type": ["number", "null"], "description": "The candidate's value on the chart's x axis, in its units; null when its setup does not give it"},
         "graph_y": {"type": ["number", "null"], "description": "The candidate's value on the chart's y axis, in its units; null when unknown"},
         "graph_basis": {"type": "string", "description": "How the graph values follow from the setup, at most 12 words"}})
+    base = json.loads(json.dumps(sim_candidates._tool()["input_schema"]["properties"]["candidates"]["items"]))
+    spot = {"type": "object", "additionalProperties": False, "required": ["name", "u", "v", "w", "aim"],
+            "properties": {k: base["properties"][k] for k in ("name", "u", "v", "w", "aim")}}
+    sweep = {"type": "object", "additionalProperties": False, "required": ["base", "vary", "values"],
+             "description": "The candidates as a ONE-VARIABLE SWEEP: the reference setup and the values of the one input that changes; "
+                            "the server builds one candidate per value with every other input copied from the base",
+             "properties": {
+                 "base": {**base, "description": "The reference candidate (best first)"},
+                 "vary": {"type": "string", "enum": list(SWEEP_VARS), "description": "agent, flow_l_s, or position (the nozzle point and aim)"},
+                 "values": {"type": "array", "minItems": 1, "maxItems": sim_candidates.MAX_CANDS - 1,
+                            "description": "Values other than the base's: agent names for 'agent', L/s numbers for 'flow_l_s', "
+                                           "{name, u, v, w, aim} spots for 'position'",
+                            "items": {"anyOf": [{"type": "string", "enum": list(sim_candidates.AGENTS)}, {"type": "number"}, spot]}},
+                 "next": {"type": "string", "description": "The next sweep to try, one short sentence (another input, same base)"}}}
     return {"name": FINAL_TOOL, "description": "Write the one response the user sees.",
             "input_schema": {"type": "object", "additionalProperties": False,
                              "required": ["on_topic", "summary", "answer", "candidate_question", "candidates", "show_graph", "show_dag"],
@@ -326,7 +341,9 @@ def _final_tool() -> dict:
                                  "summary": {"type": "string", "description": "At most TWO short sentences, at most 30 words, one line, positive: e.g. 'No exact match in PSI, but nearby BASS and FLEX tests point to these candidates ...'; may **bold** one key fact"},
                                  "answer": {"type": "string", "description": "The researcher's answer, formatted for reading (same content and citations)"},
                                  "candidate_question": {"type": "boolean"},
-                                 "candidates": {"type": "array", "maxItems": sim_candidates.MAX_CANDS, "items": point},
+                                 "sweep": sweep,
+                                 "candidates": {"type": "array", "maxItems": sim_candidates.MAX_CANDS, "items": point,
+                                                "description": "Leave empty when you give a sweep (the usual case); otherwise one candidate"},
                                  "show_graph": {"type": "boolean", "description": "Whether the graph helps this answer"},
                                  "show_dag": {"type": "boolean", "description": "Whether the answer-path diagram helps this answer"}}}}
 
@@ -352,9 +369,17 @@ def _final_system(index) -> str:
         "takeaways; break long paragraphs into short ones or bullets. Add no facts, numbers or citations. It is shown last, "
         "under the summary, candidates, chart and diagram.\n"
         "- candidate_question: true when the user asks how to design, place or aim an extinguisher or suppression system, which "
-        "agent or flow to use, or what to try. Never ask the user for goals first: answer and give candidates. Then list 3 to 6 "
-        "candidates, best first. The researcher usually gives no setup cards: choose them yourself from the PSI evidence in "
-        "the answer (agent and flow from FLEX / BASS-II, opposed vs co-flow, distance to the flame, crew at the core hatch), each a different point or agent. Use only CO2, N2 or He (the agents with FLEX data). Each candidate has a place name (never a preset "
+        "agent or flow to use, or what to try. Never ask the user for goals first: answer and give candidates. The researcher "
+        "usually gives no setup cards: choose them yourself from the PSI evidence in the answer (agent and flow from FLEX / "
+        "BASS-II, opposed vs co-flow, distance to the flame, crew at the core hatch).\n"
+        "- Give the candidates as a ONE-VARIABLE SWEEP in 'sweep' (leave 'candidates' empty), so each run shows the effect of "
+        "one input alone and the user never compares two runs that changed two inputs at once: 'base' is the best candidate "
+        "(the reference), 'vary' is the ONE input that changes (agent, flow_l_s or position) and 'values' are 2 to 4 other "
+        "values of it; the server copies every other input from the base. Vary the input the question is about (which agent "
+        "-> agent; how much -> flow_l_s; where / how to aim -> position). When the question names none, vary the one the PSI "
+        "evidence says matters most. In 'next' name the next sweep in one short sentence (e.g. 'Next: keep this point and N2, "
+        "sweep the flow.'). Never mix: a candidate list that changes two inputs at once is cut "
+        "back to the reference and the candidates that change one input. Use only CO2, N2 or He (the agents with FLEX data). Each candidate has a place name (never a preset "
         "id), the point (u, v, w) in metres from the candle face centre (u aft along x, v along the flame jet into the aisle, w "
         f"up; the candle face is at x {c[0]}, y {c[1]}, z {c[2]} m; open aisle about v 0..2.6, w -0.15..1.7), aim, agent, flow "
         "and a reason from PSI.\n"
@@ -407,11 +432,20 @@ def final_agent(client, model, question, ans, graph, path, sources, index):
     src = "\n".join(f"  [{s['n']}] {s['title']}" + (f", p. {s['page']}" if s.get("page") is not None else "") for s in sources)
     user = (f"Question: {question}\n\nResearcher's answer:\n{ans['text'] or '(no answer)'}\n\nResearcher's setup cards:\n{cd}\n\n"
             f"{_summarise_specs(graph, path)}\n\nNumbered sources:\n{src or '  (none)'}\n\nCall {FINAL_TOOL} once.")
-    msg = _call(client, model, _final_system(index), [_final_tool()], [{"role": "user", "content": user}], max_tokens=8000)
-    use = next((b for b in msg.content if getattr(b, "type", None) == "tool_use" and b.name == FINAL_TOOL), None)
-    if use is None or not isinstance(use.input, dict):
-        raise ValueError(f"no final response (stop_reason {getattr(msg, 'stop_reason', None)})")
-    return use.input
+    messages = [{"role": "user", "content": user}]
+    for attempt in range(2):   # a reply in plain text (no tool call) is sent back once with a reminder
+        msg = _call(client, model, _final_system(index), [_final_tool()], messages, max_tokens=8000)
+        use = next((b for b in msg.content if getattr(b, "type", None) == "tool_use" and b.name == FINAL_TOOL), None)
+        if use is not None and isinstance(use.input, dict):
+            return use.input
+        log.warning("pipeline: final agent replied without %s (attempt %d, stop_reason %s)", FINAL_TOOL, attempt + 1,
+                    getattr(msg, "stop_reason", None))
+        if attempt == 0:
+            text = "".join(getattr(b, "text", "") or "" for b in msg.content if getattr(b, "type", None) == "text").strip()
+            messages = messages + [{"role": "assistant", "content": text or "(no reply)"},
+                                   {"role": "user", "content": f"You did not call {FINAL_TOOL}. Call it now, once, with the whole "
+                                                               "response (summary, answer, the candidates as a sweep); write no other text."}]
+    raise ValueError(f"no final response (stop_reason {getattr(msg, 'stop_reason', None)})")
 
 
 def _clean_text(text: str, valid: set) -> str:
@@ -437,6 +471,90 @@ def _place_all(index, items) -> list:
         gp = c.get("graph")
         out.append(dict(pl, id=f"C{len(out) + 1}", name=c["name"], why=c["why"], agent=c["agent"], flow_l_s=flow, graph=gp))
     return out
+
+
+# ---------------------------------------------------------------- one-variable sweeps
+
+def _sweep_txt(vary: str, v) -> str:
+    if vary == "flow_l_s":
+        return f"{float(v):g} L/s"
+    if vary == "position":
+        return str(v.get("name") or "spot")
+    return str(v)
+
+
+def expand_sweep(sw) -> tuple[list, dict] | None:
+    """final_response 'sweep' -> (raw candidates, reference first, every other input copied from the base; sweep info).
+    None when there is no usable sweep (the plain candidates are used then)."""
+    if isinstance(sw, str):
+        try:
+            sw = json.loads(sw)
+        except ValueError:
+            return None
+    if not isinstance(sw, dict) or sw.get("vary") not in SWEEP_VARS or not isinstance(sw.get("base"), dict):
+        return None
+    base, vary, values = dict(sw["base"]), sw["vary"], sw.get("values")
+    if isinstance(values, str):
+        try:
+            values = json.loads(values)
+        except ValueError:
+            values = None
+    if not isinstance(values, list):
+        return None
+    ok = {"agent": lambda v: isinstance(v, str),
+          "flow_l_s": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 500,
+          "position": lambda v: isinstance(v, dict) and all(isinstance(v.get(k), (int, float)) for k in ("u", "v", "w"))}[vary]
+    ref = {k: base.get(k) for k in ("u", "v", "w", "aim", "name")} if vary == "position" else base.get(vary)
+    name = " ".join(str(base.get("name") or "spot").split())
+    out = [dict(base, name=f"{name} · {_sweep_txt(vary, ref)}" if vary != "position" else name)]
+    seen = [ref]
+    for v in values:
+        if not ok(v) or v in seen or len(out) >= sim_candidates.MAX_CANDS:
+            continue
+        seen.append(v)
+        if vary == "position":
+            out.append(dict(base, **{k: v[k] for k in ("u", "v", "w")}, aim=v.get("aim") or base.get("aim"),
+                            name=" ".join(str(v.get("name") or "spot").split())))
+        else:
+            out.append(dict(base, **{vary: v}, name=f"{name} · {_sweep_txt(vary, v)}"))
+            if vary == "flow_l_s":   # the base's chart point does not hold at another flow: the server works it out
+                for k in ("graph_x", "graph_y", "graph_basis"):
+                    out[-1].pop(k, None)
+    if len(out) < 2:
+        return None
+    return out, {"vary": vary, "next": " ".join(str(sw.get("next") or "").split())[:160]}
+
+
+def _changed(a: dict, b: dict) -> list:
+    """The inputs that differ between two placed candidates: position (cell or aim), agent, flow_l_s."""
+    out = []
+    if tuple(a["cell"]) != tuple(b["cell"]) or a["aim"] != b["aim"]:
+        out.append("position")
+    if a["agent"] != b["agent"]:
+        out.append("agent")
+    if float(a["flow_l_s"]) != float(b["flow_l_s"]):
+        out.append("flow_l_s")
+    return out
+
+
+def one_variable(cands: list, vary: str | None = None) -> tuple[list, dict | None]:
+    """Placed candidates -> (the reference and the ones that change exactly one input from it, renumbered C1..; the sweep
+    {vary} when every kept one changes the same input). With vary given, only candidates that change that input are kept."""
+    if len(cands) < 2:
+        return cands, ({"vary": vary} if vary and cands else None)
+    ref, keep = cands[0], [cands[0]]
+    for c in cands[1:]:
+        ch = _changed(c, ref)
+        if len(ch) == 1 and (vary is None or ch[0] == vary):
+            keep.append(c)
+        else:
+            log.info("pipeline: candidate %r dropped: changes %s from the reference", c.get("name"), ch or "nothing")
+    vs = {_changed(c, ref)[0] for c in keep[1:]}
+    v = vary or (vs.pop() if len(vs) == 1 else None)
+    for n, c in enumerate(keep, 1):
+        c["id"] = f"C{n}"
+        c["sweep_role"] = "reference" if n == 1 else "variant"
+    return keep, ({"vary": v} if v else None)
 
 
 def _graph_points(raw: list) -> list:
@@ -508,7 +626,8 @@ def run(client, model, question, hits, goal, search, connect, source_card):
     try:
         fin = final_agent(client, model, question, ans, graph, path, sources, index)
         on_topic = fin.get("on_topic") is not False
-        raw = fin.get("candidates") or []
+        swept = expand_sweep(fin.get("sweep"))
+        raw, sweep_info = swept if swept else (fin.get("candidates") or [], None)
         picked = sim_candidates._clean({"candidate_question": bool(fin.get("candidate_question")), "candidates": raw,
                                         "formatted": ""})[1] if on_topic and fin.get("candidate_question") else []
         rawd = [c for c in raw if isinstance(c, dict)]
@@ -519,10 +638,14 @@ def run(client, model, question, hits, goal, search, connect, source_card):
                 c["graph"] = {"x": round(float(c["flow_l_s"]) * 10, 1), "y": 21.0,
                               "basis": f"nozzle exit speed: {c['flow_l_s']:g} L/s x 10 cm/s; cabin air 21 % O2"}
         pretty = sim_candidates.check_formatted(ans["text"], str(fin.get("answer") or ""))   # same content, or the original
+        # one input at a time: the reference first, then only candidates that change one input from it
+        cands, sw = one_variable(_place_all(index, picked), sweep_info["vary"] if sweep_info else None)
+        if sw and sweep_info and sweep_info.get("next"):
+            sw["next"] = sweep_info["next"]
         out = {"on_topic": on_topic, "summary": short_summary(_clean_text(fin.get("summary"), valid)),
                "answer": _clean_text(pretty or ans["text"], valid) if on_topic else "",
                "graph": graph if on_topic and fin.get("show_graph") else None, "path": path if on_topic and fin.get("show_dag") else None,
-               "candidates": _place_all(index, picked)}
+               "candidates": cands, "sweep": sw if len(cands) > 1 else None}
     except Exception as e:   # noqa: BLE001  the answer agent's work, as it is
         log.warning("pipeline: final agent failed, using the answer: %s: %s", type(e).__name__, e)
         note = "The final step could not run; this is the researcher's answer as written."

@@ -265,3 +265,66 @@ def test_answer_agent_runs_without_the_goal_a_guide(monkeypatch):
     monkeypatch.setattr(P.chat, "stream_with_tools", fake)
     out = P.answer_agent(None, "m", lambda: None, "How should I design my fire extinguisher?", [], {"text": "guide"}, None)
     assert out["text"] == "ok [1]" and "goal" not in seen
+
+
+# ---------------------------------------------------------------- one-variable sweeps
+AISLE = {"name": "aisle, facing the jet", "u": 0.0, "v": 2.6, "w": 0.0, "aim": "+y", "agent": "CO2", "flow_l_s": 20, "why": "opposed flow",
+         "graph_x": 200, "graph_y": 21, "graph_basis": "20 L/s x 10 cm/s; cabin O2"}
+
+
+def test_sweep_of_agent_changes_only_the_agent(agents, monkeypatch):
+    fin = dict(FINAL, candidates=[], sweep={"base": AISLE, "vary": "agent", "values": ["N2", "He", "CO2"], "next": "Next: sweep the flow."})
+    monkeypatch.setattr(P, "final_agent", lambda *a: fin)
+    f = _run()[-1][1]
+    c = f["candidates"]
+    assert [x["agent"] for x in c] == ["CO2", "N2", "He"] and [x["id"] for x in c] == ["C1", "C2", "C3"]
+    assert len({(tuple(x["cell"]), x["aim"], x["flow_l_s"]) for x in c}) == 1          # same point, aim and flow
+    assert [x["sweep_role"] for x in c] == ["reference", "variant", "variant"]
+    assert f["sweep"] == {"vary": "agent", "next": "Next: sweep the flow."}
+    assert c[0]["name"] == "aisle, facing the jet · CO2" and c[1]["name"] == "aisle, facing the jet · N2"
+
+
+def test_sweep_of_flow_recomputes_the_chart_point(agents, monkeypatch):
+    fin = dict(FINAL, candidates=[], sweep={"base": AISLE, "vary": "flow_l_s", "values": [6, 60]})
+    monkeypatch.setattr(P, "final_agent", lambda *a: fin)
+    f = _run()[-1][1]
+    assert [x["flow_l_s"] for x in f["candidates"]] == [20, 6, 60] and f["sweep"]["vary"] == "flow_l_s"
+    assert [x["graph"]["x"] for x in f["candidates"]] == [200, 60, 600]   # flow x 10 cm/s, not the base's point
+    assert {x["agent"] for x in f["candidates"]} == {"CO2"}
+
+
+def test_mixed_candidates_are_cut_to_one_input(agents, monkeypatch):
+    mixed = [AISLE, dict(AISLE, name="N2", agent="N2"), dict(AISLE, name="N2 fast", agent="N2", flow_l_s=60),
+             dict(AISLE, name="He", agent="He")]
+    monkeypatch.setattr(P, "final_agent", lambda *a: dict(FINAL, candidates=mixed))
+    f = _run()[-1][1]
+    assert [x["name"] for x in f["candidates"]] == ["aisle, facing the jet", "N2", "He"]
+    assert f["sweep"] == {"vary": "agent"} and [x["id"] for x in f["candidates"]] == ["C1", "C2", "C3"]
+
+
+def test_bad_sweep_falls_back_to_the_candidates(agents, monkeypatch):
+    monkeypatch.setattr(P, "final_agent", lambda *a: dict(FINAL, sweep={"base": AISLE, "vary": "fan", "values": [True]}))
+    f = _run()[-1][1]
+    assert [x["name"] for x in f["candidates"]] == ["aisle, facing the jet"] and f["sweep"] is None
+
+
+def test_final_prompt_and_tool_ask_for_a_sweep():
+    s = P._final_system({"geometry": {"candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y"}})
+    assert "ONE-VARIABLE SWEEP" in s and "each a different point or agent" not in s
+    t = P._final_tool()["input_schema"]["properties"]["sweep"]["properties"]
+    assert t["vary"]["enum"] == list(P.SWEEP_VARS) and "next" in t
+
+
+def test_final_agent_is_reminded_once_to_call_the_tool(monkeypatch):
+    from types import SimpleNamespace as NS
+    replies = [NS(content=[NS(type="text", text="Here is my answer in prose.")], stop_reason="end_turn"),
+               NS(content=[NS(type="tool_use", name=P.FINAL_TOOL, input={"on_topic": True})], stop_reason="tool_use")]
+    seen = []
+    monkeypatch.setattr(P, "_call", lambda c, m, s, t, msgs, **k: seen.append(msgs) or replies[len(seen) - 1])
+    out = P.final_agent(None, "m", "q", ANS, None, None, [], {"geometry": {"candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y"}})
+    assert out == {"on_topic": True} and len(seen) == 2
+    assert seen[1][-2] == {"role": "assistant", "content": "Here is my answer in prose."} and P.FINAL_TOOL in seen[1][-1]["content"]
+    seen.clear(); replies[1] = replies[0]
+    with pytest.raises(ValueError):
+        P.final_agent(None, "m", "q", ANS, None, None, [], {"geometry": {"candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y"}})
+    assert len(seen) == 2   # one reminder, not a loop

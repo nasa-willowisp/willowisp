@@ -336,3 +336,77 @@ def test_cards_sent_as_json_text_are_read(client):
     assert ev and ev[0][1][0]["accepted"]
     text, ev = goal_a.run_tool("propose_setup_runs", {"cards": "not json"}, ctx)
     assert ev == [] and "again" in json.loads(text)["error"]
+
+
+# ---------------------------------------------------------------- one-variable sweeps
+
+def _sweep(ctx, **sw):
+    import json
+    text, ev = goal_a.run_tool("propose_setup_runs", {"sweep": {"why": "FLEX PSI-69", **sw}}, ctx)
+    return json.loads(text), (ev[0][1] if ev else [])
+
+
+def test_sweep_of_agent_changes_only_the_agent(client):
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    m, cards = _sweep(ctx, base={"nozzle": P5, "agent": "CO2", "flow_l_s": 20}, vary="agent", values=["N2", "He"],
+                      include_baseline=True)
+    assert [c["sweep"]["role"] for c in cards] == ["reference", "variant", "variant", "baseline"]
+    assert all(c["accepted"] for c in cards), [c.get("reason") for c in cards]
+    assert [c["setup"]["agent"] for c in cards[:3]] == ["CO2", "N2", "He"]
+    for c in cards[1:3]:   # every other input is the reference's
+        assert goal_a.changed_inputs(c["setup"], cards[0]["setup"]) == ["agent"]
+    assert cards[0]["card_library"] == "exists" and cards[3]["setup"]["mode"] == "none"
+    assert m["sweep"]["vary"] == "agent" and "agent" not in m["sweep"]["held_fixed"]
+    assert [c["sweep_role"] for c in m["cards"]] == ["reference", "variant", "variant", "baseline"]
+
+
+def test_sweep_of_flow_skips_the_base_value_and_caps_cards(client):
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    _, cards = _sweep(ctx, base={"nozzle": P5, "agent": "CO2", "flow_l_s": 20}, vary="flow_l_s", values=[20, 2, 6, 60])
+    assert [c["setup"]["flow_l_s"] for c in cards] == [20, 2, 6, 60]
+    assert cards[0]["name"].startswith("Reference") and cards[1]["name"] == "flow 2 L/s"
+    _, many = _sweep(ctx, base={"nozzle": P5, "agent": "CO2", "flow_l_s": 20}, vary="flow_l_s",
+                     values=[1, 2, 3, 4, 5, 6, 7], include_baseline=True)
+    assert len(many) == goal_a.MAX_CARDS and many[-1]["sweep"]["role"] == "baseline"
+
+
+def test_sweep_of_nozzle_keeps_agent_and_flow(client):
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    other = {"xyz": [2.8, 0.3, -0.7], "aim": "+y"}
+    _, cards = _sweep(ctx, base={"nozzle": P5, "agent": "N2", "flow_l_s": 6}, vary="nozzle", values=[other])
+    assert len(cards) == 2 and all(c["accepted"] for c in cards)
+    assert cards[1]["setup"]["agent"] == "N2" and cards[1]["setup"]["flow_l_s"] == 6
+    assert goal_a.changed_inputs(cards[1]["setup"], cards[0]["setup"]) == ["nozzle"]
+
+
+@pytest.mark.parametrize("sw, why", [
+    ({"base": {"nozzle": P5}, "vary": "fan", "values": [True]}, "vary"),
+    ({"base": {"mode": "none"}, "vary": "agent", "values": ["N2"]}, "discharge"),
+    ({"base": {"nozzle": P5, "agent": "CO2"}, "vary": "agent", "values": ["CO2"]}, "only repeat"),
+    ({"base": {"nozzle": P5}, "vary": "flow_l_s", "values": ["fast"]}, "not a number"),
+    ({"base": {"nozzle": P5}, "vary": "nozzle", "values": [[1, 2, 3]]}, "xyz"),
+])
+def test_bad_sweep_is_sent_back(client, sw, why):
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    m, cards = _sweep(ctx, **sw)
+    assert cards == [] and m["cards"] == [] and why in m["error"] and "again" in m["error"]
+
+
+def test_plain_cards_that_mix_two_inputs_are_refused(client):
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    cards = [{"name": "ref", "why": "w", "edits": {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}},
+             {"name": "N2 only", "why": "w", "edits": {"nozzle": P5, "agent": "N2", "flow_l_s": 20}},
+             {"name": "N2 and 6 L/s", "why": "w", "edits": {"nozzle": P5, "agent": "N2", "flow_l_s": 6}},
+             {"name": "base", "why": "w", "edits": {"mode": "none"}}]
+    _, ev = goal_a.run_tool("propose_setup_runs", {"cards": cards}, ctx)
+    out = ev[0][1]
+    assert [c["accepted"] for c in out] == [True, True, False, True]
+    assert "agent and flow_l_s" in out[2]["reason"] and "sweep" in out[2]["reason"] and "apply" not in out[2]
+
+
+def test_tool_schema_and_guide_offer_the_sweep():
+    p = goal_a.propose_tool()["input_schema"]
+    assert "sweep" in p["properties"] and "required" not in p
+    assert p["properties"]["sweep"]["properties"]["vary"]["enum"] == list(goal_a.SWEEP_VARS)
+    g = goal_a.guide()
+    assert "ONE-VARIABLE SWEEP" in g and "include_baseline" in g

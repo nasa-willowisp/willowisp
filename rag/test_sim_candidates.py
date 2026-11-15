@@ -160,7 +160,15 @@ def test_main_wires_the_second_pass():
     assert "afterAnswer: opts.afterAnswer, redrawExtra: opts.redrawExtra" in (STATIC / "sim_shell.js").read_text()
     # Main now uses the full pipeline (rag/sim_pipeline.py); the second-pass hooks stay available to the chat
     ga = (STATIC / "mir_goal_a.js").read_text()
-    assert '"/api/sim/candidates"' in ga and "Modify run" in ga and "modifyId(c.id)" in ga and "runId(c.id)" in ga
+    assert '"/api/sim/candidates"' in ga and "Modify run" in ga and "modifyId(x.id)" in ga and "runId(x.id)" in ga
+    # Run sweep under the candidates opens the Setup panel's sweep popup with them as its rows
+    assert "Run sweep (" in ga and "sweepFn({ rationale" in ga and "onSweep: (fn)" in ga
+    main = (STATIC / "mir_main.js").read_text()
+    assert "window.MirGoalA.onSweep((given) => runRecommended(given))" in main and "addJob(nm, r.devices, r.hint || null, { fds: true })" in main
+    sw = (STATIC / "mir_sweep.js").read_text()
+    assert "const given = Array.isArray(opts.rows)" in sw and "hint: ownPos(x.r) ? x.r.hint : null" in sw
+    # Modify run, Setup changed, pressed again: the Setup is saved into the card
+    assert "Save edits ↻" in ga and "function saveEdits(x)" in ga and "if (keepEdits(id)) return;" in ga
 
 
 # ------------------------------------------------------------------ fixed heads: on a surface, never hovering
