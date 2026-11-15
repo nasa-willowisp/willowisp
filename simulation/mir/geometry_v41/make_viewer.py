@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Embed the built scene, parameters, conditions and report into viewer/kvant1_viewer.html."""
-import ast, base64, json, os, struct, zipfile
+"""Embed the built scene, parameters, conditions and report into the v4.1 viewer.
+
+    python3 make_viewer.py              # artifact fragment -> viewer/kvant1_viewer.html
+    python3 make_viewer.py --out DIR    # full page -> DIR/index.html (served by rag/sim_routes.py)
+"""
+import argparse, ast, base64, json, os, struct, zipfile
 H = os.path.dirname(os.path.abspath(__file__))
 def j(p):
     if not os.path.exists(os.path.join(H, p)):
@@ -38,13 +42,25 @@ def grid_json():
     dx = struct.unpack("<d", d_raw[:8])[0]
     return json.dumps({"shape": [nz, ny, nx], "origin": origin, "dx": dx,
                        "fluid_b64": base64.b64encode(bytes(packed)).decode()}, separators=(",", ":"))
+PAGE_HEAD = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+             '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+             '<style>body{margin:0}[hidden]{display:none!important}</style></head><body>')
+PAGE_TAIL = "</body></html>"
+ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+ap.add_argument("--out", metavar="DIR", help="write a full page to DIR/index.html instead of the fragment")
+args = ap.parse_args()
 html = open(os.path.join(H, "viewer_template.html")).read()
 for key, path in (("__SCENE__", "3_assembly/scene.json"), ("__PARAMS__", "1_parts/parameters.json"),
                   ("__COND__", "4_conditions/conditions.json"), ("__REPORT__", "3_assembly/report.json"),
                   ("__RESULTS__", "4_conditions/results.json")):
     html = html.replace(key, j(path))
 html = html.replace("__GRID__", grid_json())
-os.makedirs(os.path.join(H, "viewer"), exist_ok=True)
-out = os.path.join(H, "viewer", "kvant1_viewer.html")
-open(out, "w").write(html)
+if args.out:
+    os.makedirs(args.out, exist_ok=True)
+    out = os.path.join(args.out, "index.html")
+    html = PAGE_HEAD + html + PAGE_TAIL
+else:
+    os.makedirs(os.path.join(H, "viewer"), exist_ok=True)
+    out = os.path.join(H, "viewer", "kvant1_viewer.html")
+open(out, "w", encoding="utf-8").write(html)
 print(out, len(html) // 1024, "KB")
