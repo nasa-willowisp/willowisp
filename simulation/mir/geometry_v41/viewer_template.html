@@ -1399,7 +1399,7 @@ const AV = (() => {
     const y0 = b.point.y + 0.012, t = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y0, -0.14), new THREE.Vector3(x, y0, 0.14)]),
       new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
     ruler.add(t); ticks.push(t);
-    lab(x === 0 ? '0 m' : String(x), new THREE.Vector3(x, y0, 0.3), 'tick');
+    lab(x + ' m', new THREE.Vector3(x, y0, 0.3), 'tick');
   }
 
   // ---- doors: a ring in the opening and a leaf, in it (closed) or swung aside on a hinge (open)
@@ -1493,7 +1493,7 @@ const AV = (() => {
   new ResizeObserver(() => { const n = el.clientWidth > 0 && el.clientWidth < 560; if (n !== narrow) { narrow = n; update(); } }).observe(el);
   labels.forEach(l => {
     if (l.d.dataset.av !== 'tick' || l.d.textContent === '0 m') return;
-    l.grp = /^[2468]$/.test(l.d.textContent) ? { get visible() { return !wide; } } : unlessNarrow(l.grp);
+    l.grp = /^[2468] m$/.test(l.d.textContent) ? { get visible() { return !wide; } } : unlessNarrow(l.grp);
   });
   labels.forEach(l => {
     if (l.d.dataset.av || l.grp === G) return;
