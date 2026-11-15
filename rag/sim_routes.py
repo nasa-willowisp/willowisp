@@ -122,7 +122,7 @@ RUN_ID = re.compile(r"^[A-Za-z0-9_.+-]{1,128}$")
 AGENTS = ("CO2", "N2", "He")
 ATMOSPHERES = ("cabin", "moon")
 QUERY_KEYS = ("atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent",
-              "ext_flow_l_s", "discharge_start_s")
+              "ext_flow_l_s", "discharge_start_s", "burn_s", "dm_hatch")
 MAX_LEVELS = 32
 MAX_SWEEP_COMBOS = 2048     # product of level counts accepted by /api/sim/sweep
 MAX_MISSING = 200           # entries of "missing" returned (the full count is "missing_count")
@@ -296,6 +296,13 @@ def _parse_level(factor: str, v, index: dict):
         return _parse_number(factor, v, 0, strict=True)
     if factor == "discharge_start_s":
         return _parse_number(factor, v, 0, strict=False)
+    if factor == "burn_s":
+        return _parse_number(factor, v, 0, strict=True)
+    if factor == "dm_hatch":
+        s = str(v).strip().lower()
+        if s not in ("open", "closed"):
+            _bad(f"dm_hatch must be open or closed; got {v!r}")
+        return s
     if factor == "ext_position":
         if v is None or (not isinstance(v, dict) and str(v).strip().lower() in NONE_WORDS):
             return None

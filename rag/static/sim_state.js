@@ -3,11 +3,13 @@
 // saved runs (EXP tabs), and the helpers the Mir pages share. Classic script; load before
 // sim_library.js, sim_runcard.js and the page script.
 //
-//   state = {question: string, devices: {fan_on: bool, ext: {position, agent, flow_l_s} | null}, run: id | null}
+//   state = {question: string, devices: Devices, run: id | null}
+//   Devices = {fan_on: bool, hrr_kw: 20|40, burn_s: 90|300|840, dm_hatch: "open"|"closed",
+//              ext: {position, agent, flow_l_s, start_s} | null}; every field defaults to the cached family (FIXED)
 //
 //   get()                 a copy of the state (read from the URL when the script loads)
-//   set(patch)            merge {question?, devices?, run?}; devices is replaced whole and ext is forced
-//                         to the fixed agent/flow; writes ?s= to the URL; calls every subscriber
+//   set(patch)            merge {question?, devices?, run?}; devices is replaced whole (a missing field takes its
+//                         default, an ext without agent/flow/start the default one); writes ?s= to the URL; calls every subscriber
 //                         fn(newState, oldState) on each call, even when nothing changed
 //   on(fn)                subscribe; returns the unsubscribe function
 //   url(path, state?)     path + "?s=..." carrying the state (default: the current one)
@@ -16,8 +18,9 @@
 //   sweeps()              SWEEPn entries of this browser session: [{n, f (encoded factors), runs}]
 //   rememberSweep(factors, runs)  add a sweep (or return the entry already saved for those factors)
 //   sweepUrl(f, state?)   /mir/doe?f=<encoded or object factors>&s=<state with run null>
-//   KNOBS, FIXED          device knobs on Main and the values fixed for every run (SA-4)
-//   extAt(position)       the ext object for a position with the fixed agent/flow; null for none
+//   KNOBS, FIXED          factors Main's bar can set, and the default (cached family) value of each
+//   extAt(position)       the ext object for a position with the default agent/flow/start; null for none
+//   devicesOf(params)     Devices of a run's params (index runs[].params)
 //   toQuery(state)        the run library factor query, every factor pinned
 //   encode/decode         base64url JSON; encodeFactors/decodeFactors for the DoE "f" parameter
 //   esc, FACTOR_NAME, levelText(factor, value, index), OUTCOME{label, rank, badge, color}, outcomeColor(key)
@@ -28,11 +31,11 @@
 (function () {
   "use strict";
 
-  const KNOBS = ["ext_position"];
-  const FIXED = Object.freeze({ atmosphere: "cabin", fan_on: true, hrr_kw: 20, ext_agent: "CO2", ext_flow_l_s: 20, discharge_start_s: 60 });
+  const KNOBS = ["ext_position", "fan_on", "hrr_kw", "burn_s", "dm_hatch", "ext_agent", "ext_flow_l_s", "discharge_start_s"];
+  const FIXED = Object.freeze({ atmosphere: "cabin", fan_on: true, hrr_kw: 20, burn_s: 300, dm_hatch: "open", ext_agent: "CO2", ext_flow_l_s: 20, discharge_start_s: 60 });
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
-  const defaults = () => ({ question: "", devices: { fan_on: FIXED.fan_on, ext: null }, run: null });
+  const defaults = () => ({ question: "", devices: normDevices(null), run: null });
 
   const subs = [];
   const SAVED_KEY = "sim-exp";
@@ -61,28 +64,48 @@
     return () => { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1); };
   }
 
+  const NUM = (v, d) => (typeof v === "number" && isFinite(v) && v > 0 ? v : d);
   function normDevices(d) {
     d = d || {};
-    const out = { fan_on: typeof d.fan_on === "boolean" ? d.fan_on : FIXED.fan_on, ext: null };
-    if (d.ext && typeof d.ext.position === "string" && d.ext.position) out.ext = extAt(d.ext.position);
+    const out = {
+      fan_on: typeof d.fan_on === "boolean" ? d.fan_on : FIXED.fan_on,
+      hrr_kw: NUM(d.hrr_kw, FIXED.hrr_kw),
+      burn_s: NUM(d.burn_s, FIXED.burn_s),
+      dm_hatch: d.dm_hatch === "closed" ? "closed" : FIXED.dm_hatch,
+      ext: null,
+    };
+    if (d.ext && typeof d.ext.position === "string" && d.ext.position) out.ext = extAt(d.ext.position, d.ext);
     return out;
   }
 
-  // The extinguisher at a position with the fixed agent and flow; null/"none" = no extinguisher.
-  function extAt(position) {
+  // The extinguisher at a position (agent, flow and start from `more`, else the defaults); null/"none" = none.
+  function extAt(position, more) {
     if (position == null || String(position).toLowerCase() === "none") return null;
-    return { position: String(position), agent: FIXED.ext_agent, flow_l_s: FIXED.ext_flow_l_s };
+    more = more || {};
+    return {
+      position: String(position),
+      agent: typeof more.agent === "string" && more.agent ? more.agent : FIXED.ext_agent,
+      flow_l_s: NUM(more.flow_l_s, FIXED.ext_flow_l_s),
+      start_s: typeof more.start_s === "number" && isFinite(more.start_s) && more.start_s >= 0 ? more.start_s : FIXED.discharge_start_s,
+    };
+  }
+
+  // Devices of a run's params (atmosphere, fan_on, hrr_kw, burn_s, dm_hatch, ext).
+  function devicesOf(p) {
+    p = p || {};
+    return normDevices({ fan_on: p.fan_on, hrr_kw: p.hrr_kw, burn_s: p.burn_s, dm_hatch: p.dm_hatch,
+      ext: p.ext && p.ext.position ? { position: p.ext.position, agent: p.ext.agent, flow_l_s: p.ext.flow_l_s, start_s: p.ext.start_s } : null });
   }
 
   // The run library's factor query for a state: every factor pinned.
   function toQuery(s) {
-    const d = (s && s.devices) || {}, ext = d.ext;
-    const q = { atmosphere: FIXED.atmosphere, fan_on: typeof d.fan_on === "boolean" ? d.fan_on : FIXED.fan_on, hrr_kw: FIXED.hrr_kw };
+    const d = normDevices(s && s.devices), ext = d.ext;
+    const q = { atmosphere: FIXED.atmosphere, fan_on: d.fan_on, hrr_kw: d.hrr_kw, burn_s: d.burn_s, dm_hatch: d.dm_hatch };
     if (!ext) { q.ext_position = "none"; return q; }
     q.ext_position = ext.position;
-    q.ext_agent = ext.agent || FIXED.ext_agent;
-    q.ext_flow_l_s = ext.flow_l_s != null ? ext.flow_l_s : FIXED.ext_flow_l_s;
-    q.discharge_start_s = FIXED.discharge_start_s;
+    q.ext_agent = ext.agent;
+    q.ext_flow_l_s = ext.flow_l_s;
+    q.discharge_start_s = ext.start_s;
     return q;
   }
 
@@ -192,7 +215,7 @@
   }
 
   const FACTOR_NAME = {
-    atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", ext_position: "Extinguisher position",
+    atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", burn_s: "Burn time", dm_hatch: "Soyuz hatch", ext_position: "Extinguisher position",
     ext_agent: "Agent", ext_flow_l_s: "Flow", discharge_start_s: "Burst starts",
   };
   const AGENT_TEXT = { CO2: "CO₂", N2: "N₂", He: "He" };
@@ -203,6 +226,8 @@
       case "fan_on": return v ? "On" : "Off";
       case "atmosphere": return v === "moon" ? "Moon base" : "Mir cabin";
       case "hrr_kw": return v + " kW";
+      case "burn_s": return v === 90 ? "Short" : v === 840 ? "Long" : v === 300 ? "Normal" : v + " s";
+      case "dm_hatch": return v === "closed" ? "Closed" : "Open";
       case "ext_flow_l_s": return v + " L/s";
       case "discharge_start_s": return v + " s";
       case "ext_agent": return v == null || v === "none" ? "None" : AGENT_TEXT[v] || String(v);
@@ -233,7 +258,7 @@
   try { if (new URLSearchParams(location.search).has("q")) writeUrl(); } catch (e) { /* URL left as it is */ }
 
   window.SimState = {
-    KNOBS, FIXED, get, set, on, url, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, toQuery, encode, decode, encodeFactors, decodeFactors,
+    KNOBS, FIXED, get, set, on, url, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
     esc, FACTOR_NAME, levelText, OUTCOME, outcomeColor,
   };
 })();

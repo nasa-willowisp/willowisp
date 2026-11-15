@@ -1365,3 +1365,34 @@ def test_standalone_keeps_investigations_stub_and_answer_eval(empty_env):
     assert stub["corpus"]["documents"] == 0
     assert stub["default_model"] in [m["id"] for m in stub["models"]]   # the start screen iterates models
     assert empty_env.get("/api/answer-eval").json() == {}
+
+
+@need_mock
+@need_lib
+def test_exact_run_new_factors_at_cached_defaults(empty_env):
+    d = empty_env.post("/api/sim/run", json=dict(P3_PINNED, burn_s=300, dm_hatch="open")).json()
+    assert d["status"] == "done" and d["run"]["id"] == "ext360_P3"
+
+
+@need_mock
+@need_lib
+@pytest.mark.parametrize("change", [{"burn_s": 90}, {"burn_s": 840}, {"dm_hatch": "closed"}])
+def test_exact_run_new_factors_not_cached(empty_env, change):
+    d = empty_env.post("/api/sim/run", json=dict(P3_PINNED, **change)).json()
+    assert {k: d[k] for k in NOT_SIMULATED} == NOT_SIMULATED
+
+
+@need_mock
+@need_lib
+def test_nearest_accepts_new_factors(empty_env):
+    r = empty_env.get("/api/sim/nearest", params={"ext_position": "P3", "burn_s": 90, "dm_hatch": "closed"})
+    assert r.status_code == 200 and r.json()["match"] == "nearest"
+    assert {x["factor"] for x in r.json()["differences"]} == {"burn_s", "dm_hatch"}
+
+
+@need_mock
+@need_lib
+@pytest.mark.parametrize("body, needle", [({"dm_hatch": "ajar"}, "dm_hatch"), ({"burn_s": 0}, "burn_s")])
+def test_exact_run_bad_new_factors(empty_env, body, needle):
+    r = empty_env.post("/api/sim/run", json=body)
+    assert r.status_code == 400 and needle in r.text
