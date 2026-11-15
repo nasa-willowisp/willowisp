@@ -14,6 +14,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.34.0/plotly-basic.min.js"></script>
 <script src="/static/charts.js"></script>
 <script src="/static/path.js"></script>
+<script src="/static/ask_client.js"></script>
 <style>
 .app { max-width: 1360px; margin: 0 auto; display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: calc(100vh - 52px); }
 .side { position: sticky; top: 52px; height: calc(100vh - 52px); overflow-y: auto; border-right: 1px solid var(--line); }
@@ -711,48 +712,41 @@ async function ask() {
   });
 
   try {
-    const res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, inv: inv || null, include_tests: tests, model }) });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
-    const reader = res.body.getReader(), dec = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n\n")) >= 0) {
-        const raw = buf.slice(0, i); buf = buf.slice(i + 2);
-        const ev = /^event: (.*)$/m.exec(raw)?.[1], data = JSON.parse(/^data: (.*)$/m.exec(raw)?.[1] ?? "null");
-        if (ev === "sources") {
+    await WWAsk.stream({ question, inv: inv || null, include_tests: tests, model }, {
+      sources: (data) => {
           sources = data; turn._sources = data;
           showSources(turn, sources);
           metaEl.textContent = `reading ${sources.length} excerpts · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
           ansEl.innerHTML = `<div class="status"><span class="spin"></span>${esc(modelLabel())} is reading ${sources.length} excerpts…</div>
             <div class="lines"><div class="skeleton" style="width:92%"></div><div class="skeleton" style="width:78%"></div><div class="skeleton" style="width:85%"></div></div>`;
-        } else if (ev === "more_sources") {   // Claude searched again: the list grew, earlier numbers are unchanged
+      },
+      more_sources: (data) => {   // Claude searched again: the list grew, earlier numbers are unchanged
           sources = data; turn._sources = data;
           showSources(turn, sources);
           metaEl.textContent = `searched again · ${sources.length} excerpts`;
-        } else if (ev === "delta") {
+      },
+      delta: (data) => {
           text += data;
           metaEl.textContent = "writing…";
           if (!pending) { pending = true; requestAnimationFrame(paint); }
-        } else if (ev === "cached") {
+      },
+      cached: (data) => {
           cached = data.saved || "";
-        } else if (ev === "chart") {
+      },
+      chart: (data) => {
           if (data.type !== "answer_path") nCharts++;
           addChart(turn, data, testRefs);
-        } else if (ev === "tests") {
+      },
+      tests: (data) => {
           for (const t of data) testRefs.set(t.test, t);
           metaEl.textContent = `queried ${data.length} flight tests…`;
           if (text) paint();
-        } else if (ev === "error") {
+      },
+      error: (data) => {
           paint();
           ansEl.insertAdjacentHTML("beforeend", `<div class="error">${esc(data)}</div>`);
-        }
-      }
-    }
+      },
+    });
     if (text) paint();
     const cited = new Set([...text.matchAll(/\[(\d+)/g)].map(m => m[1])).size;
     addNext(turn, sources, text);
