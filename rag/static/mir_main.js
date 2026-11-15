@@ -57,9 +57,12 @@
   sh.root.classList.add("st-shell");
   SimLayout.mountShell(sh);
   // Lab tabs ("lab:<dataset key>"): a PSI dataset's Lab page in the centre, opened from a study in the chat's diagram
-  const isLab = (id) => typeof id === "string" && id.indexOf("lab:") === 0;
+  // the Result tab ("page:result") is framed the same way: the demo answer's candidates, their FDS runs and the PSI tests
+  // on one page (/mir/result, rag/sim_result.py)
+  const RESULT = "page:result", RESULT_SRC = "/mir/result";
+  const isLab = (id) => typeof id === "string" && (id.indexOf("lab:") === 0 || id === RESULT);
   const labKey = (id) => id.slice(4);
-  const labName = (id) => { const d = (window.WW_DATASETS || {})[labKey(id)]; return (d && (d.name || d.id) || labKey(id)) + " lab"; };
+  const labName = (id) => { if (id === RESULT) return "Result"; const d = (window.WW_DATASETS || {})[labKey(id)]; return (d && (d.name || d.id) || labKey(id)) + " lab"; };
   // the Dashboard tab (the Lab page, /lab, framed in the centre) has this id; every other tab is a job
   const DASH = "dashboard", DASH_SRC = "/lab";
   const tabs = SimTabs.create({ exists: (id) => id === DASH || isLab(id) || !!SimJobs.get(id) });
@@ -165,7 +168,8 @@
     onMain: () => { tabs.activate(null); goTab(null); },
     // under the saved runs: Dashboard opens the Lab page with the runs' rule, a single click in the preview tab and a
     // double click as a kept tab
-    extra: () => [{ id: DASH, label: "▦ Dashboard", href: DASH_SRC, on: active === DASH, onOpen: () => openTab(DASH, false), onPin: () => openTab(DASH, true) }],
+    extra: () => [{ id: DASH, label: "▦ Dashboard", href: DASH_SRC, on: active === DASH, onOpen: () => openTab(DASH, false), onPin: () => openTab(DASH, true) },
+      { id: RESULT, label: "◆ Result", href: RESULT_SRC, on: active === RESULT, onOpen: () => openTab(RESULT, false), onPin: () => openTab(RESULT, true) }],
     onRemove: (j) => {
       const next = tabs.has(j.id) ? tabs.close(j.id) : tabs.active();
       if (active === j.id) active = null;            // nothing to save for a job that is going away
@@ -183,6 +187,7 @@
   sh.root.insertBefore(tabRow, centre);
   const tabBar = tabs.mountBar(tabRow, {
     label(id) {
+      if (id === RESULT) return { name: "◆ Result", detail: "Simulation + PSI", mark: "", status: "done" };
       if (isLab(id)) return { name: labName(id), detail: "PSI data", mark: "", status: "done" };
       if (id === DASH) return { name: "▦ Dashboard", detail: "Lab" };
       const j = SimJobs.get(id);
@@ -225,6 +230,7 @@
 
   function contextLabel() {
     if (active === DASH) return "Dashboard (Lab)";
+    if (active === RESULT) return "Result (simulation + PSI)";
     const j = openJob();
     if (j) return titleOf(j);
     const d = SimState.get().devices, x = d.ext, t = ptxt(d);
@@ -249,7 +255,7 @@
   labHost.className = "sim-lab"; labHost.setAttribute("aria-label", "PSI dataset"); labHost.hidden = true;
   centre.appendChild(labHost);
   function showLab(id) {   // the Lab page of one dataset, in the centre
-    const src = "/lab?pane=1&d=" + encodeURIComponent(labKey(id));
+    const src = id === RESULT ? RESULT_SRC : "/lab?pane=1&d=" + encodeURIComponent(labKey(id));
     const f = labHost.querySelector("iframe");
     if (!f || f.dataset.src !== src) labHost.innerHTML = `<iframe title="${esc(labName(id))}" src="${esc(src)}" data-src="${esc(src)}"></iframe>`;
     labHost.hidden = false;

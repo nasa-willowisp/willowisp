@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willowisp · Result · Kvant-1 extinguisher candidates</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23ff7a2e' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%23ff7a2e' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%23ff7a2e'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* The Result window (rag/sim_result.py): one reading column; summary first, then the PSI + simulation chart, then the detail.
+   Dark only, like the Mir Main page it opens in. */
+:root {
+  --bg: #050608; --panel: #101217; --sunk: #161a20; --ink: #e8ebee; --ink-2: #b6bdc5; --muted: #838c96; --line: #252b33; --grid: #1a1f26;
+  --fire: #ff7d3d; --co2: #63a2ff; --n2: #b394ff; --he: #3fd1c0; --ref: #8d96a0; --bad: #ff6b78; --warn: #ffbe55; --mark: rgba(255, 125, 61, .16);
+  --display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif; --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.6 var(--sans); }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 22px 20px 56px; display: grid; gap: 36px; }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.015em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(24px, 3.6vw, 34px); line-height: 1.1; font-weight: 700; }
+h2 { font-size: clamp(18px, 2.2vw, 22px); line-height: 1.25; font-weight: 600; }
+h3 { font-size: 15px; font-weight: 600; }
+p { margin: 0; max-width: 72ch; color: var(--ink-2); }
+b, strong { color: var(--ink); font-weight: 600; }
+.eyebrow { font: 500 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--fire); }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 12px/1.5 var(--mono); color: var(--muted); }
+.hero { display: grid; gap: 12px; }
+.q { font: 500 17px/1.45 var(--sans); color: var(--ink); border-left: 3px solid var(--fire); padding: 2px 0 2px 12px; }
+.ai { font-size: 14px; color: var(--ink-2); }
+.ai b { color: var(--ink); }
+.verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.verdict div { background: var(--panel); padding: 13px 15px; display: grid; gap: 4px; align-content: start; }
+.verdict .k { font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.verdict b { font: 600 14.5px/1.35 var(--sans); }
+.verdict span:not(.k) { font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+section { display: grid; gap: 12px; }
+section > header { display: grid; gap: 5px; }
+.n { font: 600 11.5px var(--mono); color: var(--muted); }
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 12px 8px; min-width: 0; }
+.fig .scroll { overflow-x: auto; }
+.fig svg { display: block; width: 100%; height: auto; min-width: 560px; }
+.cap { font: 11.5px/1.5 var(--mono); color: var(--muted); margin-top: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 12px var(--mono); color: var(--ink-2); margin-bottom: 6px; align-items: center; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.legend i.line { width: 16px; height: 3px; border-radius: 2px; vertical-align: 3px; }
+.legend i.dia { border-radius: 1px; transform: rotate(45deg); width: 9px; height: 9px; }
+.legend .sep { color: var(--line); }
+svg text { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+svg .lab { fill: var(--ink-2); font-family: var(--sans); font-size: 12px; }
+ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--ink-2); max-width: 76ch; }
+.studies { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.study { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; display: grid; gap: 5px; align-content: start; }
+.study .t { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.study .t span { font: 11px var(--mono); color: var(--muted); }
+.study p { font-size: 13px; }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 8px 11px; text-align: left; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { font: 500 11px var(--mono); color: var(--muted); background: var(--sunk); white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+td.nm { white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+tr.ref td { color: var(--muted); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; }
+.why { color: var(--ink-2); min-width: 220px; }
+.over { color: var(--bad); font-weight: 600; } .near { color: var(--warn); font-weight: 600; }
+.note { background: var(--sunk); border-radius: 10px; padding: 11px 13px; font-size: 13px; color: var(--ink-2); display: grid; gap: 5px; }
+ol.src { margin: 0; padding-left: 22px; display: grid; gap: 3px; font-size: 12.5px; color: var(--ink-2); }
+ol.src span { font: 11px var(--mono); color: var(--muted); }
+.msg { padding: 40px 20px; color: var(--muted); font: 13px var(--mono); text-align: center; }
+:focus-visible { outline: 2px solid var(--co2); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="msg" id="msg">Loading the result…</div>
+<div class="wrap" id="page" hidden>
+  <div class="hero">
+    <span class="eyebrow">Result · Mir 1997 · Kvant-1 oxygen-candle fire</span>
+    <h1>Kvant-1 extinguisher candidates</h1>
+    <p class="q" id="question"></p>
+    <p class="ai" id="aisum"></p>
+    <div class="meta" id="meta"></div>
+    <div class="verdict" id="verdict"></div>
+  </div>
+
+  <section>
+    <header><span class="n">PSI + simulation</span><h2>FLEX tests and the FDS runs on one chart</h2>
+      <p>Dots are FLEX droplet tests flown in orbit (PSI-69), placed by the oxygen and CO₂ in the chamber. Diamonds are the FDS runs of the candidates, placed at cabin oxygen and the peak agent fraction they brought to the flame base. In every FDS run the fire kept burning.</p></header>
+    <div class="fig">
+      <div class="legend" id="mix-legend"></div>
+      <div class="scroll"><svg id="mix" role="img" aria-label="FLEX tests and FDS runs by oxygen and agent fraction"></svg></div>
+      <div class="cap" id="mix-cap"></div>
+    </div>
+  </section>
+
+  <section>
+    <header><span class="n">Summary</span><h2>What the result says</h2></header>
+    <ul class="plain" id="reading"></ul>
+  </section>
+
+  <section>
+    <header><span class="n">Simulation</span><h2>Heat release in each run</h2>
+      <p>Discharge starts at 60 s. Every candidate leaves the fire close to its 20 kW design size.</p></header>
+    <div class="fig">
+      <div class="legend" id="hrr-legend"></div>
+      <div class="scroll"><svg id="hrr" role="img" aria-label="Heat release rate over time per run"></svg></div>
+      <div class="cap">Heat release rate from each run's FDS HRR output, smoothed over 5 samples. Dashed grey = the P5 preset run at 20 L/s.</div>
+    </div>
+    <div class="tbl"><table id="res"></table></div>
+    <div class="cap">“At flame base” = peak agent fraction on the flame-base probe. Crew values are at the core-module hatch. Red = over 3 % CO₂ or under 18 % O₂; amber = at 3 % CO₂ or under 19.5 % O₂.</div>
+  </section>
+
+  <section>
+    <header><span class="n">The proposal</span><h2>The assistant's four fixed heads</h2>
+      <p>Each head is mounted on structure and aimed away from it. The engineer added one variant: C1 switched to N₂ at 15 L/s.</p></header>
+    <div class="tbl"><table id="cands"></table></div>
+  </section>
+
+  <section>
+    <header><span class="n">PSI evidence</span><h2>The studies behind the answer</h2></header>
+    <div class="studies" id="studies"></div>
+  </section>
+
+  <section>
+    <header><span class="n">Limits</span><h2>How far to trust these numbers</h2></header>
+    <div class="note"><span id="caveat"></span><span>The library has no no-extinguisher control run, so the runs are compared with the 20 kW design fire and the P5 preset run. A 1 kW difference between candidates is within what this grid resolves. FLEX burned single fuel droplets in a filled chamber, so its CO₂ levels are a reference, not a threshold for this fire.</span><span id="missing"></span></div>
+  </section>
+
+  <section>
+    <header><span class="n">Sources</span><h2>PSI excerpts the answer cited</h2></header>
+    <ol class="src" id="src"></ol>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  const AG = { CO2: "CO₂", N2: "N₂", He: "He", Ar: "Ar", SF6: "SF₆" }, AGC = { CO2: "--co2", N2: "--n2", He: "--he" };
+  const pct = (v, d = 1) => v == null ? "—" : (100 * v).toFixed(d) + " %";
+  const kw = (v) => v == null ? "—" : v.toFixed(1) + " kW";
+  const colorOf = (r) => r.ref ? css("--ref") : css(AGC[r.agent] || "--ink");
+  const fmtFlow = (v) => (+v).toString();
+
+  function draw(D) {
+    const R = D.runs, get = (s) => R.find((r) => r.short === s), M = (s, k) => (get(s) || {}).metrics?.[k];
+    $("question").textContent = "“" + (D.question || "") + "”";
+    $("aisum").innerHTML = "<b>The assistant:</b> " + md(D.summary);
+    $("meta").innerHTML = [`answer saved ${esc(D.saved)}`, "FDS 6.11.1 · 360 s · discharge from 60 s", "cabin 21 % O₂ · 101.3 kPa · fan on", `${R.length} runs · ${D.flex.length} FLEX tests`].map((t) => `<span>${t}</span>`).join("");
+    const cands = R.filter((r) => !r.ref && r.short !== "C1 mod");
+    const hrrs = cands.map((r) => r.metrics.mean_hrr_after_discharge_kw).filter((v) => v != null);
+    const reach = cands.map((r) => r.metrics.flame_base_max_agent).filter((v) => v != null);
+    const best = cands.slice().sort((a, b) => (b.metrics.flame_base_max_agent || 0) - (a.metrics.flame_base_max_agent || 0))[0];
+    const p5 = get("P5 ref");
+    $("verdict").innerHTML = [
+      ["PSI says", "Low-momentum discharge, placed with care", "A stream aimed at a microgravity flame can fail or feed it oxygen. FLEX tested CO₂, N₂ and He as gaseous agents."],
+      ["Simulation says", "No candidate put the fire out", hrrs.length ? `After discharge the fire stayed at ${Math.min(...hrrs).toFixed(1)}–${Math.max(...hrrs).toFixed(1)} kW. Peaks of ${pct(Math.min(...reach))} to ${pct(Math.max(...reach))} agent reached the flame base.` : ""],
+      ["Next", "Keep agent at the flame, away from the crew", best ? `${best.short}'s ${AG[best.agent]} head reached the flame best for its flow.` + (p5 ? ` Even P5 at ${fmtFlow(p5.flow_l_s)} L/s, with ${pct(p5.metrics.flame_base_max_agent, 0)} briefly at the flame, did not put it out.` : "") : ""],
+    ].map(([k, b, s]) => `<div><span class="k">${k}</span><b>${b}</b><span>${s}</span></div>`).join("");
+
+    // the reading, from the numbers
+    const items = [];
+    if (best) items.push(`<b>Reaching the flame matters more than the agent.</b> ${best.short}'s head put ${pct(best.metrics.flame_base_max_agent)} ${AG[best.agent]} at the flame base from ${fmtFlow(best.flow_l_s)} L/s` +
+      cands.filter((r) => r !== best).map((r) => `; ${r.short} ${pct(r.metrics.flame_base_max_agent)} from ${fmtFlow(r.flow_l_s)} L/s ${AG[r.agent]}`).join("") + ".");
+    const mod = get("C1 mod");
+    if (mod) items.push(`<b>More flow buys agent at the flame and costs crew air.</b> C1 changed to N₂ at ${fmtFlow(mod.flow_l_s)} L/s reached ${pct(mod.metrics.flame_base_max_agent)} at the flame base, but cut the core-hatch O₂ to ${pct(mod.metrics.core_hatch_min_o2)} and the module centre to ${pct(mod.metrics.module_center_min_o2)}.`);
+    const co2r = cands.filter((r) => r.agent === "CO2");
+    if (co2r.length) items.push(`<b>CO₂ reaches the crew before it stops the fire.</b> At the core hatch: ` + co2r.map((r) => `${r.short} ${pct(r.metrics.core_hatch_max_co2)}`).join(", ") + ` CO₂, with almost no change in heat release.`);
+    const near = D.flex.filter((p) => p[0] >= 19 && p[0] <= 23 && p[2] === "Completion" && p[1] > 0).map((p) => p[1]);
+    if (near.length) items.push(`<b>PSI and the simulation agree.</b> FLEX droplets near cabin oxygen still burned out with up to ${Math.max(...near).toFixed(0)} % CO₂ in the chamber. The candidates brought single-digit peaks to the flame` + (p5 ? `, and even P5's ${pct(p5.metrics.flame_base_max_agent, 0)} peak only lowered the mean heat release to ${kw(p5.metrics.mean_hrr_after_discharge_kw)}.` : "."));
+    $("reading").innerHTML = items.map((t) => `<li>${t}</li>`).join("");
+
+    // the PSI + simulation chart
+    const OUT = [["Extinction", "--co2", "flame went out"], ["Completion", "--fire", "burned out"], ["Disruption", "--muted", "disrupted"]];
+    $("mix-legend").innerHTML = `<span style="color:var(--muted)">FLEX tests:</span>` + OUT.map(([k, c, t]) => `<span><i style="background:${css(c)}"></i>${t}</span>`).join("") +
+      `<span class="sep">|</span><span style="color:var(--muted)">FDS runs (fire kept burning):</span>` + R.map((r) => `<span><i class="dia" style="background:${colorOf(r)}"></i>${esc(r.short)} ${AG[r.agent] || ""} ${fmtFlow(r.flow_l_s)} L/s</span>`).join("");
+    $("mix-cap").textContent = `${D.flex.length} FLEX tests from NASA's PSI-69 experimental table (the chart the assistant drew). Dot size = tests at that point; "flame went out" = the flame died before the fuel was used up, "burned out" = the droplet burned away. FDS runs sit at cabin oxygen (21 %) and the peak agent at the flame base; for the N₂ and He runs the y value is that agent, not CO₂.`;
+    (function mix() {
+      const svg = $("mix"), W = 940, H = 440, L = 56, Rr = 150, T = 16, B = 42;
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+      const x0 = 10, x1 = 40, y0 = 0, y1 = 75, X = (v) => L + (W - L - Rr) * (v - x0) / (x1 - x0), Y = (v) => H - B - (H - B - T) * (v - y0) / (y1 - y0);
+      for (let v = 10; v <= 40; v += 5) svg.append(el("line", { x1: X(v), x2: X(v), y1: T, y2: H - B, stroke: css("--grid") }), el("text", { x: X(v), y: H - B + 16, "text-anchor": "middle" }, v));
+      for (let v = 0; v <= 70; v += 10) svg.append(el("line", { x1: L, x2: X(x1), y1: Y(v), y2: Y(v), stroke: css("--grid") }), el("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, v));
+      svg.append(el("text", { x: (L + X(x1)) / 2, y: H - 6, "text-anchor": "middle", class: "lab" }, "Oxygen in the chamber or cabin, %"));
+      svg.append(el("text", { x: 14, y: (T + H - B) / 2, "text-anchor": "middle", class: "lab", transform: `rotate(-90 14 ${(T + H - B) / 2})` }, "CO₂ (or agent) in the gas, %"));
+      svg.append(el("rect", { x: X(20), y: T, width: X(22) - X(20), height: H - B - T, fill: css("--mark") }));
+      svg.append(el("text", { x: X(22) + 4, y: T + 12, fill: css("--fire") }, "cabin air ≈ 21 % O₂"));
+      const col = { Extinction: css("--co2"), Completion: css("--fire"), Disruption: css("--muted") };
+      const pts = D.flex.filter((p) => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1).sort((a, b) => (a[2] === "Completion") - (b[2] === "Completion"));
+      for (const [x, y, c, n, tip] of pts) {
+        const d = el("circle", { cx: X(x), cy: Y(y), r: Math.min(9, 3 + Math.sqrt(n || 1) * 1.6), fill: col[c] || css("--muted"), "fill-opacity": .45, stroke: col[c] || css("--muted"), "stroke-width": 1 });
+        d.append(el("title", {}, `FLEX · ${tip} · ${x} % O₂ · ${y} % CO₂`)); svg.append(d);
+      }
+      // FDS runs: diamonds at 21 % O2, labels on the right, pushed apart so they never overlap
+      const runs = R.filter((r) => r.metrics.flame_base_max_agent != null).map((r) => ({ r, y: Y(100 * r.metrics.flame_base_max_agent) })).sort((a, b) => b.y - a.y);
+      let last = Infinity;
+      runs.forEach((o) => { o.ly = Math.min(o.y, last - 15); last = o.ly; });
+      const lx = X(x1) + 14;
+      for (const o of runs) {
+        const { r } = o, c = colorOf(r), cx = X(21);
+        svg.append(el("path", { d: `M${cx} ${o.y} L${lx - 4} ${o.ly}`, stroke: c, "stroke-width": 1, opacity: .6, fill: "none" }));
+        const dia = el("rect", { x: cx - 6, y: o.y - 6, width: 12, height: 12, transform: `rotate(45 ${cx} ${o.y})`, fill: c, stroke: css("--fire"), "stroke-width": 2 });
+        dia.append(el("title", {}, `FDS ${r.short}: ${AG[r.agent]} ${fmtFlow(r.flow_l_s)} L/s · peak ${pct(r.metrics.flame_base_max_agent)} at the flame base · mean ${kw(r.metrics.mean_hrr_after_discharge_kw)} after discharge`));
+        svg.append(dia);
+        svg.append(el("text", { x: lx, y: o.ly + 4, fill: c, "font-weight": 600 }, `${r.short} ${pct(r.metrics.flame_base_max_agent)}`));
+      }
+    })();
+
+    // heat release over time
+    $("hrr-legend").innerHTML = R.map((r) => `<span><i class="line" style="background:${colorOf(r)}"></i>${esc(r.short)} · ${AG[r.agent] || ""} ${fmtFlow(r.flow_l_s)} L/s</span>`).join("");
+    (function hrr() {
+      const svg = $("hrr"), W = 940, H = 320, L = 48, Rr = 20, T = 14, B = 40;
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+      const tmax = Math.max(360, ...R.flatMap((r) => r.hrr.map((p) => p[0]))), X = (v) => L + (W - L - Rr) * v / tmax, Y = (v) => H - B - (H - B - T) * v / 30;
+      for (let v = 0; v <= tmax; v += 60) svg.append(el("line", { x1: X(v), x2: X(v), y1: T, y2: H - B, stroke: css("--grid") }), el("text", { x: X(v), y: H - B + 16, "text-anchor": "middle" }, v));
+      for (let v = 0; v <= 30; v += 5) svg.append(el("line", { x1: L, x2: W - Rr, y1: Y(v), y2: Y(v), stroke: css("--grid") }), el("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, v));
+      svg.append(el("text", { x: (L + W - Rr) / 2, y: H - 6, "text-anchor": "middle", class: "lab" }, "Time, s"));
+      svg.append(el("text", { x: 14, y: (T + H - B) / 2, "text-anchor": "middle", class: "lab", transform: `rotate(-90 14 ${(T + H - B) / 2})` }, "Heat release, kW"));
+      svg.append(el("line", { x1: X(60), x2: X(60), y1: T, y2: H - B, stroke: css("--fire"), "stroke-dasharray": "4 4" }), el("text", { x: X(60) + 6, y: T + 12, fill: css("--fire") }, "discharge starts"));
+      svg.append(el("line", { x1: L, x2: W - Rr, y1: Y(20), y2: Y(20), stroke: css("--ink-2") }), el("text", { x: W - Rr - 4, y: Y(20) - 6, "text-anchor": "end", fill: css("--ink-2") }, "20 kW design fire"));
+      for (const r of R) {
+        const s = r.hrr, sm = s.map((p, i) => { const w = s.slice(Math.max(0, i - 2), i + 3); return [p[0], w.reduce((a, q) => a + q[1], 0) / w.length]; });
+        svg.append(el("path", { d: sm.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1)).join(""), fill: "none", stroke: colorOf(r),
+          "stroke-width": r.ref ? 1.6 : 2, "stroke-dasharray": r.ref ? "5 4" : r.short === "C1 mod" ? "2 3" : "", "stroke-linejoin": "round" }));
+      }
+    })();
+
+    // tables
+    const lvl = (v) => v == null ? "" : v < 0.18 ? "over" : v < 0.195 ? "near" : "";
+    $("res").innerHTML = `<thead><tr><th>Run</th><th class="num">Mean HRR after 60 s</th><th class="num">Lowest HRR</th><th class="num">Agent at flame base</th><th class="num">Agent used</th><th class="num">Crew CO₂ max</th><th class="num">Crew O₂ min</th><th class="num">Module centre O₂ min</th></tr></thead><tbody>` +
+      R.map((r) => { const m = r.metrics, co2 = m.core_hatch_max_co2, co2c = co2 > 0.03 ? "over" : co2 >= 0.0295 ? "near" : "";
+        return `<tr class="${r.ref ? "ref" : ""}"><td class="nm"><span class="sw" style="background:${colorOf(r)}"></span><b>${esc(r.short)}</b> ${AG[r.agent] || ""} ${fmtFlow(r.flow_l_s)} L/s</td>
+          <td class="num">${kw(m.mean_hrr_after_discharge_kw)}</td><td class="num">${kw(m.min_hrr_after_discharge_kw)}</td><td class="num">${pct(m.flame_base_max_agent)}</td>
+          <td class="num">${m.agent_kg == null ? "—" : m.agent_kg.toFixed(2) + " kg"}</td><td class="num ${co2c}">${pct(co2)}</td><td class="num ${lvl(m.core_hatch_min_o2)}">${pct(m.core_hatch_min_o2)}</td>
+          <td class="num ${lvl(m.module_center_min_o2)}">${pct(m.module_center_min_o2)}</td></tr>`; }).join("") + `</tbody>`;
+    $("cands").innerHTML = `<thead><tr><th>Head</th><th>Mounted</th><th>Agent</th><th class="num">Flow</th><th>Aim</th><th class="num">Nozzle x, y, z (m)</th><th>Why, from PSI</th></tr></thead><tbody>` +
+      D.candidates.map((c) => `<tr><td class="nm"><span class="sw" style="background:${css(AGC[c.agent] || "--ink")}"></span><b>${esc(c.id)}</b> ${esc(c.name)}</td><td>${esc(c.mount_label || "")}</td><td>${AG[c.agent] || esc(c.agent)}</td>
+        <td class="num">${fmtFlow(c.flow_l_s)} L/s</td><td class="num">${esc(c.aim)}</td><td class="num">${(c.xyz || []).map((v) => (+v).toFixed(1)).join(", ")}</td><td class="why">${esc(c.why)}</td></tr>`).join("") +
+      (mod ? `<tr><td class="nm"><span class="sw" style="background:${css("--n2")}"></span><b>C1 mod</b> engineer's variant of C1</td><td>same point as C1</td><td>N₂</td><td class="num">${fmtFlow(mod.flow_l_s)} L/s</td><td class="num">${esc(mod.aim)}</td><td class="num">${(mod.xyz || []).map((v) => (+v).toFixed(1)).join(", ")}</td><td class="why">N₂ instead of CO₂, three times the flow.</td></tr>` : "") + `</tbody>`;
+    $("studies").innerHTML = D.studies.map((s) => `<div class="study"><div class="t"><h3>${esc(s.acr)}</h3><span>${esc(s.id)} · ${esc(s.role)}</span></div><p>${esc(s.takeaway)}</p></div>`).join("");
+    $("src").innerHTML = D.sources.map((s) => `<li>${esc(s.title)}${s.page != null ? ` <span>p. ${esc(s.page)}</span>` : ""}</li>`).join("");
+    $("caveat").textContent = D.caveat;
+    $("missing").textContent = D.missing.length ? "Not in the run library on this server: " + D.missing.join(", ") + "." : "";
+    $("msg").hidden = true; $("page").hidden = false;
+  }
+
+  fetch("/api/sim/result").then((r) => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))).then(draw)
+    .catch((e) => { $("msg").textContent = "The result could not be loaded (" + e.message + "). Reload the page to try again."; });
+})();
+</script>
+</body>
+</html>
