@@ -1,0 +1,597 @@
+"""Tests for rag/sim_routes.py (no RAG stack needed).
+
+    .venv/bin/python -m pytest rag/test_sim_routes.py -q
+
+Mock tests use simulation/mir/library/mock/index.json; nearest/sweep tests need
+simulation/mir/library/library.py. Tests that need a missing file are skipped.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from rag import sim_routes  # noqa: E402
+
+HAS_MOCK = sim_routes.MOCK_INDEX.is_file()
+HAS_LIB = sim_routes.LIBRARY_PY.is_file()
+need_mock = pytest.mark.skipif(not HAS_MOCK, reason="mock index.json not written yet")
+need_lib = pytest.mark.skipif(not HAS_LIB, reason="library.py not written yet")
+
+
+def _run(rid, group, atmosphere="cabin", fan_on=True, hrr=20, ext=None, status="done", flow=None):
+    o2, p = (0.21, 101.325) if atmosphere == "cabin" else (0.30, 70.3)
+    return {
+        "id": rid, "label": rid, "group": group,
+        "params": {"atmosphere": atmosphere, "o2": o2, "p_kpa": p, "fan_on": fan_on,
+                   "fan_flow_m3_s": 0.05 if fan_on else 0.0, "hrr_kw": hrr, "burn_s": 300,
+                   "t_end_s": 360, "ext": ext},
+        "status": status,
+        "metrics": {"completed": True, "peak_hrr_kw": float(hrr)} if status == "done" else {},
+        "series": {"hrr": [[0, 0.0], [10, float(hrr)]]},
+        "flow": flow,
+    }
+
+
+def _ext(pos, agent, q, start=60):
+    return {"position": pos, "agent": agent, "flow_l_s": q, "start_s": start, "duration_s": 20}
+
+
+FAKE_INDEX = {
+    "schema": "willowisp.mir.library/1", "mock": False, "generated": "2026-11-15T01:30:00+09:00",
+    "case": "mir_kvant1_1997",
+    "atmospheres": {"cabin": {"o2": 0.21, "p_kpa": 101.325, "label": "Mir cabin"},
+                    "moon": {"o2": 0.30, "p_kpa": 70.3, "label": "Moon Base"}},
+    "positions": {f"P{i}": {"label": f"P{i}", "about": "", "dir": "-y", "xyz": [0.0, 1.0, float(i)]}
+                  for i in range(1, 7)},
+    "factors": {"atmosphere": ["cabin", "moon"], "fan_on": [True, False], "hrr_kw": [20],
+                "ext_position": [None, "P3"], "ext_agent": ["CO2"], "ext_flow_l_s": [20],
+                "discharge_start_s": [60]},
+    "runs": [
+        _run("baseline", "scenario", hrr=20),
+        _run("ext_control", "control"),
+        _run("ext_P3_CO2_q20", "extinguisher", ext=_ext("P3", "CO2", 20),
+             flow={"file": "flow/flow_ext_P3_CO2_q20.b64.txt", "frames": 2, "bytes": 8}),
+        _run("moon_base", "moon", atmosphere="moon"),
+    ],
+}
+
+
+@pytest.fixture
+def empty_env(tmp_path, monkeypatch):
+    """No bundle (-> mock index), no built viewer, no main.html."""
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
+    monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "MAIN_HTML", tmp_path / "no_main.html")
+    return TestClient(sim_routes.make_app())
+
+
+@pytest.fixture
+def bundle(tmp_path, monkeypatch):
+    """WILLOWISP_SIM_DIR -> temp bundle with a fake index, viewer, flow file and fly-in page."""
+    b = tmp_path / "bundle"
+    (b / "viewer" / "flow").mkdir(parents=True)
+    (b / "index.json").write_text(json.dumps(FAKE_INDEX))
+    (b / "viewer" / "index.html").write_text("<!doctype html><title>bundle viewer</title>")
+    (b / "viewer" / "flow" / "index.json").write_text('{"scenarios": ["ext_P3_CO2_q20"]}')
+    (b / "viewer" / "flow" / "flow_ext_P3_CO2_q20.b64.txt").write_text("QUJDRA==")
+    (b / "viewer" / "secret.json").write_text('{"secret": 1}')
+    (b / "secret.b64.txt").write_text("SECRET")
+    (b / "flyin.html").write_text("<!doctype html><title>flyin</title>")
+    outside = tmp_path / "outside.json"
+    outside.write_text('{"secret": 2}')
+    try:
+        (b / "viewer" / "flow" / "link.json").symlink_to(outside)
+    except OSError:
+        pass
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
+    monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "MAIN_HTML", tmp_path / "no_main.html")
+    client = TestClient(sim_routes.make_app())
+    client.bundle = b
+    return client
+
+
+# ------------------------------------------------------------------ mock index
+
+@need_mock
+def test_library_mock(empty_env):
+    r = empty_env.get("/api/sim/library")
+    assert r.status_code == 200
+    assert r.headers.get("x-sim-mock") == "1"
+    d = r.json()
+    assert d["schema"] == "willowisp.mir.library/1"
+    assert {"atmospheres", "positions", "factors", "runs"} <= set(d)
+
+
+@need_mock
+def test_run_mock(empty_env):
+    runs = empty_env.get("/api/sim/library").json()["runs"]
+    rid = runs[0]["id"]
+    r = empty_env.get(f"/api/sim/run/{rid}")
+    assert r.status_code == 200 and r.json()["id"] == rid
+    assert "series" in r.json()
+    assert r.headers.get("x-sim-mock") == "1"
+    assert empty_env.get("/api/sim/run/does_not_exist").status_code == 404
+
+
+@need_mock
+@need_lib
+def test_nearest_mock(empty_env):
+    r = empty_env.get("/api/sim/nearest", params={"ext_position": "P3", "ext_agent": "CO2",
+                                                  "ext_flow_l_s": 20})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["match"] in ("exact", "nearest")
+    assert "series" not in d["run"]
+    assert isinstance(d["differences"], list) and "distance" in d
+    assert r.headers.get("x-sim-mock") == "1"
+    # no params at all is allowed
+    assert empty_env.get("/api/sim/nearest").status_code == 200
+    # "none" means no extinguisher
+    r = empty_env.get("/api/sim/nearest", params={"ext_position": "none", "fan_on": "true"})
+    assert r.status_code == 200 and r.json()["run"]["params"]["ext"] is None
+
+
+@need_mock
+@need_lib
+def test_sweep_mock(empty_env):
+    r = empty_env.post("/api/sim/sweep", json={"factors": {"ext_agent": ["CO2", "N2", "He"],
+                                                           "ext_flow_l_s": [2, 20]}})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert {"rows", "missing", "columns"} <= set(d)
+    assert "t_out_after_discharge_s" in d["columns"] and "outcome" in d["columns"]
+
+
+@pytest.mark.parametrize("params,needle", [
+    ({"atmosphere": "mars"}, "atmosphere"),
+    ({"fan_on": "maybe"}, "fan_on"),
+    ({"hrr_kw": "abc"}, "hrr_kw"),
+    ({"hrr_kw": "-5"}, "hrr_kw"),
+    ({"hrr_kw": "nan"}, "hrr_kw"),
+    ({"ext_position": "P9"}, "ext_position"),
+    ({"ext_agent": "Halon"}, "ext_agent"),
+    ({"ext_flow_l_s": "0"}, "ext_flow_l_s"),
+    ({"ext_flow_l_s": "inf"}, "ext_flow_l_s"),
+    ({"discharge_start_s": "-1"}, "discharge_start_s"),
+    ({"colour": "red"}, "unknown parameter"),
+])
+def test_nearest_bad_params(bundle, params, needle):
+    r = bundle.get("/api/sim/nearest", params=params)
+    assert r.status_code == 400
+    assert needle in r.json()["detail"]
+
+
+def test_nearest_repeated_param(bundle):
+    r = bundle.get("/api/sim/nearest?ext_agent=CO2&ext_agent=N2")
+    assert r.status_code == 400 and "more than once" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("body", [
+    {},
+    {"factors": []},
+    {"factors": {"ext_agent": "CO2"}},
+    {"factors": {"ext_agent": []}},
+    {"factors": {"ext_agent": ["Halon"]}},
+    {"factors": {"bogus": [1]}},
+    {"factors": {"hrr_kw": ["x"]}},
+    {"factors": {"ext_flow_l_s": list(range(1, 40))}},
+    {"factors": {}, "extra": 1},
+    [1, 2],
+])
+def test_sweep_bad_body(bundle, body):
+    assert bundle.post("/api/sim/sweep", json=body).status_code == 400
+
+
+def test_sweep_not_json(bundle):
+    r = bundle.post("/api/sim/sweep", content=b"not json", headers={"content-type": "application/json"})
+    assert r.status_code in (400, 422)
+
+
+# ------------------------------------------------------------------ temp bundle
+
+def test_bundle_library(bundle):
+    r = bundle.get("/api/sim/library")
+    assert r.status_code == 200
+    assert "x-sim-mock" not in r.headers
+    assert [x["id"] for x in r.json()["runs"]] == [x["id"] for x in FAKE_INDEX["runs"]]
+
+
+def test_bundle_run(bundle):
+    r = bundle.get("/api/sim/run/ext_P3_CO2_q20")
+    assert r.status_code == 200 and r.json()["series"]["hrr"][1] == [10, 20.0]
+    assert bundle.get("/api/sim/run/nope").status_code == 404
+    assert bundle.get("/api/sim/run/a%20b").status_code == 400
+
+
+def test_index_reloads_on_change(bundle):
+    assert len(bundle.get("/api/sim/library").json()["runs"]) == 4
+    idx = dict(FAKE_INDEX, runs=FAKE_INDEX["runs"][:2], mock=True)
+    p = bundle.bundle / "index.json"
+    p.write_text(json.dumps(idx))
+    st = p.stat()
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    r = bundle.get("/api/sim/library")
+    assert len(r.json()["runs"]) == 2
+    assert r.headers.get("x-sim-mock") == "1"  # index says mock
+
+
+def test_nan_in_index_becomes_null(bundle):
+    p = bundle.bundle / "index.json"
+    p.write_text(json.dumps(FAKE_INDEX).replace('"peak_hrr_kw": 20.0', '"peak_hrr_kw": NaN', 1))
+    st = p.stat()
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 7_000_000_000))
+    r = bundle.get("/api/sim/library")
+    assert r.status_code == 200 and r.json()["runs"][0]["metrics"]["peak_hrr_kw"] is None
+
+
+@need_lib
+def test_bundle_nearest_exact(bundle):
+    r = bundle.get("/api/sim/nearest", params={"ext_position": "p3", "ext_agent": "co2",
+                                               "ext_flow_l_s": "20", "fan_on": "1"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["run"]["id"] == "ext_P3_CO2_q20"
+    assert d["mock"] is False
+    assert "x-sim-mock" not in r.headers
+
+
+@need_lib
+def test_bundle_nearest_moon_and_control(bundle):
+    assert bundle.get("/api/sim/nearest", params={"atmosphere": "moon"}).json()["run"]["id"] == "moon_base"
+    r = bundle.get("/api/sim/nearest", params={"atmosphere": "cabin", "ext_position": "none"})
+    assert r.json()["run"]["id"] == "ext_control"
+
+
+@need_lib
+def test_bundle_sweep(bundle):
+    r = bundle.post("/api/sim/sweep", json={"factors": {"ext_agent": ["CO2", "He"],
+                                                        "ext_position": ["P3"]}})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert any(row["id"] == "ext_P3_CO2_q20" for row in d["rows"])
+    assert any(m.get("ext_agent") == "He" for m in d["missing"])
+
+
+def test_viewer_redirect(bundle):
+    r = bundle.get("/mir/viewer", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/viewer/"
+    r = bundle.get("/mir/viewer?embed=1&scenario=baseline", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/viewer/?embed=1&scenario=baseline"
+
+
+def test_viewer_page_and_flow(bundle):
+    r = bundle.get("/mir/viewer/?embed=1")
+    assert r.status_code == 200 and "bundle viewer" in r.text
+    assert r.headers["cache-control"] == "no-cache"
+    assert r.headers["content-type"].startswith("text/html")
+    r = bundle.get("/mir/viewer/flow/flow_ext_P3_CO2_q20.b64.txt")
+    assert r.status_code == 200 and r.text == "QUJDRA=="
+    assert "max-age=3600" in r.headers["cache-control"]
+    r = bundle.get("/mir/viewer/flow/index.json")
+    assert r.status_code == 200 and r.json()["scenarios"] == ["ext_P3_CO2_q20"]
+    assert bundle.get("/mir/viewer/flow/flow_missing.b64.txt").status_code == 404
+
+
+def test_viewer_falls_back_to_dist(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    (dist / "flow").mkdir(parents=True)
+    (dist / "index.html").write_text("<title>dist viewer</title>")
+    (dist / "flow" / "index.json").write_text("{}")
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
+    monkeypatch.setattr(sim_routes, "DIST_VIEWER", dist)
+    c = TestClient(sim_routes.make_app())
+    assert "dist viewer" in c.get("/mir/viewer/").text
+    assert c.get("/mir/viewer/flow/index.json").status_code == 200
+
+
+def test_viewer_missing(empty_env):
+    r = empty_env.get("/mir/viewer/")
+    assert r.status_code == 404 and "not been built" in r.text
+    assert empty_env.get("/mir/viewer/flow/index.json").status_code == 404
+
+
+@pytest.mark.parametrize("path", [
+    "/mir/viewer/flow/../secret.json",
+    "/mir/viewer/flow/..%2Fsecret.json",
+    "/mir/viewer/flow/..%2fsecret.json",
+    "/mir/viewer/flow/%2e%2e%2fsecret.json",
+    "/mir/viewer/flow/%2e%2e",
+    "/mir/viewer/flow/..",
+    "/mir/viewer/flow/..%2F..%2Fsecret.b64.txt",
+    "/mir/viewer/flow/%2Fetc%2Fpasswd",
+    "/mir/viewer/flow/%2Fetc%2Fhosts.json",
+    "/mir/viewer/flow//etc/passwd",
+    "/mir/viewer/flow/%5C..%5Csecret.json",
+    "/mir/viewer/flow/..%5Csecret.json",
+    "/mir/viewer/flow/secret.json%00.b64.txt",
+    "/mir/viewer/flow/index.html",
+    "/mir/viewer/flow/link.json",
+    "/mir/viewer/flow/....json",
+    "/mir/viewer/..%2Fsecret.json",
+    "/mir/viewer/%2e%2e/flyin.html",
+    "/api/sim/run/..%2F..%2Fetc%2Fpasswd",
+    "/api/sim/run/%2e%2e",
+])
+def test_traversal_blocked(bundle, path):
+    r = bundle.get(path, follow_redirects=False)
+    if r.status_code == 307:  # httpx itself collapses "flow/.." to "/mir/viewer" -> harmless redirect
+        assert r.headers["location"] == "/mir/viewer/", path
+        return
+    assert r.status_code in (400, 404), (path, r.status_code, r.text[:80])
+    assert "SECRET" not in r.text and '"secret"' not in r.text
+
+
+def test_flyin(bundle):
+    r = bundle.get("/mir/flyin?next=/mir/main")
+    assert r.status_code == 200 and "flyin" in r.text
+    assert r.headers["cache-control"] == "no-cache"
+
+
+def test_flyin_missing(empty_env):
+    r = empty_env.get("/mir/flyin")
+    assert r.status_code == 404 and "fly-in" in r.text
+
+
+def test_main_redirect_and_page(bundle, tmp_path, monkeypatch):
+    r = bundle.get("/mir/main", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/viewer/?embed=1"
+    main = tmp_path / "main.html"
+    main.write_text("<title>main</title>")
+    monkeypatch.setattr(sim_routes, "MAIN_HTML", main)
+    r = bundle.get("/mir/main")
+    assert r.status_code == 200 and "main" in r.text and r.headers["cache-control"] == "no-cache"
+
+
+def test_no_index_anywhere(tmp_path, monkeypatch):
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
+    monkeypatch.setattr(sim_routes, "MOCK_INDEX", tmp_path / "no_mock.json")
+    c = TestClient(sim_routes.make_app())
+    r = c.get("/api/sim/library")
+    assert r.status_code == 503 and "no simulation library" in r.json()["detail"]
+
+
+def test_import_is_light():
+    """Importing the routes must not pull in the RAG stack."""
+    import subprocess
+    code = ("import sys; sys.path.insert(0, %r); import rag.sim_routes; "
+            "bad = [m for m in ('anthropic', 'pymupdf', 'chromadb', 'torch', 'rag.config', 'rag.retrieve') "
+            "if m in sys.modules]; print(bad); assert not bad") % str(ROOT)
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+# ------------------------------------------------------------------ review fixes
+
+def test_nearest_empty_params_are_unspecified(bundle):
+    r = bundle.get("/api/sim/nearest?atmosphere=&fan_on=&hrr_kw=&ext_position=&ext_agent=")
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("word", ["none", "null", "off", ""])
+@need_lib
+def test_ext_agent_none_words(bundle, word):
+    assert bundle.get("/api/sim/nearest", params={"ext_agent": word}).status_code == 200
+    r = bundle.post("/api/sim/sweep", json={"factors": {"ext_agent": [word, "CO2"]}})
+    assert r.status_code == 200, r.text
+
+
+@need_lib
+def test_sweep_too_many_combinations(bundle):
+    levels = list(range(1, 15))   # 14 * 14 * 14 = 2744 > 2048
+    body = {"factors": {"hrr_kw": levels, "ext_flow_l_s": levels, "discharge_start_s": levels}}
+    r = bundle.post("/api/sim/sweep", json=body)
+    assert r.status_code == 400 and "2048" in r.json()["detail"]
+
+
+@need_lib
+def test_sweep_missing_is_capped(bundle):
+    levels = list(range(1, 14))   # 13^3 = 2197 too big; use 12^3 = 1728 combos, nearly all missing
+    levels = levels[:12]
+    body = {"factors": {"hrr_kw": levels, "ext_flow_l_s": levels, "discharge_start_s": levels}}
+    r = bundle.post("/api/sim/sweep", json=body)
+    assert r.status_code == 200
+    j = r.json()
+    assert len(j["missing"]) == 200 and j["missing_count"] > 200
+    small = bundle.post("/api/sim/sweep", json={"factors": {"fan_on": [True, False]}}).json()
+    assert small["missing_count"] == len(small["missing"])
+
+
+def test_no_absolute_paths_in_errors(tmp_path, monkeypatch):
+    b = tmp_path / "secret_bundle_dir"
+    b.mkdir()
+    (b / "index.json").write_text("{not json")
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
+    monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    c = TestClient(sim_routes.make_app())
+    for url in ("/api/sim/library", "/mir/flyin", "/mir/viewer/"):
+        r = c.get(url)
+        assert "secret_bundle_dir" not in r.text and str(tmp_path) not in r.text, url
+        assert str(ROOT) not in r.text, url
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "gone"))
+    monkeypatch.setattr(sim_routes, "MOCK_INDEX", tmp_path / "no_mock.json")
+    r = c.get("/api/sim/library")
+    assert r.status_code == 503 and str(tmp_path) not in r.text
+
+
+# ------------------------------------------------------------------ /api/sim/recommend
+
+SETTINGS = {"env": "mir", "fan_on": True, "hrr_kw": 20,
+            "ext": {"position": "P2", "agent": "CO2", "flow_l_s": 20, "start_s": 60}}
+FULL_LEVELS = {"atmosphere": ["cabin", "moon"], "fan_on": [True, False], "hrr_kw": [20, 40],
+               "ext_position": [None, "P1", "P2", "P3", "P4", "P5", "P6"],
+               "ext_agent": ["CO2", "N2", "He"], "ext_flow_l_s": [2, 6, 20, 60],
+               "discharge_start_s": [60, 150]}
+
+
+@pytest.fixture
+def rec(tmp_path, monkeypatch):
+    idx = dict(FAKE_INDEX, factors=FULL_LEVELS)
+    b = tmp_path / "rb"
+    b.mkdir()
+    (b / "index.json").write_text(json.dumps(idx))
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    sim_routes._rec_hits.clear()
+    return TestClient(sim_routes.make_app())
+
+
+def _post(c, question, settings=SETTINGS, **kw):
+    return c.post("/api/sim/recommend", json={"question": question, "settings": settings}, **kw)
+
+
+def _check_shape(j):
+    assert j["source"] in ("claude", "rules")
+    assert isinstance(j["rationale"], str) and j["rationale"]
+    assert j["evidence"] and all({"psi", "text"} <= set(e) for e in j["evidence"])
+    assert j["factors"]
+    n = 1
+    for f, lv in j["factors"].items():
+        assert f in FULL_LEVELS and lv
+        assert all(v in FULL_LEVELS[f] and v is not None for v in lv)
+        n *= len(lv)
+    assert n <= sim_routes.MAX_RECOMMEND_RUNS
+
+
+@pytest.mark.parametrize("q,expect", [
+    ("Which gas works best, CO2 or helium?", {"ext_agent", "ext_flow_l_s", "ext_position"}),
+    ("Where should the nozzle go?", {"ext_position"}),
+    ("Does the fan matter?", {"fan_on"}),
+    ("What about the lunar base?", {"atmosphere"}),
+    ("What if we discharge late?", {"discharge_start_s"}),
+    ("Tell me something", {"ext_position"}),
+])
+def test_recommend_rules(rec, q, expect):
+    r = _post(rec, q)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    _check_shape(j)
+    assert j["source"] == "rules" and j["note"]
+    assert set(j["factors"]) == expect
+
+
+def test_recommend_rules_agent_keeps_current_position(rec):
+    j = _post(rec, "compare agents", dict(SETTINGS, ext=dict(SETTINGS["ext"], position="P5"))).json()
+    assert j["factors"]["ext_position"] == ["P5"]
+    assert len(j["factors"]["ext_agent"]) == 3 and len(j["factors"]["ext_flow_l_s"]) == 4
+
+
+def test_recommend_no_extinguisher_in_settings(rec):
+    j = _post(rec, "compare agents", dict(SETTINGS, ext=None)).json()
+    _check_shape(j)
+    assert "ext_position" in j["factors"]
+
+
+@pytest.mark.parametrize("body", [
+    [], {"settings": {}}, {"question": ""}, {"question": "x" * 2001}, {"question": 5},
+    {"question": "ok", "settings": "nope"},
+])
+def test_recommend_bad_body(rec, body):
+    assert rec.post("/api/sim/recommend", json=body).status_code == 400
+
+
+def test_recommend_settings_optional(rec):
+    r = rec.post("/api/sim/recommend", json={"question": "where?"})
+    assert r.status_code == 200
+
+
+def test_recommend_mock_header(empty_env):
+    r = _post(empty_env, "where?")
+    assert r.status_code == 200 and r.headers.get("X-Sim-Mock") == "1"
+    _check_shape(r.json())
+
+
+class _Block:
+    def __init__(self, inp, type="tool_use", name="propose_sweep"):
+        self.type, self.name, self.input = type, name, inp
+
+
+def _fake_anthropic(monkeypatch, tool_input=None, raises=None, calls=None):
+    import types
+
+    class Messages:
+        def create(self, **kw):
+            if calls is not None:
+                calls.append(kw)
+            if raises:
+                raise raises
+            return types.SimpleNamespace(content=[_Block(tool_input)])
+
+    class Anthropic:
+        def __init__(self, **kw):
+            self.messages = Messages()
+
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=Anthropic))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+
+
+GOOD = {"rationale": "Compare the gases at P1.", "factors": {"ext_agent": ["CO2", "N2"], "ext_flow_l_s": [20, 60]},
+        "evidence": [{"psi": "PSI-69", "text": "N2 is robust."}]}
+
+
+def test_recommend_claude_path(rec, monkeypatch):
+    calls = []
+    _fake_anthropic(monkeypatch, GOOD, calls=calls)
+    j = _post(rec, "which gas?").json()
+    assert j["source"] == "claude" and j["factors"] == GOOD["factors"]
+    assert j["evidence"] == GOOD["evidence"]
+    kw = calls[0]
+    assert kw["model"] == "claude-sonnet-5-5"
+    assert kw["tool_choice"] == {"type": "tool", "name": "propose_sweep"}
+    enum = kw["tools"][0]["input_schema"]["properties"]["factors"]["properties"]["ext_agent"]["items"]["enum"]
+    assert enum == ["CO2", "N2", "He"]
+    assert "0.40" in kw["system"] and "PSI-26" in kw["system"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"rationale": "x", "factors": {"bogus": [1]}, "evidence": []},
+    {"rationale": "x", "factors": {"ext_agent": ["Argon"]}, "evidence": []},
+    {"rationale": "x", "factors": {}, "evidence": []},
+    {"rationale": "", "factors": {"fan_on": [True]}, "evidence": []},
+    {"rationale": "x", "factors": {"ext_position": ["P1", "P2", "P3", "P4", "P5", "P6"],
+                                   "ext_agent": ["CO2", "N2", "He"]}, "evidence": []},   # 18 ok
+    {"rationale": "x", "factors": {"ext_position": ["P1", "P2", "P3", "P4", "P5", "P6"],
+                                   "ext_agent": ["CO2", "N2", "He"], "fan_on": [True, False]}, "evidence": []},  # 36
+    "not a dict",
+])
+def test_recommend_claude_bad_output_falls_back(rec, monkeypatch, bad):
+    _fake_anthropic(monkeypatch, bad)
+    j = _post(rec, "which gas?").json()
+    if isinstance(bad, dict) and len(bad["factors"].get("ext_position", [])) * len(bad["factors"].get("ext_agent", [])) == 18 \
+            and "fan_on" not in bad["factors"]:
+        assert j["source"] == "claude"   # 18 runs is within the limit
+        return
+    assert j["source"] == "rules" and j["note"]
+    _check_shape(j)
+
+
+def test_recommend_claude_error_falls_back(rec, monkeypatch):
+    _fake_anthropic(monkeypatch, raises=RuntimeError("boom secret-detail"))
+    j = _post(rec, "where?").json()
+    assert j["source"] == "rules" and "secret-detail" not in json.dumps(j)
+
+
+def test_recommend_missing_package_falls_back(rec, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setitem(sys.modules, "anthropic", None)   # import raises ImportError
+    assert _post(rec, "where?").json()["source"] == "rules"
+
+
+def test_recommend_rate_limit(rec, monkeypatch):
+    monkeypatch.setattr(sim_routes, "RECOMMEND_PER_HOUR", 2)
+    _fake_anthropic(monkeypatch, GOOD)
+    h = {"x-forwarded-for": "9.9.9.9"}
+    srcs = [_post(rec, "gas?", headers=h).json()["source"] for _ in range(3)]
+    assert srcs == ["claude", "claude", "rules"]
+    assert "limit" in _post(rec, "gas?", headers=h).json()["note"]
+    other = _post(rec, "gas?", headers={"x-forwarded-for": "8.8.8.8"}).json()
+    assert other["source"] == "claude"
+    # CF-Connecting-IP wins over X-Forwarded-For
+    assert sim_routes._client_ip(type("R", (), {"headers": {"cf-connecting-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2"},
+                                                "client": None})()) == "1.1.1.1"

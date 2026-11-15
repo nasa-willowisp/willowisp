@@ -1,0 +1,489 @@
+# Mir simulation library: contract for the app
+
+For the Start page, Main page, Q&A panel, Dashboard (Hyungju) and the parameter table / sweep / DoE
+view (Yuin). Freeze: **Sun 15 Nov 12:00 KST**. Owner of this side: Eric.
+
+This describes what is in the code on branch `mir-flow` (uncommitted at the time of writing), not
+the plan. Code: `library.py` (lookups), `export.py` (bundle builder), `rag/sim_routes.py` (HTTP),
+`viewer/template.html` (3-D viewer), fly-in page (`local_dev/modeling/mir_exterior/viewer/flyin_template.html`).
+
+## 1. What this is
+
+- A **library of precomputed FDS runs** of the 1997 Mir Kvant-1 oxygen-candle fire. Nothing is
+  simulated on request. One FDS run takes 5-10 min on Eric's machine, so the app only looks up
+  runs that already exist.
+- When the user sets knobs and presses **Run**, the app calls `GET /api/sim/nearest` and shows the
+  **nearest precomputed run**. Label it that way in the UI:
+  - `match: "exact"` → "Precomputed run: <label>"
+  - `match: "nearest"` → "Nearest precomputed run: <label>. Differs in: <factor> (asked X, shown Y)"
+    from `differences`.
+  - `mock: true` (or header `X-Sim-Mock: 1`) → show a visible "synthetic numbers" badge.
+- Two run families:
+
+| Family | Ids | Extinction model | Length |
+|---|---|---|---|
+| Classic smoke-spread runs | `baseline`, `fan_off`, `short_90s`, `long_14min`, `hrr_40kw`, `moon_base` | off (fire cannot go out) | 600 s |
+| Extinguisher study | `ext_control`, `ext_P*_*_q*`, `ext_P1_CO2_q20_<variant>` | on (AIT 200 C, critical flame temp 1420 C) | 360 s |
+
+Timeline of every run: fan spins up 0-30 s, ignition at 30 s (5 s ramp), fire burns `burn_s`
+(300 s default), discharge (extinguisher runs) starts at `start_s` (60 s default) for 20 s.
+
+## 2. Bundle layout and how to build it
+
+The server reads one directory, the **bundle**: `$WILLOWISP_SIM_DIR`, else `<repo>/data/sim`.
+If `<dir>/index.json` is missing, the committed mock `simulation/mir/library/mock/index.json` is
+served instead.
+
+```
+<bundle>/index.json                  run library, schema "willowisp.mir.library/1"
+<bundle>/viewer/index.html           built 3-D viewer
+<bundle>/viewer/flow/index.json      which runs have 3-D results
+<bundle>/viewer/flow/flow_<id>.b64.txt
+<bundle>/flyin.html                  fly-in page (about 9.6 MB, three.js from cdn.jsdelivr.net)
+```
+
+Build (Eric, on the machine with the FDS runs):
+
+| Step | Command | Writes |
+|---|---|---|
+| 1. probe numbers | `python simulation/mir/analysis/probes.py` | `simulation/mir/analysis/out/results.json` |
+| 2. 3-D flow | `python simulation/mir/analysis/flow3d.py` | `simulation/mir/viewer/dist/flow/` |
+| 3. viewer page | `python simulation/mir/viewer/build.py` | `simulation/mir/viewer/dist/index.html` |
+| 4. bundle | `python simulation/mir/library/export.py --out data/sim` | `data/sim/` (layout above) |
+| mock only | `python simulation/mir/library/export.py --mock` | `simulation/mir/library/mock/index.json` (deterministic) |
+
+`python simulation/mir/run.py analyze viewer` does steps 1-3.
+
+Notes that matter for teammates:
+- `data/` and `viewer/dist/` are gitignored. **A git pull never brings the bundle.** On a machine
+  without one you get the mock index, `/mir/viewer/` 404s unless you built the viewer yourself,
+  and `/mir/flyin` 404s.
+- `export.py` copies the fly-in from a path on Eric's Mac (`--flyin` overrides) only if that path
+  exists. An export on another machine prints one "fly-in page ... skipped" line and the bundle has
+  no `flyin.html`.
+
+## 3. `index.json` schema (`willowisp.mir.library/1`)
+
+Top level:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schema` | string | `"willowisp.mir.library/1"` (the loader rejects anything else) |
+| `mock` | bool | `true` = synthetic numbers |
+| `generated` | ISO time | build time (fixed `2026-11-15T00:00:00+09:00` in the mock) |
+| `case` | string | `"mir_kvant1_1997"` |
+| `note` | string | mock only: "synthetic numbers for UI development; not simulation results" |
+| `atmospheres` | object | `{"cabin": {"o2": 0.21, "p_kpa": 101.325, "label": "Mir cabin"}, "moon": {"o2": 0.3, "p_kpa": 70.3, "label": "Moon Base"}}` |
+| `positions` | object | `P1`..`P6` → `{label, about, dir, xyz}` (nozzle centre, metres, FDS frame) |
+| `factors` | object | levels present in this library (build knob dropdowns from this) |
+| `runs` | array | one object per run, below |
+
+`factors` in the mock (the full library):
+
+```json
+{"atmosphere": ["cabin", "moon"], "fan_on": [true, false], "hrr_kw": [20, 40],
+ "ext_position": [null, "P1", "P2", "P3", "P4", "P5", "P6"], "ext_agent": ["CO2", "N2", "He"],
+ "ext_flow_l_s": [2, 6, 20, 60], "discharge_start_s": [60, 150]}
+```
+
+Run object:
+
+| Key | Meaning |
+|---|---|
+| `id` | scenario id, e.g. `ext_P1_CO2_q20` (also the FDS folder name) |
+| `label` | display label, e.g. `P1 co-flow ring · CO2 · 20 L/s` |
+| `group` | `scenario` \| `control` \| `extinguisher` \| `moon` (`moon_base` and every `*_moon` run) |
+| `params` | `atmosphere, o2, p_kpa, fan_on, fan_flow_m3_s, hrr_kw, burn_s, t_end_s, ext` (`ext` is `null` or `{position, agent, flow_l_s, start_s, duration_s}`) |
+| `status` | `done` \| `running` \| `failed` \| `pending`. **Only `done` is a real result.** `running` = FDS is still writing it (not completed, no error line in `runs/<id>/run.log`, `t_last_s` below `t_end_s`). `failed` = a real crash (an `ERROR` / non-success `STOP` line in run.log, or it stopped short with no STOP). `pending` = input file only |
+| `metrics` | flat dict of numbers, below. Empty `{}` when pending |
+| `series` | `{"hrr": [[t_s, kW], ...]}` about 150 points (decimated). Only in `/api/sim/run/{id}` and `/api/sim/library`, not in nearest or sweep |
+| `flow` | `null` or `{file, frames, bytes}`: the run has 3-D results in the viewer |
+
+`metrics` keys (all runs): `completed, t_last_s, peak_hrr_kw`, and per probe
+`<probe>_vis_below_3m_s` (first time visibility < 3 m, s from t=0, `null` = never),
+`<probe>_min_vis_m` (30 = clear), `<probe>_max_temp_c`, `<probe>_max_co_ppm` for probes
+`soyuz_hatch, core_hatch, module_center, opposite_wall, soyuz_om, core_ro`.
+
+Extra keys on extinguisher runs and `ext_control` (times in s **after discharge start**):
+
+| Key | Meaning |
+|---|---|
+| `position, agent, flow` | `P1`, `CO2`, `q20` (all `null` on ext_control) |
+| `outcome` .. `crew_co2_excess` | derived metrics, next table |
+| `agent_kg` | agent mass in the 20 s burst (from the inputs, so it is real even in the mock) |
+| `t_out_after_discharge_s` | first HRR sample below 10 % of design HRR (< 2 kW), `null` = never |
+| `reignited_s` | first sample back above 50 % (> 10 kW) after that, `null` = stayed out. Present only when `t_out` is not null |
+| `mean_hrr_after_discharge_kw` | mean HRR from discharge start to fire end (60-330 s) |
+| `flame_base_min_o2`, `flame_base_max_agent` | at the flame base probe, discharge start to discharge end + 10 s |
+| `<crew>_max_agent`, `<crew>_max_co2`, `<crew>_min_o2` | whole run, crew probes `core_hatch, module_center, soyuz_hatch`. `max_co2` includes agent CO2 in CO2 runs |
+
+Derived metrics (added by `export.py`, `add_derived`, to every **done** run; a missing key means
+the run is not done; show "-"). Window = the 60 s after discharge start. Control = `ext_control`
+of the same atmosphere, else the cabin `ext_control`, else none:
+
+| Key | Meaning |
+|---|---|
+| `outcome` | `"out"` (Put out) \| `"relit"` (Knocked down, re-lit) \| `"reduced"` (Reduced) \| `"none"` (No effect) \| `null` (run has no discharge) |
+| `knockdown_mean_hrr_kw` | mean HRR over [start, start + 60 s], from `series.hrr` (time-weighted) |
+| `knockdown_pct` | `1 - knockdown_mean / control mean in the same window`, clipped to 0..1; `null` without a control |
+| `min_hrr_after_discharge_kw` | lowest HRR sample from discharge start to fire end |
+| `crew_co2_excess` | `core_hatch_max_co2` minus the control's (the fire's own CO2 removed); `null` without a control |
+
+Outcome rules, in this order: `out` if `t_out_after_discharge_s` is set and `reignited_s` is null;
+`relit` if both are set; `reduced` if `knockdown_pct >= 0.2`; otherwise `none`. Gate run
+(`ext_P1_CO2_q20`): `relit`, `knockdown_pct` 0.26, minimum 1.8 kW, so a short CO2 burst knocks the
+fire down but the oxygen candle's jet re-lights it, as Mir's crew saw.
+
+One run from the mock (synthetic numbers; `series` cut to 3 of 40 points):
+
+```json
+{"id": "ext_P1_CO2_q20", "label": "P1 co-flow ring · CO2 · 20 L/s", "group": "extinguisher",
+ "params": {"atmosphere": "cabin", "o2": 0.21, "p_kpa": 101.325, "fan_on": true, "fan_flow_m3_s": 0.1,
+            "hrr_kw": 20, "burn_s": 300, "t_end_s": 360,
+            "ext": {"position": "P1", "agent": "CO2", "flow_l_s": 20, "start_s": 60, "duration_s": 20}},
+ "status": "done",
+ "metrics": {"completed": true, "t_last_s": 360.0, "peak_hrr_kw": 21.2,
+   "soyuz_hatch_vis_below_3m_s": null, "soyuz_hatch_min_vis_m": 24.84, "soyuz_hatch_max_temp_c": 25.4, "soyuz_hatch_max_co_ppm": 11.0,
+   "core_hatch_vis_below_3m_s": null, "core_hatch_min_vis_m": 24.62, "core_hatch_max_temp_c": 25.5, "core_hatch_max_co_ppm": 12.0,
+   "module_center_vis_below_3m_s": null, "module_center_min_vis_m": 18.2, "module_center_max_temp_c": 32.0, "module_center_max_co_ppm": 38.0,
+   "opposite_wall_vis_below_3m_s": null, "opposite_wall_min_vis_m": 17.02, "opposite_wall_max_temp_c": 33.5, "opposite_wall_max_co_ppm": 45.0,
+   "soyuz_om_vis_below_3m_s": null, "soyuz_om_min_vis_m": 26.37, "soyuz_om_max_temp_c": 25.1, "soyuz_om_max_co_ppm": 7.0,
+   "core_ro_vis_below_3m_s": null, "core_ro_min_vis_m": 27.01, "core_ro_max_temp_c": 25.0, "core_ro_max_co_ppm": 6.0,
+   "position": "P1", "agent": "CO2", "flow": "q20", "agent_kg": 0.72,
+   "t_out_after_discharge_s": 4.0, "reignited_s": null, "mean_hrr_after_discharge_kw": 0.3,
+   "flame_base_min_o2": 0.096, "flame_base_max_agent": 0.4,
+   "core_hatch_max_agent": 0.0019, "core_hatch_max_co2": 0.0025, "core_hatch_min_o2": 0.2056,
+   "module_center_max_agent": 0.006, "module_center_max_co2": 0.0066, "module_center_min_o2": 0.2047,
+   "soyuz_hatch_max_agent": 0.0018, "soyuz_hatch_max_co2": 0.0024, "soyuz_hatch_min_o2": 0.2056},
+ "series": {"hrr": [[0.0, 0.0], [9.2, 0.0], [18.5, 0.0]]},
+ "flow": null}
+```
+
+The mock says this run goes out in 4 s and stays out. **The real run does not** (section 8).
+Design the card for all three outcome classes. Seven mock runs show re-ignition (e.g.
+`ext_P5_CO2_q20`, `ext_P1_CO2_q6`) if you need one to test with.
+
+## 4. HTTP routes
+
+Mounted in the main app (`rag/server.py`) and in the standalone dev server. All `/api/sim/*`
+responses carry `X-Sim-Mock: 1` when serving synthetic data. Bad values give 400 with a message
+that says what is allowed. Unknown query keys are a 400, not ignored.
+
+| Route | Returns |
+|---|---|
+| `GET /api/sim/library` | whole index.json (about 80 KB in the mock) |
+| `GET /api/sim/run/{id}` | one run with `series`; 404 if unknown |
+| `POST /api/sim/recommend` | `{question, settings}` → a proposed sweep (`source`, `rationale`, `factors`, `evidence`, `note`); see `rag/sim_routes.py` |
+| `GET /api/sim/nearest?<factors>` | `{run, match, distance, differences, mock}` (run without `series`) |
+| `POST /api/sim/sweep` | body `{"factors": {factor: [levels]}}` → `{rows, missing, columns}` |
+| `GET /mir/viewer/` | the 3-D viewer (`/mir/viewer` redirects, query kept) |
+| `GET /mir/viewer/flow/{name}` | flow files for the viewer |
+| `GET /mir/flyin` | fly-in page; 404 if the bundle has none |
+| `GET /mir/main` | `rag/static/mir/main.html` if it exists, else 307 → `/mir/viewer/?embed=1` |
+
+Factor keys (query string for nearest, keys of `factors` for sweep):
+
+| Key | Values |
+|---|---|
+| `atmosphere` | `cabin` \| `moon` |
+| `fan_on` | `true` \| `false` |
+| `hrr_kw` | number > 0 (library: 20, 40) |
+| `ext_position` | `none` \| `P1`..`P6` (JSON `null` also works in sweep) |
+| `ext_agent` | `CO2` \| `N2` \| `He` (case-insensitive) |
+| `ext_flow_l_s` | number > 0 (library: 2, 6, 20, 60) |
+| `discharge_start_s` | number >= 0 (library: 60, 150) |
+
+### nearest
+
+```bash
+curl -s 'localhost:8010/api/sim/nearest?ext_position=P3&ext_agent=N2&ext_flow_l_s=6'
+```
+```json
+{"run": {"id": "ext_P3_CO2_q20", "label": "P3 floor · CO2 · 20 L/s", "group": "extinguisher", "params": {...}, "status": "done", "metrics": {...}, "flow": null},
+ "match": "nearest", "distance": 8.473931,
+ "differences": [{"factor": "ext_agent", "asked": "N2", "got": "CO2"},
+                 {"factor": "ext_flow_l_s", "asked": 6, "got": 20}],
+ "mock": true}
+```
+
+Rules (from `library.nearest`), so the UI is not surprised:
+- Only `done` runs are candidates (`running`, `failed` and `pending` are treated alike: skipped).
+- A factor you leave out is free. No `ext_*` key at all means "no extinguisher".
+- Atmosphere is matched first; the other atmosphere is used only if none matches.
+- Distance: extinguisher on/off 100, position 10, agent 5, flow 2 x |log2 ratio|, fan 4,
+  fire size 2 per 20 kW, discharge start 1.
+- When an extinguisher is asked, ties go to the plain run over the stage-3 variants
+  (`_fan_off`, `_late`, `_hrr40`, `_moon`).
+- No-extinguisher query ties go to `ext_control` over `baseline`. So `GET /api/sim/nearest` with
+  no query returns `ext_control` (360 s, extinction on), not `baseline` (600 s). Send
+  `hrr_kw`/`fan_on` and pick `baseline` yourself if the Main page wants the 600 s smoke run.
+
+More examples (mock):
+
+| Query | Run | match |
+|---|---|---|
+| (none) | `ext_control` | exact |
+| `ext_position=P1&ext_agent=CO2&ext_flow_l_s=20&fan_on=false` | `ext_P1_CO2_q20_fan_off` | exact |
+| `atmosphere=moon&ext_position=P3` | `ext_P1_CO2_q20_moon` | nearest (position) |
+| `ext_position=P4&ext_agent=He&ext_flow_l_s=60&hrr_kw=40` | `ext_P4_CO2_q20` | nearest (agent, flow, hrr) |
+| `ext_position=P7` | 400 `ext_position must be none or one of P1, ..., P6` | |
+
+### sweep
+
+```bash
+curl -s -X POST localhost:8010/api/sim/sweep -H 'content-type: application/json' -d '{"factors": {
+  "atmosphere": ["cabin"], "fan_on": [true], "hrr_kw": [20], "discharge_start_s": [60],
+  "ext_position": ["P1", "P2"], "ext_agent": ["CO2", "N2", "He"], "ext_flow_l_s": [2, 6, 20, 60]}}'
+```
+```json
+{"rows": [{"id": "ext_P1_CO2_q2", "label": "P1 co-flow ring · CO2 · 2 L/s", "params": {...}, "metrics": {...}, "status": "done"}, "... 24 rows"],
+ "missing": [],
+ "columns": ["outcome", "knockdown_pct", "min_hrr_after_discharge_kw", "crew_co2_excess",
+             "t_out_after_discharge_s", "reignited_s", "mean_hrr_after_discharge_kw", "agent_kg",
+             "flame_base_min_o2", "flame_base_max_agent", "core_hatch_max_co2", "core_hatch_min_o2",
+             "module_center_vis_below_3m_s", "soyuz_hatch_min_vis_m", "peak_hrr_kw"]}
+```
+
+- Rows are runs of **any status** whose value of every listed factor is one of its levels, in
+  level order. Check `status` per row.
+- **Pin every factor you do not vary.** A factor left out is free, so
+  `{"ext_position": ["P1","P2"], "ext_agent": ["CO2"]}` returns 12 rows: all four flows plus the
+  fan-off, late, 40 kW and Moon variants of P1.
+- `missing` = level combinations with no run, e.g. `{"ext_position": ["P3"], "ext_agent": ["N2"]}`
+  → `rows: []`, `missing: [{"ext_position": "P3", "ext_agent": "N2"}]`. Show these as empty cells.
+  A combination of `ext_position: none` with any other `ext_*` level is always missing.
+- Each factor: non-empty list, at most 32 levels. Body keys other than `factors` are a 400.
+- Rows have no `series`. Fetch `/api/sim/run/{id}` for HRR curves.
+
+## 5. Viewer embed
+
+URL: `/mir/viewer/?embed=1&scenario=<id>&q=temp|smoke|both`
+
+| Param | Effect |
+|---|---|
+| `embed=1` | 3-D view only: side panel collapsed, its toggle hidden |
+| `scenario=<id>` | run to show first, if it has 3-D results |
+| `q` | iso-surfaces shown: `temp` (60 C, 200 C), `smoke` (visibility 3 m, 10 m), `both` |
+
+postMessage API:
+
+| Direction | Message |
+|---|---|
+| parent → viewer | `{type: 'mir:setScenario', id}` (only ids with 3-D results; earlier ones are queued until the viewer is ready) |
+| parent → viewer | `{type: 'mir:highlight', position: 'P3'}` or `position: null` |
+| parent → viewer | `{type: 'mir:setQuantity', q: 'temp'\|'smoke'\|'both'}` |
+| viewer → parent | `{type: 'mir:ready', scenarios: [ids with 3-D], positions: ['P1',...]}` |
+| viewer → parent | `{type: 'mir:loaded', id, frames}` |
+| viewer → parent | `{type: 'mir:pick', position}` (user clicked a nozzle) |
+
+- The viewer accepts messages only from its parent window, with a known `type`.
+- `scenarios` in `mir:ready` is `[]` when the bundle has no flow files (the mock has none, every
+  `run.flow` is `null`). Then `mir:setScenario` does nothing; show "no 3-D results for this run".
+- The viewer's own side-panel charts use the results baked in at build time, not the API.
+
+```html
+<iframe id="mir" src="/mir/viewer/?embed=1&scenario=ext_control&q=smoke"
+        style="width:100%;height:480px;border:0" title="Kvant-1 3-D view"></iframe>
+<script>
+const mir = document.getElementById('mir');
+const send = m => mir.contentWindow.postMessage(m, location.origin);   // viewer origin
+let has3d = [];
+window.addEventListener('message', e => {
+  if (e.source !== mir.contentWindow || !e.data) return;
+  const d = e.data;
+  if (d.type === 'mir:ready') has3d = d.scenarios;                     // [] in the mock
+  if (d.type === 'mir:loaded') console.log('showing', d.id, d.frames, 'frames');
+  if (d.type === 'mir:pick') setPositionKnob(d.position);               // your handler
+});
+function showRun(run) { if (run.flow && has3d.includes(run.id)) send({ type: 'mir:setScenario', id: run.id }); }
+function highlight(p) { send({ type: 'mir:highlight', position: p || null }); }
+</script>
+```
+
+## 6. Fly-in
+
+`/mir/flyin?next=<url>`: 16 s camera flight from Mir's exterior into Kvant-1. "Enter Kvant-1" and
+"Skip" go to `next`, default `/mir/main`.
+
+- `next` must be same-origin (a path like `/mir/main?env=moon` or a full URL on this origin).
+  Checked with `new URL(next, location.href)`: http(s) only, `origin` equal to this page's, and no
+  control characters or backslashes in the raw value. Anything else (`//evil.com`, `/\t/evil.com`,
+  `javascript:`, another host) falls back to `/mir/main`.
+- It navigates the top window when it can, and posts `{type: 'mir:flyinDone'}` to the parent
+  first when framed.
+- Other params: `autoplay`, `nav=0` (hide buttons), `title=0`.
+- Needs internet (three.js from cdn.jsdelivr.net) and is 9.6 MB, so link to it rather than
+  preloading it.
+
+## 7. Knobs and what is in the library
+
+| Knob | Levels | Notes |
+|---|---|---|
+| Atmosphere | `cabin` 21 % O2, 101.3 kPa; `moon` 30 % O2, 70.3 kPa | Moon is a what-if: extinction temp and AIT were calibrated at cabin conditions |
+| Position | P1-P6 | below |
+| Agent | CO2 (44 g/mol), N2 (28), He (4) | |
+| Flow | 2, 6, 20, 60 L/s (at 25 C, 1 atm) | flame air demand is 5.8 L/s; 60 L/s = 60 % of the cabin fan |
+| Fan | on (0.1 m3/s) / off | |
+| Fire size | 20 / 40 kW | |
+| Discharge start | 60 s (30 s after ignition) / 150 s ("late") | duration 20 s, 1 s valve ramp |
+| Burn length | 300 s; 90 s and 14 min classic runs only | |
+
+Positions (`index.positions`):
+
+| Id | Label | Blows | Where |
+|---|---|---|---|
+| P1 | co-flow ring | -y | 10 cm ring around the TGK unit, along the flame jet |
+| P2 | upstream bracket | +x | 0.5 m upstream (fan side), across the jet base with the fan flow |
+| P3 | floor | +z | floor panel in front of the TGK face, up across the jet base |
+| P4 | opposed | +y | opposite panel, back into the flame jet |
+| P5 | downstream bracket | -x | 0.5 m downstream, against the fan flow |
+| P6 | fan duct | +x | beside the cabin-fan duct at the core hatch, carried by the fan |
+
+Agent mass per 20 s burst (`agent_kg`, cabin):
+
+| L/s | CO2 | N2 | He |
+|---|---|---|---|
+| 2 | 0.072 | 0.046 | 0.007 |
+| 6 | 0.216 | 0.137 | 0.020 |
+| 20 | 0.720 | 0.458 | 0.065 |
+| 60 | 2.159 | 1.374 | 0.196 |
+
+Moon, CO2 20 L/s: 0.499 kg (lower pressure).
+
+Combinations in the library (39 runs):
+
+| Stage | Runs | Count | Real status (Sun 15 Nov 00:30) |
+|---|---|---|---|
+| Classic | baseline, fan_off, short_90s, long_14min, hrr_40kw | 5 | not in `runs/` now, so `pending` in a real export; no extinction model |
+| Moon | moon_base | 1 | pending |
+| 0 | ext_control (extinction on, no discharge) | 1 | **done** (AIT 200 C) |
+| 1 | P1-P6 × CO2 × 20 L/s | 6 | P1 **done**; P2-P6 running now |
+| 2 | P1, P2 × CO2, N2, He × 2, 6, 20, 60 L/s | 24 (22 new) | pending |
+| 3 | P1 · CO2 · 20 L/s + fan off / late / 40 kW / moon | 4 | pending |
+
+- **Stage 2 positions are provisional.** P1 and P2 are the design's guesses; they will be replaced
+  by the best two stage-1 positions once the post-AIT stage-1 runs finish. The stage 3 base
+  (P1 CO2 20 L/s) is provisional too. Build from `index.factors` and `index.runs`, never hard-code
+  P1/P2.
+- **Stage-1 data from before the AIT fix is invalid for extinction.** Those runs (Sat 14 Nov, before
+  the auto-ignition temperature was set) used FDS's default AIT, so every extinguished cell lit
+  again as soon as the agent passed. They are being replaced by tonight's reruns. Any run whose
+  `runs/<id>/*.fds` lacks `AUTO_IGNITION_TEMPERATURE=200` must not be shown as an extinction
+  result. The index has no field for this yet.
+
+## 8. Tonight's gate run (Sun 15 Nov 00:30, AIT 200 C)
+
+| Run | HRR | probes.py metrics |
+|---|---|---|
+| `ext_control` | ~19 kW to 335 s (mean 19.3 kW over 60-330 s) | `t_out` null |
+| `ext_P1_CO2_q20` | ~20 kW cut to 9-12 kW during and just after the 20 s discharge (60-80 s), minimum 1.8 kW; the 480 C candle jet re-lit it by ~100 s | `t_out_after_discharge_s` 20.5, `reignited_s` 32.5, mean 18.4 kW |
+
+- This matches the real crew, who could not put the fire out. **"Knocked down then re-lit" is a
+  real outcome class**, and for P1 at 20 L/s it is the main one.
+- `t_out` came from two HRR samples (about 2.5 s, 80-82 s) below 2 kW. Treat `t_out` without `reignited_s` as
+  "out", and `t_out` with `reignited_s` as a knock-down, not an extinction.
+- `mean_hrr_after_discharge_kw` hardly moves (18.4 vs 19.3 kW) because the window runs to 330 s.
+  The 60-120 s mean separates the two (14.1 vs 19.3 kW); compute it from `series.hrr`.
+
+## 9. Suggested metrics for a run card and the DoE table
+
+| Metric | How | Source |
+|---|---|---|
+| Outcome | **out in N s**: `t_out_after_discharge_s` set, `reignited_s` null. **knocked down then re-lit**: both set, or min HRR during discharge < 50 % of control. **not affected**: neither | metrics + `series.hrr` |
+| Mean HRR after discharge | vs ~19 kW no-discharge control (`ext_control`); also the 60-120 s mean from the series | `mean_hrr_after_discharge_kw`, `series.hrr` |
+| Min HRR during discharge | min of `series.hrr` over `start_s` .. `start_s + duration_s + 10` | `/api/sim/run/{id}` (sweep rows have no series) |
+| Agent used | kg | `agent_kg` |
+| Flame base vs FLEX limits | `flame_base_min_o2`, `flame_base_max_agent` against the PSI-69 limits below | metrics |
+| Crew line | `core_hatch_max_co2` minus control's, `core_hatch_min_o2` minus control's (control subtraction removes the fire's own CO2) | metrics of the run and of `ext_control` |
+| Soyuz hatch | pass = `soyuz_hatch_vis_below_3m_s` null (never below 3 m visibility); show `soyuz_hatch_min_vis_m` | metrics |
+
+- Compare extinguisher runs with `ext_control` (same 360 s, same extinction model), not with
+  `baseline` (600 s, no extinction model). Smoke metrics of a 360 s run cover only 30 s after the
+  fire ends.
+- The `late` variant discharges at 150 s, so its HRR window differs from the control's.
+
+FLEX oxidizer limits (PSI-69 table, 1 atm, from `conditions.json`):
+
+| Agent | Still burning at |
+|---|---|
+| CO2 | heptane at X_O2 0.17 with 20 % CO2; methanol at 0.14 with 36 % CO2 |
+| N2 | heptane down to X_O2 0.13; methanol to 0.12 |
+| He | heptane at X_O2 0.16 with 25 % He; methanol at 0.13 with 40 % He |
+
+A flame-base O2 well below these limits that still shows a burning fire means the jet is
+re-lighting it (section 8), not that the limit is wrong.
+
+## 10. Develop against the mock
+
+```bash
+cd willowisp
+.venv/bin/python -m rag.sim_routes --port 8010     # only the sim routes, no RAG stack, no API keys
+curl -si localhost:8010/api/sim/nearest | head -5   # x-sim-mock: 1
+```
+
+- With no `data/sim/index.json` (and no `WILLOWISP_SIM_DIR`) you get the mock: 39 runs, all
+  `done`, synthetic numbers, no 3-D flow files.
+- `/mir/viewer/` works only after `python simulation/mir/viewer/build.py` (needs
+  `simulation/mir/geometry/cad/scene.json`, which is in the repo).
+- **The standalone server sends no CORS headers.** A page served from another port cannot call
+  `/api/sim/*` (POST preflight gets 405). Either put your page in `rag/static/` and run the full
+  app, or proxy `/api` and `/mir` to port 8010 from your dev server.
+- The Main page lives at `rag/static/mir/main.html` (served at `/mir/main`). Relative URLs in it
+  resolve under `/mir/`, so reference assets as `/static/<name>` (top-level files in `rag/static/`).
+- Tests: `.venv/bin/python -m pytest rag/test_sim_routes.py simulation/mir/tests/test_library.py`.
+
+## 11. Proposed `recommend_experiment` tool (not implemented)
+
+For Hyungju to add in `rag/chat.py` next to the other tools. Claude proposes a sweep; the app sends
+`input.factors` unchanged as the body of `POST /api/sim/sweep` and shows the result in the DoE
+view. Build the enums from `index.factors` at request time so Claude can only pick levels that
+exist (shown here with the full library).
+
+```json
+{
+  "name": "recommend_experiment",
+  "description": "Propose the next comparison to look at in the precomputed Mir Kvant-1 FDS run library. Choose only from the listed levels; every factor you do not vary must be pinned to one level. The app runs it as a sweep over existing runs (nothing new is simulated) and shows a DoE table.",
+  "input_schema": {
+    "type": "object", "additionalProperties": false,
+    "required": ["question", "factors", "rationale"],
+    "properties": {
+      "question": {"type": "string", "description": "What the comparison answers, one sentence"},
+      "rationale": {"type": "string", "description": "Why these levels, two sentences at most"},
+      "factors": {
+        "type": "object", "additionalProperties": false,
+        "required": ["atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s"],
+        "properties": {
+          "atmosphere":        {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["cabin", "moon"]}},
+          "fan_on":            {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "boolean"}},
+          "hrr_kw":            {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": [20, 40]}},
+          "ext_position":      {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["none", "P1", "P2", "P3", "P4", "P5", "P6"]}},
+          "ext_agent":         {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["CO2", "N2", "He"]}},
+          "ext_flow_l_s":      {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": [2, 6, 20, 60]}},
+          "discharge_start_s": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": [60, 150]}}
+        }
+      }
+    }
+  }
+}
+```
+
+- Output: `{"factors": input.factors}` → `POST /api/sim/sweep`. Do not forward `question` or
+  `rationale`: the route rejects body keys other than `factors`.
+- Tool result back to Claude: row count, `missing`, and per row `id`, `status` and the outcome
+  metrics of section 9. Tell Claude when `mock` is true.
+- The library is not a full factorial (section 7). Expect `missing`; the tool result should list it
+  so Claude can say "not in the library" instead of inventing numbers.
+- Context to send with the question:
+  - current Main settings (the query sent to `/api/sim/nearest`) and its result's `run.id`,
+    `match` and `differences`;
+  - `index.factors`, `index.positions` (labels) and the run ids with `status`;
+  - sections 7 and 8 of this file (provisional stage 2, invalid pre-AIT stage 1, the re-light finding).
+
+## 12. Known gaps tonight
+
+| Gap | Effect | Fix (owner Eric unless noted) |
+|---|---|---|
+| No CORS on the standalone server | cross-origin dev pages cannot fetch | add `CORSMiddleware` for localhost origins in `make_app()`, or use a proxy |
+| No AIT/validity flag per run | a pre-AIT result would look like a valid extinction run | export `ait_c` from `runs/<id>/*.fds` into `params` |
+| `t_out` from any HRR sample below 2 kW | a 2-3 s dip reads as "out" (the `outcome` rule uses `reignited_s` to catch this as `relit`) | smooth HRR (5 s mean) in probes.py |
+| Bundle not in git | prod shows mock data, `/mir/viewer/` and `/mir/flyin` 404 until a bundle is copied in | agree with Hyungju where prod runs and how `data/sim` gets there |

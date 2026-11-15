@@ -1,0 +1,744 @@
+"""HTTP routes for the Mir Kvant-1 fire simulation library (FDS runs, viewer, fly-in page).
+
+Mounted into the main app by rag/server.py (`app.include_router(sim_router)`), or run alone:
+
+    python -m rag.sim_routes [--host 127.0.0.1] [--port 8010]   # only these routes, no RAG stack
+
+Data
+  The bundle directory is $WILLOWISP_SIM_DIR, else <repo>/data/sim (built by
+  simulation/mir/library/export.py):
+      <dir>/index.json                      run library, schema "willowisp.mir.library/1"
+      <dir>/viewer/index.html               built 3-D viewer
+      <dir>/viewer/flow/index.json, flow_<id>.b64.txt
+      <dir>/flyin.html                      fly-in page
+  If <dir>/index.json is missing, the mock library simulation/mir/library/mock/index.json is
+  served instead and every /api/sim response carries the header `X-Sim-Mock: 1` (also set when
+  the index itself says "mock": true). index.json is re-read whenever its mtime or size changes.
+  Lookups (nearest, sweep) come from simulation/mir/library/library.py, loaded by file path.
+
+Routes
+  GET  /api/sim/library            the whole index.json
+  GET  /api/sim/run/{id}           one run including "series" (404 if unknown)
+  GET  /api/sim/nearest            ?atmosphere=cabin|moon &fan_on=true|false &hrr_kw=<kW>
+                                   &ext_position=none|P1..P6 &ext_agent=CO2|N2|He
+                                   &ext_flow_l_s=<L/s> &discharge_start_s=<s>   (all optional)
+                                   -> {"run", "match": "exact"|"nearest", "distance",
+                                       "differences": [{"factor","asked","got"}], "mock"}
+  POST /api/sim/sweep              {"factors": {"ext_agent": ["CO2","N2"], "ext_flow_l_s": [2,20], ...}}
+                                   -> {"rows", "missing" (first 200), "missing_count", "columns"};
+                                   400 if the level counts multiply to more than 2048
+  POST /api/sim/recommend          {"question": str, "settings": {env, fan_on, hrr_kw, ext}}
+                                   -> {"source": "claude"|"rules", "rationale", "factors",
+                                       "evidence": [{"psi","text"}], "note"}
+  GET  /mir/viewer                 307 -> /mir/viewer/ (query string kept)
+  GET  /mir/viewer/                the viewer: <dir>/viewer/index.html, else
+                                   simulation/mir/viewer/dist/index.html, else 404
+                                   (URL params: embed=1, scenario=<id>, q=temp|smoke|both)
+  GET  /mir/viewer/flow/{name}     a flow file next to that viewer; name must match
+                                   ^[A-Za-z0-9_.-]+\\.(b64\\.txt|json)$
+  GET  /mir/flyin                  <dir>/flyin.html (404 if absent; URL param next=<url>)
+  GET  /mir/main                   rag/static/mir/main.html if present, else 307 -> /mir/viewer/?embed=1
+
+  Bad query values give 400 with a message saying what is allowed. HTML is sent with
+  Cache-Control: no-cache, flow files with max-age=3600.
+"""
+import argparse
+import importlib.util
+import json
+import math
+import os
+import re
+import sys
+import threading
+import time
+import logging
+from collections import defaultdict, deque
+from pathlib import Path
+
+from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
+
+log = logging.getLogger("willowisp.sim")
+
+ROOT = Path(__file__).resolve().parent.parent
+MIR = ROOT / "simulation" / "mir"
+LIBRARY_PY = MIR / "library" / "library.py"
+MOCK_INDEX = MIR / "library" / "mock" / "index.json"
+DIST_VIEWER = MIR / "viewer" / "dist"
+STATIC_DIR = ROOT / "rag" / "static"
+MAIN_HTML = STATIC_DIR / "mir_main.html"
+PAGES = {"": "mir_start.html", "main": "mir_main.html", "doe": "mir_doe.html"}
+
+FLOW_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.(b64\.txt|json)$")
+RUN_ID = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+AGENTS = ("CO2", "N2", "He")
+ATMOSPHERES = ("cabin", "moon")
+QUERY_KEYS = ("atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent",
+              "ext_flow_l_s", "discharge_start_s")
+MAX_LEVELS = 32
+MAX_SWEEP_COMBOS = 2048     # product of level counts accepted by /api/sim/sweep
+MAX_MISSING = 200           # entries of "missing" returned (the full count is "missing_count")
+MAX_RECOMMEND_RUNS = 24     # runs a recommended sweep may ask for
+RECOMMEND_MODEL = "claude-sonnet-5-5"
+RECOMMEND_TIMEOUT_S = 25
+RECOMMEND_PER_HOUR = int(os.environ.get("WILLOWISP_RECOMMEND_PER_HOUR", "20"))
+NONE_WORDS = ("", "none", "null", "off")
+NO_CACHE = {"Cache-Control": "no-cache"}
+FLOW_CACHE = {"Cache-Control": "public, max-age=3600"}
+
+class SimJSON(JSONResponse):
+    """JSONResponse that turns NaN/inf (json.loads accepts them) into null instead of failing."""
+
+    def render(self, content) -> bytes:
+        try:
+            return json.dumps(content, ensure_ascii=False, allow_nan=False,
+                              separators=(",", ":")).encode("utf-8")
+        except ValueError:
+            return json.dumps(_finite(content), ensure_ascii=False,
+                              separators=(",", ":")).encode("utf-8")
+
+
+def _finite(x):
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_finite(v) for v in x]
+    return x
+
+
+router = APIRouter()
+_lock = threading.Lock()
+_index_cache: dict = {}   # path -> (mtime_ns, size, data)
+_lib_cache: dict = {}     # "mod" -> (mtime_ns, module)
+
+
+# ---------------------------------------------------------------- data access
+
+def _rel(p: Path) -> str:
+    """Repo-relative path for messages; never an absolute server path."""
+    try:
+        return str(p.relative_to(ROOT))
+    except ValueError:
+        return f"<sim bundle>/{p.name}"
+
+
+def bundle_dir() -> Path:
+    env = os.environ.get("WILLOWISP_SIM_DIR")
+    return Path(env).expanduser() if env else ROOT / "data" / "sim"
+
+
+def _index_path() -> tuple[Path, bool]:
+    """(path of the index.json to serve, served-from-mock)."""
+    p = bundle_dir() / "index.json"
+    if p.is_file():
+        return p, False
+    return MOCK_INDEX, True
+
+
+def _library():
+    """simulation/mir/library/library.py as a module (re-imported if the file changes), or None."""
+    try:
+        mtime = LIBRARY_PY.stat().st_mtime_ns
+    except OSError:
+        return None
+    with _lock:
+        hit = _lib_cache.get("mod")
+        if hit and hit[0] == mtime:
+            return hit[1]
+        name = "willowisp_mir_library"
+        spec = importlib.util.spec_from_file_location(name, LIBRARY_PY)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        _lib_cache["mod"] = (mtime, mod)
+        return mod
+
+
+def _require_library():
+    try:
+        lib = _library()
+    except Exception as e:  # a half-written library.py should not take the app down
+        log.error("simulation library failed to import: %s: %s", type(e).__name__, e)
+        raise HTTPException(503, f"simulation library failed to import ({type(e).__name__}); see the server log")
+    if lib is None:
+        raise HTTPException(503, f"simulation library not found at {_rel(LIBRARY_PY)}")
+    return lib
+
+
+def load_index() -> tuple[dict, bool]:
+    """(index dict, mock flag). Cached until the file's mtime or size changes."""
+    path, mock = _index_path()
+    try:
+        st = path.stat()
+    except OSError:
+        log.error("no simulation library: neither %s nor %s exists", bundle_dir() / "index.json", MOCK_INDEX)
+        raise HTTPException(503, "no simulation library: no index.json in the sim bundle "
+                                 f"and no mock at {_rel(MOCK_INDEX)}")
+    key = str(path)
+    with _lock:
+        hit = _index_cache.get(key)
+        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+            data = hit[2]
+        else:
+            data = None
+    if data is None:
+        try:
+            lib = _library()
+        except Exception:
+            lib = None
+        try:
+            data = lib.load_index(path) if lib is not None and hasattr(lib, "load_index") \
+                else json.loads(path.read_text())
+        except (OSError, ValueError) as e:
+            log.error("simulation index %s unreadable: %s", path, e)
+            raise HTTPException(503, "simulation index unreadable; see the server log")
+        with _lock:
+            _index_cache[key] = (st.st_mtime_ns, st.st_size, data)
+    return data, mock or bool(data.get("mock"))
+
+
+def _mock_headers(mock: bool) -> dict:
+    return {"X-Sim-Mock": "1"} if mock else {}
+
+
+# ---------------------------------------------------------------- validation
+
+def _bad(msg: str):
+    raise HTTPException(400, msg)
+
+
+def _parse_bool(factor: str, v):
+    if isinstance(v, bool):
+        return v
+    s = str(v).strip().lower()
+    if s in ("true", "1", "yes", "on"):
+        return True
+    if s in ("false", "0", "no", "off"):
+        return False
+    _bad(f"{factor} must be true or false, got {v!r}")
+
+
+def _parse_number(factor: str, v, minimum: float, strict: bool):
+    if isinstance(v, bool):
+        _bad(f"{factor} must be a number, got {v!r}")
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        _bad(f"{factor} must be a number, got {v!r}")
+    if not math.isfinite(x) or x < minimum or (strict and x == minimum):
+        _bad(f"{factor} must be {'>' if strict else '>='} {minimum:g}, got {v!r}")
+    return int(x) if x.is_integer() else x
+
+
+def _parse_level(factor: str, v, index: dict):
+    """One query/sweep level, checked and canonicalised. Raises 400 on a bad value."""
+    if factor == "atmosphere":
+        allowed = sorted(set(ATMOSPHERES) | set(index.get("atmospheres", {})))
+        s = str(v).strip().lower() if v is not None else ""
+        if s not in allowed:
+            _bad(f"atmosphere must be one of {', '.join(allowed)}; got {v!r}")
+        return s
+    if factor == "fan_on":
+        return _parse_bool(factor, v)
+    if factor == "hrr_kw":
+        return _parse_number(factor, v, 0, strict=True)
+    if factor == "ext_flow_l_s":
+        return _parse_number(factor, v, 0, strict=True)
+    if factor == "discharge_start_s":
+        return _parse_number(factor, v, 0, strict=False)
+    if factor == "ext_position":
+        if v is None or str(v).strip().lower() in NONE_WORDS:
+            return None
+        positions = sorted(index.get("positions", {})) or [f"P{i}" for i in range(1, 7)]
+        s = str(v).strip().upper()
+        if s not in positions:
+            _bad(f"ext_position must be none or one of {', '.join(positions)}; got {v!r}")
+        return s
+    if factor == "ext_agent":
+        if v is None or str(v).strip().lower() in NONE_WORDS:
+            return None
+        allowed = list(AGENTS) + [a for a in index.get("factors", {}).get("ext_agent", [])
+                                  if isinstance(a, str) and a not in AGENTS]
+        by_lower = {a.lower(): a for a in allowed}
+        s = str(v).strip().lower() if v is not None else ""
+        if s not in by_lower:
+            _bad(f"ext_agent must be none or one of {', '.join(allowed)}; got {v!r}")
+        return by_lower[s]
+    _bad(f"unknown factor {factor!r}; allowed: {', '.join(QUERY_KEYS)}")
+
+
+# ---------------------------------------------------------------- API routes
+
+@router.get("/api/sim/library")
+def sim_library():
+    index, mock = load_index()
+    return SimJSON(index, headers=_mock_headers(mock))
+
+
+@router.get("/api/sim/run/{run_id}")
+def sim_run(run_id: str):
+    if not RUN_ID.match(run_id):
+        _bad("run id may only contain letters, digits, '_', '-' and '.'")
+    index, mock = load_index()
+    lib = _library_or_none()
+    if lib is not None and hasattr(lib, "get_run"):
+        run = lib.get_run(index, run_id)
+    else:
+        run = next((r for r in index.get("runs", []) if r.get("id") == run_id), None)
+    if run is None:
+        raise HTTPException(404, f"unknown run id {run_id!r}")
+    return SimJSON(run, headers=_mock_headers(mock))
+
+
+def _library_or_none():
+    try:
+        return _library()
+    except Exception:
+        return None
+
+
+@router.get("/api/sim/nearest")
+def sim_nearest(request: Request):
+    params = request.query_params
+    unknown = sorted(set(params) - set(QUERY_KEYS))
+    if unknown:
+        _bad(f"unknown parameter(s) {', '.join(unknown)}; allowed: {', '.join(QUERY_KEYS)}")
+    index, mock = load_index()
+    query = {}
+    for key in QUERY_KEYS:
+        values = [v for v in params.getlist(key) if v.strip() != ""]   # empty value = unspecified
+        if not values:
+            continue
+        if len(values) > 1:
+            _bad(f"{key} given more than once")
+        query[key] = _parse_level(key, values[0], index)
+    lib = _require_library()
+    try:
+        result = lib.nearest(index, query)
+    except (ValueError, KeyError, TypeError) as e:
+        _bad(f"query rejected by the library: {e}")
+    return SimJSON(result, headers=_mock_headers(mock))
+
+
+@router.post("/api/sim/sweep")
+def sim_sweep(body=Body(...)):
+    if not isinstance(body, dict) or not isinstance(body.get("factors"), dict):
+        _bad('body must be {"factors": {factor: [levels], ...}}')
+    extra = sorted(set(body) - {"factors"})
+    if extra:
+        _bad(f"unknown body key(s) {', '.join(extra)}; only \"factors\" is accepted")
+    index, mock = load_index()
+    factors = {}
+    for key, levels in body["factors"].items():
+        if key not in QUERY_KEYS:
+            _bad(f"unknown factor {key!r}; allowed: {', '.join(QUERY_KEYS)}")
+        if not isinstance(levels, list) or not levels:
+            _bad(f"factor {key} must be a non-empty list of levels")
+        if len(levels) > MAX_LEVELS:
+            _bad(f"factor {key} has {len(levels)} levels; at most {MAX_LEVELS}")
+        parsed = []
+        for lv in levels:
+            p = _parse_level(key, lv, index)
+            if p not in parsed:
+                parsed.append(p)
+        factors[key] = parsed
+    combos = math.prod(len(v) for v in factors.values())
+    if combos > MAX_SWEEP_COMBOS:
+        _bad(f"sweep has {combos} level combinations; at most {MAX_SWEEP_COMBOS}")
+    lib = _require_library()
+    try:
+        result = lib.sweep(index, factors)
+    except (ValueError, KeyError, TypeError) as e:
+        _bad(f"sweep rejected by the library: {e}")
+    missing = result.get("missing") or []
+    result = dict(result, missing_count=len(missing), missing=missing[:MAX_MISSING])
+    return SimJSON(result, headers=_mock_headers(mock))
+
+
+# ---------------------------------------------------------------- recommended sweep
+
+SWEEP_FACTORS = ("atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent",
+                 "ext_flow_l_s", "discharge_start_s")
+_rec_lock = threading.Lock()
+_rec_hits: dict[str, deque] = defaultdict(deque)
+_NO = object()
+
+EV_FLEX = {"psi": "PSI-69", "text": "FLEX tests: nitrogen is the most robust diluent per mole needed, "
+           "CO2 is the strongest per mole, helium the strongest per kg."}
+EV_BASS = {"psi": "PSI-26", "text": "BASS tests with an N2 jet: 18 tests, only 2 put the flame out "
+           "and 1 only partly, so a gas jet alone does not reliably end the fire."}
+EV_REACH = {"psi": "Stage-1 transport", "text": "Share of agent reaching the candle jet: P2 0.40, P5 0.36, "
+            "P1 0.24, P3 0.06, P4 0, P6 0. P6 floods the crew corridor instead."}
+EV_GATE = {"psi": "Stage-2 fire runs", "text": "CO2 at P1, 20 L/s knocks the fire from 20 kW to 1.8 kW, "
+           "but the 480 C candle jet re-lights it about 30 s later, as Mir's crew saw."}
+
+
+def _client_ip(request: Request) -> str:
+    cf = request.headers.get("cf-connecting-ip", "").strip()
+    if cf:
+        return cf
+    fwd = request.headers.get("x-forwarded-for", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
+def _allow_claude(ip: str) -> bool:
+    """Per-IP limit on Claude calls (RECOMMEND_PER_HOUR per hour); counts the call when allowed."""
+    now = time.time()
+    with _rec_lock:
+        dq = _rec_hits[ip]
+        while dq and now - dq[0] > 3600:
+            dq.popleft()
+        if len(dq) >= RECOMMEND_PER_HOUR:
+            return False
+        dq.append(now)
+        if len(_rec_hits) > 5000:   # drop idle visitors
+            for k in [k for k, v in _rec_hits.items() if not v]:
+                del _rec_hits[k]
+        return True
+
+
+def _factor_levels(index: dict) -> dict:
+    """Sweepable levels per factor from the index (the 'none' level of ext_position removed)."""
+    out = {}
+    for f in SWEEP_FACTORS:
+        lv = [v for v in (index.get("factors", {}).get(f) or []) if v is not None]
+        if lv:
+            out[f] = lv
+    return out
+
+
+def _canon_settings(settings) -> dict:
+    s = settings if isinstance(settings, dict) else {}
+    ext = s.get("ext") if isinstance(s.get("ext"), dict) else None
+    hrr = s.get("hrr_kw")
+    return {"env": "moon" if s.get("env") == "moon" else "mir",
+            "fan_on": s.get("fan_on") is not False,
+            "hrr_kw": hrr if isinstance(hrr, (int, float)) and not isinstance(hrr, bool) else 20,
+            "ext": ext}
+
+
+def _level_match(levels: list, v):
+    """The index level equal to v (ignoring int/float and case), or _NO."""
+    for lv in levels:
+        if isinstance(lv, bool) or isinstance(v, bool):
+            if lv is v:
+                return lv
+        elif isinstance(lv, (int, float)) and isinstance(v, (int, float)):
+            if math.isclose(lv, v, rel_tol=1e-9, abs_tol=1e-9):
+                return lv
+        elif isinstance(lv, str) and isinstance(v, str) and lv.lower() == v.strip().lower():
+            return lv
+    return _NO
+
+
+def _fit_budget(factors: dict) -> dict:
+    """Drop trailing levels of the largest factor until the run count is within the limit."""
+    factors = {f: list(v) for f, v in factors.items()}
+    while math.prod(len(v) for v in factors.values()) > MAX_RECOMMEND_RUNS and factors:
+        big = max(factors, key=lambda f: len(factors[f]))
+        if len(factors[big]) <= 1:
+            break
+        factors[big] = factors[big][:-1]
+    return factors
+
+
+def _rules_sweep(question: str, settings: dict, levels: dict) -> tuple[dict, str, list]:
+    """Deterministic fallback: (factors, rationale, evidence)."""
+    q = question.lower()
+    ext = settings["ext"] or {}
+    pos = ext.get("position") or "P2"
+
+    def has(*words):
+        return any(re.search(r"\b" + w, q) for w in words)
+
+    if has("agent", "gas", "co2", "n2", "nitrogen", "helium", r"he\b", "carbon"):
+        factors = {"ext_agent": levels.get("ext_agent", []), "ext_flow_l_s": levels.get("ext_flow_l_s", [])}
+        factors["ext_position"] = [pos] if pos in levels.get("ext_position", []) else levels.get("ext_position", [])[:1]
+        why = (f"Compare the gases (CO2, N2, helium) at several flow rates, all discharged at {pos}. "
+               "This shows which gas knocks the fire down hardest and whether it stays down.")
+        ev = [EV_FLEX, EV_GATE]
+    elif has("position", "where", "place", "nozzle", "location", "spot"):
+        factors = {"ext_position": levels.get("ext_position", [])}
+        why = ("Try the extinguisher at each position with the same gas and flow. "
+               "Where the nozzle sits decides how much agent reaches the candle jet.")
+        ev = [EV_REACH, EV_GATE]
+    elif has("fan", "vent", "ventilation", "airflow"):
+        factors = {"fan_on": levels.get("fan_on", [])}
+        why = "Run with the cabin fan on and off to see how ventilation carries the agent and the smoke."
+        ev = [EV_REACH, EV_BASS]
+    elif has("moon", "lunar"):
+        factors = {"atmosphere": levels.get("atmosphere", [])}
+        why = "Run the same fire and discharge in the Mir cabin and in the Moon Base atmosphere (more oxygen, lower pressure)."
+        ev = [EV_FLEX, EV_BASS]
+    elif has("late", "timing", "delay"):
+        factors = {"discharge_start_s": levels.get("discharge_start_s", [])}
+        why = "Start the discharge at different times to see how the growing fire changes the outcome."
+        ev = [EV_GATE, EV_FLEX]
+    else:
+        factors = {"ext_position": levels.get("ext_position", [])}
+        why = ("Try the extinguisher at each position with the same gas and flow. "
+               "Position changes the result more than the other settings.")
+        ev = [EV_REACH, EV_GATE]
+    factors = {f: v for f, v in factors.items() if v}
+    if not settings["ext"] and "ext_position" not in factors and factors and "ext_position" in levels:
+        # a discharge sweep needs a position even when the current settings have no extinguisher
+        factors["ext_position"] = [pos] if pos in levels["ext_position"] else levels["ext_position"][:1]
+    return _fit_budget(factors), why, ev
+
+
+def _validate_claude(out, levels: dict) -> tuple[dict, str, list]:
+    """Check the propose_sweep tool input against the index; ValueError if unusable."""
+    if not isinstance(out, dict) or not isinstance(out.get("factors"), dict) or not out["factors"]:
+        raise ValueError("no factors")
+    factors = {}
+    for f, vals in out["factors"].items():
+        if f not in levels:
+            raise ValueError(f"unknown factor {f}")
+        if not isinstance(vals, list) or not vals:
+            raise ValueError(f"empty levels for {f}")
+        got = []
+        for v in vals:
+            m = _level_match(levels[f], v)
+            if m is _NO:
+                raise ValueError(f"level {v!r} is not in the library for {f}")
+            if m not in got:
+                got.append(m)
+        factors[f] = got
+    if math.prod(len(v) for v in factors.values()) > MAX_RECOMMEND_RUNS:
+        raise ValueError("too many runs")
+    rationale = out.get("rationale")
+    if not isinstance(rationale, str) or not rationale.strip():
+        raise ValueError("no rationale")
+    rationale = " ".join(rationale.split())[:400]
+    evidence = []
+    evs = out.get("evidence")
+    for e in (evs if isinstance(evs, list) else [])[:3]:
+        if isinstance(e, dict) and isinstance(e.get("psi"), str) and isinstance(e.get("text"), str):
+            evidence.append({"psi": e["psi"].strip()[:40], "text": " ".join(e["text"].split())[:300]})
+    return factors, rationale, evidence
+
+
+def _claude_system(index: dict, levels: dict) -> str:
+    pos = "\n".join(f"  {k}: {v.get('label', k)} - {v.get('about', '')}"
+                    for k, v in sorted(index.get("positions", {}).items()))
+    done = [r.get("id") for r in index.get("runs", []) if r.get("status") == "done"][:60]
+    lv = "\n".join(f"  {f}: {json.dumps(v)}" for f, v in levels.items())
+    return (
+        "You plan a small design-of-experiments sweep for a fire simulation of the 1997 Mir Kvant-1 "
+        "oxygen-candle fire. Call propose_sweep with the factors worth varying and their levels. "
+        f"Use at most 3 factors and at most {MAX_RECOMMEND_RUNS} runs in total (product of level counts). "
+        "Every factor you do not list is held at the user's current setting. Use only the levels below.\n\n"
+        f"Factors and levels:\n{lv}\n\nExtinguisher positions:\n{pos}\n\n"
+        f"Runs already computed (the rest are not computed yet): {', '.join(map(str, done)) or 'none'}\n\n"
+        "Findings so far:\n"
+        "- Stage 1 transport, share of agent reaching the candle jet: P2 0.40, P5 0.36, P1 0.24, P3 0.06, "
+        "P4 0, P6 0. P6 floods the crew corridor.\n"
+        "- Gate run: CO2 at P1, 20 L/s knocks a 20 kW fire to 1.8 kW, then the 480 C candle jet re-lights it "
+        "about 30 s later (the oxygen candle keeps feeding the flame).\n"
+        "- FLEX (PSI-69) diluent limits: N2 is the most robust per mole needed, CO2 the strongest per mole, "
+        "helium the strongest per kg.\n"
+        "- BASS (PSI-26) N2-jet tests: 18 tests, 2 extinguished, 1 partial.\n\n"
+        "Write a rationale of at most 50 words in plain words, and 1 to 3 evidence items, each with a PSI "
+        "label (for example PSI-69) and one short sentence."
+    )
+
+
+def _claude_tool(levels: dict) -> dict:
+    props = {f: {"type": "array", "minItems": 1, "items": {"enum": v}} for f, v in levels.items()}
+    return {
+        "name": "propose_sweep",
+        "description": "Propose the factors and levels of a sweep of simulation runs.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "rationale": {"type": "string", "description": "At most 50 words, plain language."},
+                "factors": {"type": "object", "properties": props, "additionalProperties": False},
+                "evidence": {"type": "array", "maxItems": 3, "items": {
+                    "type": "object",
+                    "properties": {"psi": {"type": "string"}, "text": {"type": "string"}},
+                    "required": ["psi", "text"]}},
+            },
+            "required": ["rationale", "factors", "evidence"],
+        },
+    }
+
+
+def _ask_claude(question: str, settings: dict, index: dict, levels: dict):
+    """Raw tool input from Claude. anthropic is imported here so the module import stays light."""
+    import anthropic   # noqa: PLC0415
+    client = anthropic.Anthropic(timeout=RECOMMEND_TIMEOUT_S, max_retries=0)
+    ext = settings["ext"]
+    cur = (f"environment {settings['env']}, fan {'on' if settings['fan_on'] else 'off'}, "
+           f"fire {settings['hrr_kw']} kW, "
+           + (f"extinguisher {ext.get('position')} {ext.get('agent')} {ext.get('flow_l_s')} L/s "
+              f"at {ext.get('start_s')} s" if ext else "no extinguisher"))
+    msg = client.messages.create(
+        model=RECOMMEND_MODEL, max_tokens=1024, system=_claude_system(index, levels),
+        tools=[_claude_tool(levels)], tool_choice={"type": "tool", "name": "propose_sweep"},
+        messages=[{"role": "user", "content": f"Question: {question}\nCurrent settings: {cur}"}])
+    for block in msg.content:
+        if getattr(block, "type", None) == "tool_use" and getattr(block, "name", "") == "propose_sweep":
+            return block.input
+    raise ValueError("no tool call in the reply")
+
+
+@router.post("/api/sim/recommend")
+def sim_recommend(request: Request, body=Body(...)):
+    if not isinstance(body, dict):
+        _bad('body must be {"question": str, "settings": {...}}')
+    question = body.get("question")
+    if not isinstance(question, str) or not (1 <= len(question.strip()) <= 2000):
+        _bad("question must be a string of 1 to 2000 characters")
+    question = question.strip()
+    if body.get("settings") is not None and not isinstance(body["settings"], dict):
+        _bad("settings must be an object")
+    settings = _canon_settings(body.get("settings"))
+    index, mock = load_index()
+    levels = _factor_levels(index)
+    if not levels:
+        raise HTTPException(503, "the simulation library lists no factors")
+
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        note = "Suggested by built-in rules (no Claude key on this server)."
+    elif not _allow_claude(_client_ip(request)):
+        note = f"Suggested by built-in rules (limit of {RECOMMEND_PER_HOUR} Claude suggestions per hour reached)."
+    else:
+        try:
+            factors, rationale, evidence = _validate_claude(
+                _ask_claude(question, settings, index, levels), levels)
+            return SimJSON({"source": "claude", "rationale": rationale, "factors": factors,
+                            "evidence": evidence or [EV_GATE], "note": ""}, headers=_mock_headers(mock))
+        except Exception as e:   # no package, timeout, API error or an unusable answer: use the rules
+            log.warning("recommend: Claude unavailable, using rules: %s: %s", type(e).__name__, e)
+            note = "Suggested by built-in rules (Claude could not be used just now)."
+    factors, rationale, evidence = _rules_sweep(question, settings, levels)
+    return SimJSON({"source": "rules", "rationale": rationale, "factors": factors,
+                    "evidence": evidence, "note": note}, headers=_mock_headers(mock))
+
+
+# ---------------------------------------------------------------- pages and files
+
+def _viewer_dir() -> Path | None:
+    """Directory holding the viewer index.html to serve (bundle first, then the repo's dist)."""
+    for d in (bundle_dir() / "viewer", DIST_VIEWER):
+        if (d / "index.html").is_file():
+            return d
+    return None
+
+
+def _not_found(msg: str):
+    return PlainTextResponse(msg, status_code=404, headers=NO_CACHE)
+
+
+def _html(path: Path):
+    return FileResponse(path, media_type="text/html; charset=utf-8", headers=NO_CACHE)
+
+
+@router.get("/mir/viewer", include_in_schema=False)
+def mir_viewer_redirect(request: Request):
+    qs = request.url.query
+    return RedirectResponse("/mir/viewer/" + (f"?{qs}" if qs else ""), status_code=307)
+
+
+@router.get("/mir/viewer/")
+def mir_viewer():
+    d = _viewer_dir()
+    if d is None:
+        return _not_found(
+            "The Mir viewer has not been built yet. Build it with "
+            "`python simulation/mir/viewer/build.py` (-> simulation/mir/viewer/dist/index.html) "
+            "or export a bundle with simulation/mir/library/export.py into the sim bundle "
+            "directory (WILLOWISP_SIM_DIR, default data/sim).")
+    return _html(d / "index.html")
+
+
+@router.get("/mir/viewer/flow/{name}")
+def mir_viewer_flow(name: str):
+    if not FLOW_NAME.match(name):
+        return _not_found("not a flow file name")
+    d = _viewer_dir()
+    if d is None:
+        return _not_found("no viewer is built, so there are no flow files")
+    flow_dir = (d / "flow").resolve()
+    path = (flow_dir / name).resolve()
+    if path.parent != flow_dir or not path.is_file():
+        return _not_found(f"no flow file {name}")
+    media = "application/json" if name.endswith(".json") else "text/plain; charset=utf-8"
+    return FileResponse(path, media_type=media, headers=FLOW_CACHE)
+
+
+@router.get("/mir/flyin")
+def mir_flyin():
+    p = bundle_dir() / "flyin.html"
+    if not p.is_file():
+        log.warning("fly-in page missing: expected %s", p)
+        return _not_found(
+            "The fly-in page is not exported yet (flyin.html is missing from the sim bundle). "
+            "Run simulation/mir/library/export.py (or set WILLOWISP_SIM_DIR to a bundle that has flyin.html).")
+    return _html(p)
+
+
+@router.get("/mir/main")
+def mir_main():
+    if MAIN_HTML.is_file():
+        return _html(MAIN_HTML)
+    return RedirectResponse("/mir/viewer/?embed=1", status_code=307)
+
+
+@router.get("/mir")
+def mir_start():
+    return _page_or_404(PAGES[""])
+
+
+@router.get("/mir/doe")
+def mir_doe():
+    return _page_or_404(PAGES["doe"])
+
+
+def _page_or_404(name):
+    path = STATIC_DIR / name
+    if path.is_file():
+        return _html(path)
+    raise HTTPException(404, f"rag/static/{name} is not built yet")
+
+
+# ---------------------------------------------------------------- standalone
+
+def make_app():
+    from fastapi import FastAPI
+    app = FastAPI(title="Willowisp Mir simulation library")
+    app.include_router(router)
+
+    # Standalone only (the main app already has these): the shared static files and a stub for the
+    # corpus stats that ww.js shows in the top bar.
+    @app.get("/static/{name}", include_in_schema=False)
+    def static_file(name: str):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+\.(js|css|html|svg|png)", name):
+            raise HTTPException(404)
+        path = (STATIC_DIR / name).resolve()
+        if not path.is_relative_to(STATIC_DIR.resolve()) or not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, headers=NO_CACHE)
+
+    @app.get("/api/investigations", include_in_schema=False)
+    def investigations_stub():
+        return {"investigations": [], "corpus": {"investigations": 0, "documents": 0, "pages": 0, "all_tests": 0}}
+
+    return app
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Serve only the Mir simulation routes.")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8010)
+    args = ap.parse_args()
+    import uvicorn
+    uvicorn.run(make_app(), host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

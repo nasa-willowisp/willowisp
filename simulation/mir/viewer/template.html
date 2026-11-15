@@ -57,7 +57,7 @@ p { margin: 0 0 10px; }
 .check { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 10px; font-size: 12.5px; align-items: baseline; }
 .check .ok { color: var(--t-conf); font: 500 11px var(--f-mono); }
 .check .warn { color: var(--t-est); font: 500 11px var(--f-mono); }
-.hud { position: absolute; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+.hud { position: absolute; z-index: 3; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
   background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; font-size: 12.5px; max-width: 250px; }
 .toggles { display: grid; gap: 4px; }
 .toggles label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
@@ -141,11 +141,17 @@ p { margin: 0 0 10px; }
 <script id="cond-data" type="application/json">__COND__</script>
 <script id="report-data" type="application/json">__REPORT__</script>
 <script id="results-data" type="application/json">__RESULTS__</script>
+<script id="nozzle-data" type="application/json">__NOZZLES__</script>
 <script>
 const SCENE = JSON.parse(document.getElementById('scene-data').textContent);
 const PAR = JSON.parse(document.getElementById('param-data').textContent);
 const CON = JSON.parse(document.getElementById('cond-data').textContent);
 const REP = JSON.parse(document.getElementById('report-data').textContent);
+const NOZ = (() => { try { return JSON.parse(document.getElementById('nozzle-data').textContent) || {}; } catch (e) { return {}; } })();
+// URL params (embed=1, scenario=<id>, q=temp|smoke|both) and whether we sit in a frame
+const URLP = new URLSearchParams(location.search);
+const EMBED = URLP.get('embed') === '1';
+const FRAMED = window.parent !== window;
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const tag = t => `<span class="tag ${t}">${t[0]}${t.slice(1,3).toLowerCase()}</span>`;
@@ -220,10 +226,40 @@ document.getElementById('p-bc').innerHTML = panelBc();
 
 /* ---------- results ---------- */
 const RES = JSON.parse(document.getElementById('results-data').textContent || '{}');
-const SC_ORDER = ['baseline', 'fan_off', 'short_90s', 'long_14min', 'hrr_40kw'];
-const SC_LABEL = { baseline: 'Baseline (20 kW, 5 min, fan on)', fan_off: 'Fan off', short_90s: '90 s burn', long_14min: '14 min burn', hrr_40kw: '40 kW' };
+// scenario ids -> order, label, colour. The five classic runs keep their order and colours; the
+// extinguisher sweep (ext_<P>_<agent>_<q>[_variant]) gets labels built from conditions.json.
+const SC_CLASSIC = ['baseline', 'fan_off', 'short_90s', 'long_14min', 'hrr_40kw'];
+const SC_FIXED = { baseline: 'Baseline (20 kW, 5 min, fan on)', fan_off: 'Fan off', short_90s: '90 s burn', long_14min: '14 min burn', hrr_40kw: '40 kW',
+  ext_control: 'Extinction control (no discharge)', moon_base: 'Moon Base (30 % O₂, 70.3 kPa)' };
 const SC_VAR = { baseline: '--s1', fan_off: '--s2', short_90s: '--s3', long_14min: '--s4', hrr_40kw: '--s5' };
-const shown = new Set(SC_ORDER);
+const SC_EXTRA_COL = ['#6b7280', '#8b5cf6', '#0891b2', '#65a30d', '#b45309', '#be185d', '#475569', '#0d9488'];
+const EXT_C = CON.extinguisher || {};
+function scOrder(ids) {
+  const set = new Set(ids);
+  const rest = ids.filter(k => !SC_CLASSIC.includes(k) && k !== 'ext_control')
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return [...SC_CLASSIC.filter(k => set.has(k)), ...(set.has('ext_control') ? ['ext_control'] : []), ...rest];
+}
+function scLabel(id) {
+  if (SC_FIXED[id]) return SC_FIXED[id];
+  const m = /^ext_(P\d+)_([A-Za-z0-9]+)_(q\d+)(?:_(.+))?$/.exec(id);
+  if (!m) return id.replace(/_/g, ' ');
+  const [, p, agent, q, variant] = m;
+  const pos = EXT_C.positions?.[p], fl = EXT_C.flows?.[q];
+  const flow = fl && typeof fl.value === 'number' ? `${+(fl.value * 1000).toFixed(1)} L/s` : q;
+  const late = CON.sweeps?.stage3?.variants?.late?.['extinguisher.discharge.start_s'];
+  const VAR = { fan_off: 'fan off', late: late ? `discharge at ${late} s` : 'late discharge', hrr40: '40 kW', moon: 'Moon Base' };
+  return `${p}${pos?.label ? ' ' + pos.label : ''} · ${agent} · ${flow}${variant ? ' · ' + (VAR[variant] || variant.replace(/_/g, ' ')) : ''}`;
+}
+const scColCache = {};
+function scColor(id) {
+  if (SC_VAR[id]) return `var(${SC_VAR[id]})`;
+  if (!scColCache[id]) scColCache[id] = SC_EXTRA_COL[Object.keys(scColCache).length % SC_EXTRA_COL.length];
+  return scColCache[id];
+}
+const SC_ORDER = scOrder(Object.keys(RES.scenarios || {}));
+// charts start with the classic runs ticked (as before); with none of them present, the first five
+const shown = new Set(SC_ORDER.some(k => SC_CLASSIC.includes(k)) ? SC_ORDER.filter(k => SC_CLASSIC.includes(k)) : SC_ORDER.slice(0, 5));
 function chart(title, unit, getY, yMax, refLine) {
   const W = 400, H = 150, L = 34, R = 8, T = 8, B = 22, xMax = 600;
   const sx = t => L + (W - L - R) * t / xMax, sy = y => T + (H - T - B) * (1 - Math.min(y, yMax) / yMax);
@@ -234,24 +270,24 @@ function chart(title, unit, getY, yMax, refLine) {
   let lines = '';
   SC_ORDER.forEach(k => { const sc = RES.scenarios?.[k]; if (!sc || !shown.has(k)) return;
     const [ts, ys] = getY(sc); if (!ys) return;
-    lines += `<polyline fill="none" stroke="var(${SC_VAR[k]})" stroke-width="2" stroke-linejoin="round" points="${ts.map((t, i) => sx(t).toFixed(1) + ',' + sy(ys[i]).toFixed(1)).join(' ')}"/>`; });
+    lines += `<polyline fill="none" stroke="${scColor(k)}" stroke-width="2" stroke-linejoin="round" points="${ts.map((t, i) => sx(t).toFixed(1) + ',' + sy(ys[i]).toFixed(1)).join(' ')}"/>`; });
   return `<figure class="chart" data-title="${esc(title)}"><figcaption>${esc(title)} <span>${esc(unit)}</span></figcaption>
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)} over time, one line per scenario">${g}${lines}<line class="xhair" x1="0" x2="0" y1="${T}" y2="${H - B}" visibility="hidden"/></svg><div class="tip" hidden></div></figure>`;
 }
 const CHARTS = [
-  ['Heat release rate', 'kW', sc => [sc.hrr.map(r => r[0]), sc.hrr.map(r => r[1])], 50, null],
-  ['Visibility at the core-module hatch', 'm', sc => [sc.t, sc.probes.core_hatch_visibility], 30, [3, '3 m']],
-  ['Visibility at the module centre', 'm', sc => [sc.t, sc.probes.module_center_visibility], 30, [3, '3 m']],
-  ['Visibility at the Soyuz hatch', 'm', sc => [sc.t, sc.probes.soyuz_hatch_visibility], 30, [3, '3 m']],
+  ['Heat release rate', 'kW', sc => sc.hrr ? [sc.hrr.map(r => r[0]), sc.hrr.map(r => r[1])] : [null, null], 50, null],
+  ['Visibility at the core-module hatch', 'm', sc => [sc.t, sc.probes?.core_hatch_visibility], 30, [3, '3 m']],
+  ['Visibility at the module centre', 'm', sc => [sc.t, sc.probes?.module_center_visibility], 30, [3, '3 m']],
+  ['Visibility at the Soyuz hatch', 'm', sc => [sc.t, sc.probes?.soyuz_hatch_visibility], 30, [3, '3 m']],
 ];
 function valueAt(ts, ys, t) { let i = 0; while (i < ts.length - 1 && ts[i + 1] < t) i++; return ys[i]; }
 function panelRes() {
   if (!RES.scenarios || !Object.keys(RES.scenarios).length) return '<p>No runs yet. Run <span class="num">python simulation/mir/run.py run analyze viewer</span>.</p>';
-  const legend = SC_ORDER.filter(k => RES.scenarios[k]).map(k => `<label class="lg"><input type="checkbox" data-sc="${k}" ${shown.has(k) ? 'checked' : ''}><span class="sw" style="background:var(${SC_VAR[k]})"></span>${esc(SC_LABEL[k])}</label>`).join('');
+  const legend = SC_ORDER.filter(k => RES.scenarios[k]).map(k => `<label class="lg"><input type="checkbox" data-sc="${k}" ${shown.has(k) ? 'checked' : ''}><span class="sw" style="background:${scColor(k)}"></span>${esc(scLabel(k))}</label>`).join('');
   const fmt = v => v === null || v === undefined ? '<span class="src">never</span>' : v + ' s';
-  const rows = SC_ORDER.filter(k => RES.scenarios[k]).map(k => { const s = RES.scenarios[k].summary;
+  const rows = SC_ORDER.filter(k => RES.scenarios[k]).map(k => { const s = RES.scenarios[k].summary || {};
     const ig = 30; const rel = v => v === null || v === undefined ? null : Math.round(v - ig);
-    return `<tr><td><span class="sw" style="background:var(${SC_VAR[k]})"></span> ${esc(SC_LABEL[k])}${s.completed ? '' : ' <span class="tag ESTIMATED">running</span>'}</td><td class="num">${s.peak_hrr_kw}</td><td class="num">${fmt(rel(s.core_hatch_vis_below_3m_s))}</td><td class="num">${fmt(rel(s.module_center_vis_below_3m_s))}</td><td class="num">${fmt(rel(s.soyuz_hatch_vis_below_3m_s))}</td><td class="num">${s.module_center_max_co_ppm ?? '–'}</td></tr>`; }).join('');
+    return `<tr><td><span class="sw" style="background:${scColor(k)}"></span> ${esc(scLabel(k))}${s.completed ? '' : ' <span class="tag ESTIMATED">running</span>'}</td><td class="num">${s.peak_hrr_kw ?? '–'}</td><td class="num">${fmt(rel(s.core_hatch_vis_below_3m_s))}</td><td class="num">${fmt(rel(s.module_center_vis_below_3m_s))}</td><td class="num">${fmt(rel(s.soyuz_hatch_vis_below_3m_s))}</td><td class="num">${s.module_center_max_co_ppm ?? '–'}</td></tr>`; }).join('');
   return `<div class="callout">FDS 6.11.1 on a 0.2 m grid (screening). Ignition at 30 s after the fan has run; times below are after ignition. Compare with the crew report: a ~1 m flame for minutes, dense smoke through the station, the route to the Soyuz cut off.</div>
   <div class="legendrow">${legend}</div>
   <div id="charts">${CHARTS.map(c => chart(...c)).join('')}</div>
@@ -272,7 +308,7 @@ function wireRes() {
       const t = Math.max(0, Math.min(600, (x - 34) / (400 - 42) * 600));
       xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('visibility', 'visible');
       const lines = SC_ORDER.filter(k => RES.scenarios[k] && shown.has(k)).map(k => { const [ts, ys] = getY(RES.scenarios[k]);
-        return ys ? `<div><span class="sw" style="background:var(${SC_VAR[k]})"></span>${esc(SC_LABEL[k])}: <b class="num">${(+valueAt(ts, ys, t)).toFixed(1)} ${unit}</b></div>` : ''; }).join('');
+        return ys ? `<div><span class="sw" style="background:${scColor(k)}"></span>${esc(scLabel(k))}: <b class="num">${(+valueAt(ts, ys, t)).toFixed(1)} ${unit}</b></div>` : ''; }).join('');
       tip.innerHTML = `<div class="num">t = ${Math.round(t)} s</div>${lines}`; tip.hidden = false;
       tip.style.left = Math.min(r.width - 210, Math.max(0, e.clientX - r.left + 12)) + 'px'; };
     svg.addEventListener('pointermove', move);
@@ -392,6 +428,59 @@ label('Kvant-1 LO', W(3.0, 0, 2.0), null);
 label('PK', W(4.85, 0, 1.1), null);
 label('Mir core', W(-3.3, 0, 2.2), null);
 
+// extinguisher nozzles P1-P6 (centres from the generated .fds &VENTs, embedded by build.py): a small
+// sphere, a short arrow along the blow direction and a clickable tag. Click posts mir:pick.
+const NOZ_COL = 0x1aa7c4, NOZ_HOT = 0xff5a1f;
+const nozGroup = new THREE.Group(); scene.add(nozGroup);
+const nozzles = {};
+let nozHL = null;
+const DIRV = { '+x': [1, 0, 0], '-x': [-1, 0, 0], '+y': [0, 1, 0], '-y': [0, -1, 0], '+z': [0, 0, 1], '-z': [0, 0, -1] };
+Object.entries(NOZ).forEach(([id, n]) => {
+  if (!Array.isArray(n.xyz) || n.xyz.length !== 3) return;
+  const at = W(...n.xyz), dir = W(...(DIRV[n.dir] || DIRV['+x'])).normalize();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), new THREE.MeshBasicMaterial({ color: NOZ_COL }));
+  ball.position.copy(at); nozGroup.add(ball);
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.copy(at); hit.userData.nozzle = id; nozGroup.add(hit);
+  const arrow = new THREE.ArrowHelper(dir, at, 0.3, NOZ_COL, 0.09, 0.05); nozGroup.add(arrow);
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = id;
+  b.title = `${id} ${n.label || ''}${n.about ? ': ' + n.about : ''}`;
+  b.setAttribute('aria-label', `Extinguisher nozzle ${id}, ${n.label || ''}`); b.setAttribute('aria-pressed', 'false');
+  b.style.cssText = 'position:absolute;z-index:1;cursor:pointer;font:500 10px var(--f-mono);color:#fff;background:#1588a0;border:0;padding:0 4px;border-radius:3px;line-height:15px;white-space:nowrap;transform:translate(-50%,-150%)';
+  b.addEventListener('click', () => pickNozzle(id));
+  el.parentElement.appendChild(b); labels.push({ d: b, pos: at.clone(), grp: nozGroup });
+  nozzles[id] = { ball, hit, arrow, tag: b };
+});
+function highlightNozzle(id) {
+  nozHL = id && nozzles[id] ? id : null;
+  Object.entries(nozzles).forEach(([k, z]) => {
+    const on = k === nozHL;
+    z.ball.material.color.setHex(on ? NOZ_HOT : NOZ_COL); z.ball.scale.setScalar(on ? 2 : 1);
+    z.arrow.setColor(new THREE.Color(on ? NOZ_HOT : NOZ_COL)); z.arrow.setLength(on ? 0.5 : 0.3, on ? 0.13 : 0.09, on ? 0.07 : 0.05);
+    z.tag.style.background = on ? '#e0451f' : '#1588a0'; z.tag.style.fontWeight = on ? '600' : '500';
+    z.tag.setAttribute('aria-pressed', String(on));
+  });
+  el.dataset.highlight = nozHL || '';
+}
+function pickNozzle(id) { highlightNozzle(id); post({ type: 'mir:pick', position: id }); }
+// click (not drag) on a nozzle in the 3D view
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function nozzleAt(e) {
+  if (!nozGroup.visible) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(Object.values(nozzles).map(z => z.hit), false)[0];
+  return hit ? hit.object.userData.nozzle : null;
+}
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  downAt = null; const id = nozzleAt(e); if (id) pickNozzle(id);
+});
+renderer.domElement.addEventListener('pointermove', e => { if (e.buttons) return; renderer.domElement.style.cursor = nozzleAt(e) ? 'pointer' : ''; });
+
 // toggles
 const TOG = [
   ['Hulls', ['KV_HULL', 'CORE_PRK_HULL', 'SOYUZ_OM_HULL'], '#8f9aa0', true],
@@ -400,6 +489,7 @@ const TOG = [
   ['Gas domain', ['GAS_DOMAIN'], '#3aa0c8', false],
   ['BC / source', 'bc', '#ff7a1a', true],
   ['Probes', 'probes', '#d4d4d4', true],
+  ...(Object.keys(nozzles).length ? [['Nozzles P1–P6', 'nozzles', '#1aa7c4', true]] : []),
 ];
 const tg = document.getElementById('toggles');
 TOG.forEach(([name, what, col, on], i) => {
@@ -409,7 +499,7 @@ TOG.forEach(([name, what, col, on], i) => {
   tg.appendChild(lab);
   lab.querySelector('input').addEventListener('change', e => {
     const v = e.target.checked;
-    if (what === 'bc') bc.visible = v; else if (what === 'probes') probes.visible = v;
+    if (what === 'bc') bc.visible = v; else if (what === 'probes') probes.visible = v; else if (what === 'nozzles') nozGroup.visible = v;
     else what.forEach(n => meshes[n].visible = v);
   });
 });
@@ -420,14 +510,16 @@ document.getElementById('cut').addEventListener('click', e => {
 document.getElementById('home').addEventListener('click', home);
 // collapsible side panel, remembered per viewer
 const wrapEl = document.querySelector('.wrap'), sideBtn = document.getElementById('sidetoggle');
-function setSide(open) {
+function setSide(open, remember = true) {
   wrapEl.classList.toggle('collapsed', !open);
   sideBtn.textContent = open ? 'Hide panel' : 'Show panel';
   sideBtn.setAttribute('aria-expanded', String(open));
-  try { localStorage.setItem('kv1-side', open ? '1' : '0'); } catch (e) {}
+  if (remember) try { localStorage.setItem('kv1-side', open ? '1' : '0'); } catch (e) {}
 }
 sideBtn.addEventListener('click', () => setSide(wrapEl.classList.contains('collapsed')));
-try { if (localStorage.getItem('kv1-side') === '0') setSide(false); } catch (e) {}
+// embed=1: 3D view only (side panel collapsed, its toggle hidden; the 3D-results box stays), not remembered
+if (EMBED) { setSide(false, false); sideBtn.hidden = true; }
+else try { if (localStorage.getItem('kv1-side') === '0') setSide(false); } catch (e) {}
 
 // tabs
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
@@ -482,20 +574,50 @@ Object.entries(ISO_STYLE).forEach(([k, st], i) => {
   document.getElementById('ftog').appendChild(lab);
   lab.querySelector('input').addEventListener('change', e => { st.on = e.target.checked; showFrame(FLOW.frame); });
 });
-const SC_NAMES = { baseline: 'Baseline (20 kW, 5 min, fan on)', fan_off: 'Fan off', short_90s: '90 s burn', long_14min: '14 min burn', hrr_40kw: '40 kW' };
+// q=temp|smoke|both (URL or mir:setQuantity) drives the iso toggles; tracers are left alone
+const Q_ISOS = { temp: ['warm_60c', 'hot_200c'], smoke: ['smoke_dense', 'smoke_haze'] };
+function setQuantity(q) {
+  if (!['temp', 'smoke', 'both'].includes(q)) return false;
+  const on = q === 'both' ? [...Q_ISOS.temp, ...Q_ISOS.smoke] : Q_ISOS[q];
+  Object.keys(ISO_STYLE).forEach((k, i) => {
+    if (k === 'tracers') return;
+    ISO_STYLE[k].on = on.includes(k);
+    const cb = document.getElementById('ft' + i); if (cb) cb.checked = ISO_STYLE[k].on;
+  });
+  showFrame(FLOW.frame);
+  return true;
+}
+if (URLP.has('q')) setQuantity(URLP.get('q'));
+const FLOW_IDS = [];
+let loadToken = 0, pendingScenario = null;
+const ID_RE = /^[A-Za-z0-9_]+$/;
 async function loadIndex() {
   try {
-    const idx = await (await fetch('flow/index.json')).json();
-    const names = ['baseline', 'fan_off', 'short_90s', 'long_14min', 'hrr_40kw'].filter(k => idx[k]);
+    const r = await fetch('flow/index.json');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const idx = await r.json();
+    if (!idx || typeof idx !== 'object') throw new Error('bad index');
+    const names = scOrder(Object.keys(idx).filter(k => ID_RE.test(k) && idx[k]));
     if (!names.length) throw new Error('empty');
-    fsc.innerHTML = names.map(k => `<option value="${k}">${SC_NAMES[k] || k}</option>`).join('');
+    FLOW_IDS.push(...names);
+    fsc.innerHTML = names.map(k => `<option value="${k}">${esc(scLabel(k))}</option>`).join('');
     fsc.addEventListener('change', () => loadScenario(fsc.value));
-    loadScenario(names[0]);
+    const want = [pendingScenario, URLP.get('scenario')].find(k => k && names.includes(k)) || names[0];
+    fsc.value = want;
+    loadScenario(want);
   } catch (e) { fmsg.textContent = '3D results are not in this version yet.'; document.getElementById('fplay').disabled = true; }
+  post({ type: 'mir:ready', scenarios: FLOW_IDS.slice(), positions: Object.keys(nozzles) });
 }
 async function loadScenario(name) {
-  fmsg.textContent = 'Loading ' + (SC_NAMES[name] || name) + '…';
-  const b64 = await (await fetch(`flow/flow_${name}.b64.txt`)).text();
+  const token = ++loadToken;
+  fmsg.textContent = 'Loading ' + scLabel(name) + '…';
+  let b64;
+  try {
+    const r = await fetch(`flow/flow_${name}.b64.txt`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    b64 = await r.text();
+  } catch (e) { if (token === loadToken) fmsg.textContent = 'Could not load ' + scLabel(name) + '.'; return; }
+  if (token !== loadToken) return;   // a newer scenario was asked for meanwhile
   const bin = atob(b64.trim()), bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const buf = bytes.buffer;
@@ -512,7 +634,32 @@ async function loadScenario(name) {
   initTracers();
   showFrame(Math.min(FLOW.frame, H.frames.length - 1));
   fmsg.textContent = `${H.frames.length} snapshots, every ${H.frames[1] ? Math.round(H.frames[1].t - H.frames[0].t) : 0} s. Ignition at 30 s.`;
+  post({ type: 'mir:loaded', id: name, frames: H.frames.length });
 }
+
+/* ---------- postMessage API (parent page <-> this viewer in an iframe) ----------
+   parent -> viewer: {type:'mir:setScenario', id} | {type:'mir:highlight', position:'P3'|null} | {type:'mir:setQuantity', q}
+   viewer -> parent: {type:'mir:ready', scenarios, positions} | {type:'mir:loaded', id, frames} | {type:'mir:pick', position}
+   Incoming messages are accepted only from window.parent (from the page itself when not framed) and only
+   with a known type and valid fields. Outgoing ones use targetOrigin '*': they carry only scenario ids,
+   frame counts and nozzle names, all public in this page, so any embedding origin may read them. */
+function post(msg) { if (FRAMED) try { window.parent.postMessage(msg, '*'); } catch (e) {} }
+const ON_MSG = {
+  'mir:setScenario': d => {
+    if (typeof d.id !== 'string' || !ID_RE.test(d.id)) return;
+    if (!FLOW_IDS.length) { pendingScenario = d.id; return; }   // index not loaded yet (or no 3D results)
+    if (!FLOW_IDS.includes(d.id)) return;
+    fsc.value = d.id; loadScenario(d.id);
+  },
+  'mir:highlight': d => { if (d.position === null || (typeof d.position === 'string' && nozzles[d.position])) highlightNozzle(d.position); },
+  'mir:setQuantity': d => { if (typeof d.q === 'string') setQuantity(d.q); },
+};
+window.addEventListener('message', e => {
+  if (e.source !== window.parent) return;
+  const d = e.data;
+  if (!d || typeof d !== 'object' || typeof d.type !== 'string' || !Object.prototype.hasOwnProperty.call(ON_MSG, d.type)) return;
+  ON_MSG[d.type](d);
+});
 function isoGeometry(fi, ii) {
   const key = fi + ':' + ii; if (FLOW.cache[key] !== undefined) return FLOW.cache[key];
   const { H, buf, base } = FLOW.data, iso = H.frames[fi].iso[ii];

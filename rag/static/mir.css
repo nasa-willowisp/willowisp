@@ -1,0 +1,69 @@
+/* Mir fire pages (/mir, /mir/main, /mir/doe): built on ww.css tokens; load ww.css first.
+   Layout: Start is one centred column; Main is a 3-column instrument panel (3D + devices | run | Q&A);
+   DoE is results table + charts on the left, PSI evidence on the right. */
+:root {
+  --fire: #ff7a3d; --fire-soft: #3a1d10; --fire-line: #6b3218;   /* flame source, knock-down */
+  --agent: #5cc8ff; --agent-soft: #10283a; --agent-line: #1f4a66; /* extinguisher agent */
+  --moon: #c9b8ff; --moon-soft: #221c3a;                          /* Moon Base atmosphere */
+}
+
+.mir-wrap { max-width: 1360px; margin: 0 auto; padding: 18px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
+.mir-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.mir-grid-main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .mir-grid-main { grid-template-columns: 1fr; } }
+
+/* buttons and chips */
+.mir-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--sunk); color: var(--ink); cursor: pointer; font-weight: 500; text-decoration: none; }
+.mir-btn:hover { border-color: var(--accent-line); }
+.mir-btn:focus-visible, .mir-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mir-btn.primary { background: var(--accent); border-color: var(--accent); color: #0b0c10; font-weight: 600; }
+.mir-btn.fire { background: var(--fire); border-color: var(--fire); color: #0b0c10; font-weight: 600; }
+.mir-btn[disabled] { opacity: .45; cursor: not-allowed; }
+.mir-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-2);
+  background: transparent; color: var(--ink-2); cursor: pointer; font: 500 12.5px/1.4 var(--sans); }
+.mir-chip[aria-pressed="true"], .mir-chip.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ink); }
+.mir-chip.agent[aria-pressed="true"] { background: var(--agent-soft); border-color: var(--agent-line); }
+.mir-chip[disabled] { opacity: .4; cursor: not-allowed; }
+
+/* outcome badges (metrics.outcome from the library) */
+.mir-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font: 600 11.5px/1.5 var(--mono); white-space: nowrap; }
+.mir-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.mir-badge.out { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.mir-badge.relit { color: var(--fire); background: var(--fire-soft); }
+.mir-badge.reduced { color: #ffc65c; background: color-mix(in srgb, #ffc65c 12%, transparent); }
+.mir-badge.none { color: var(--muted); background: var(--sunk); }
+.mir-badge.pending { color: var(--faint); background: var(--sunk); }
+.mir-badge.mock { color: #0b0c10; background: #ffc65c; }
+
+/* labelled form rows in the device panel */
+.mir-field { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.mir-field:last-child { border-bottom: 0; }
+.mir-field > label, .mir-field > .lab { color: var(--ink-2); font-weight: 500; font-size: 13px; }
+.mir-field .hint { grid-column: 2; color: var(--muted); font-size: 12px; margin-top: -4px; }
+
+/* key numbers on a run card */
+.mir-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.mir-kv > div { background: var(--panel); padding: 10px 12px; min-width: 0; }
+.mir-kv .k { font: 500 11px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.mir-kv .v { font: 600 18px/1.3 var(--mono); font-variant-numeric: tabular-nums; margin-top: 4px; }
+.mir-kv .v small { font-size: 12px; color: var(--muted); font-weight: 500; }
+
+/* notices */
+.mir-note { border: 1px solid var(--line-2); border-left: 3px solid var(--accent); background: var(--sunk); border-radius: 6px; padding: 9px 12px; color: var(--ink-2); font-size: 13px; }
+.mir-note.warn { border-left-color: #ffc65c; }
+.mir-note.moon { border-left-color: var(--moon); background: var(--moon-soft); }
+
+/* tables */
+.mir-table-wrap { overflow-x: auto; }
+.mir-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mir-table th { text-align: left; font: 500 11px/1.3 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
+.mir-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.mir-table td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.mir-table tr.sel td { background: var(--accent-soft); }
+.mir-table tbody tr { cursor: pointer; }
+.mir-table tbody tr:hover td { background: var(--sunk); }
+
+/* 3D viewer frame */
+.mir-viewer { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 320px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #e9ecef; }
+.mir-viewer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }

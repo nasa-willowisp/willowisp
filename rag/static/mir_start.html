@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willowisp · Mir fire</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23ff7a3d' opacity='.2'/><circle cx='16' cy='16' r='6' fill='%23ff7a3d'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/ww.css">
+<link rel="stylesheet" href="/static/mir.css">
+<style>
+.mst-page { position: relative; overflow: hidden; min-height: calc(100vh - 52px); }
+.mst-bg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .55; pointer-events: none; }
+.mst-col { position: relative; max-width: 760px; margin: 0 auto; padding: 56px 20px 28px; display: flex; flex-direction: column; gap: 22px; }
+.mst-hero { text-align: center; }
+.mst-hero .title { font-size: clamp(26px, 4.6vw, 38px); line-height: 1.15; margin: 8px 0 10px; letter-spacing: -.02em; }
+.mst-hero .lede { margin: 0 auto; max-width: 560px; }
+.mst-q { display: flex; flex-direction: column; gap: 10px; }
+.mst-q textarea { width: 100%; min-height: 84px; resize: vertical; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: var(--panel); color: var(--ink); font: 450 15px/1.5 var(--sans); }
+.mst-q textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mst-ex { display: flex; flex-wrap: wrap; gap: 8px; }
+.mst-ex .mir-chip { text-align: left; }
+.mst-lab { font: 500 11px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.mst-envs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 600px) { .mst-envs { grid-template-columns: 1fr; } }
+.mst-env { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: var(--panel); color: var(--ink); cursor: pointer; font: inherit; }
+.mst-env:hover:not([disabled]) { border-color: var(--accent-line); }
+.mst-env:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mst-env[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.mst-env[data-env="mir"][aria-checked="true"] { border-color: var(--fire); background: var(--fire-soft); }
+.mst-env[data-env="moon"][aria-checked="true"] { border-color: var(--moon); background: var(--moon-soft); }
+.mst-env[disabled] { opacity: .5; cursor: not-allowed; }
+.mst-env b { font-weight: 600; font-size: 14px; }
+.mst-env span { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.mst-go { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
+.mst-go .mir-btn { padding: 10px 22px; font-size: 15px; }
+.mst-err { color: var(--warn); font-size: 13px; }
+.mst-credit { position: relative; text-align: center; color: var(--faint); font-size: 12px; padding: 8px 20px 28px; }
+.mst-credit a { color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="top" data-page="mir"></header>
+<main class="mst-page">
+<svg class="mst-bg" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <defs>
+    <radialGradient id="mstFlame" cx="50%" cy="60%" r="50%"><stop offset="0" stop-color="#ff7a3d" stop-opacity=".35"/><stop offset="1" stop-color="#ff7a3d" stop-opacity="0"/></radialGradient>
+  </defs>
+  <circle cx="600" cy="470" r="260" fill="url(#mstFlame)"/>
+  <g fill="none" stroke="var(--line-2)" stroke-width="1.4">
+    <rect x="470" y="440" width="260" height="70" rx="35"/>
+    <rect x="300" y="458" width="170" height="34" rx="6"/><rect x="730" y="458" width="170" height="34" rx="6"/>
+    <path d="M330 458V380M360 458V400M870 458V380M840 458V400"/>
+    <rect x="300" y="360" width="60" height="22"/><rect x="840" y="360" width="60" height="22"/>
+    <path d="M600 440V400M570 400h60"/>
+  </g>
+  <path d="M600 478c-9-10-12-20-4-34 3 8 8 9 9 4 6 8 10 18 4 30-2 2-7 2-9 0z" fill="#ff7a3d" opacity=".8"/>
+</svg>
+<div class="mst-col">
+  <section class="mst-hero">
+    <div class="eyebrow">Fire safety in space</div>
+    <h1 class="title">A fire breaks out on your spacecraft. What would you do?</h1>
+    <p class="lede muted">Ask a question, pick a place, and see what the NASA data and fire simulations say.</p>
+  </section>
+  <form id="mstForm" class="mst-q" novalidate>
+    <label class="mst-lab" for="mstQ">Your question</label>
+    <textarea id="mstQ" placeholder="For example: where should an extinguisher sit?"></textarea>
+    <div class="mst-ex" id="mstEx"></div>
+    <div>
+      <div class="mst-lab" id="mstEnvLab" style="margin-top:6px">Where does it happen?</div>
+      <div class="mst-envs" role="radiogroup" aria-labelledby="mstEnvLab" id="mstEnvs">
+        <button type="button" class="mst-env" role="radio" data-env="mir" aria-checked="true" tabindex="0"><b>Mir 1997 · Kvant-1 fire</b><span>The real event: an oxygen candle caught fire on 23 Feb 1997. 3D model and CFD runs.</span></button>
+        <button type="button" class="mst-env" role="radio" data-env="moon" aria-checked="false" tabindex="-1"><b>Moon Base</b><span>30% oxygen at 70.3 kPa. NASA data is sparse (64 tests), so these are what-if runs.</span></button>
+        <button type="button" class="mst-env" role="radio" data-env="custom" aria-checked="false" aria-disabled="true" disabled tabindex="-1"><b>Customize</b><span>Coming soon.</span></button>
+        <button type="button" class="mst-env" role="radio" data-env="none" aria-checked="false" tabindex="-1"><b>No environment</b><span>Just ask the NASA data.</span></button>
+      </div>
+    </div>
+    <div class="mst-go">
+      <span class="mst-err" id="mstErr" role="alert"></span>
+      <button class="mir-btn fire" type="submit" id="mstGo">Start</button>
+    </div>
+  </form>
+</div>
+<p class="mst-credit">Mir 3D model by tashtego, CC BY-NC. Simulations are Willowisp's own; the NASA data is from NASA PSI.</p>
+</main>
+<script src="/static/ww.js"></script>
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const enc = encodeURIComponent;
+  const EX = ["Where should an extinguisher sit to stop the Mir oxygen-candle fire?", "Does a cabin fan help or hurt in a fire?", "Is a Moon base at 30% oxygen more dangerous?"];
+  const q = $("#mstQ"), err = $("#mstErr");
+  EX.forEach((t) => { const b = document.createElement("button"); b.type = "button"; b.className = "mir-chip"; b.textContent = t;
+    b.onclick = () => { q.value = t; q.focus(); err.textContent = ""; }; $("#mstEx").appendChild(b); });
+  const envs = [...document.querySelectorAll(".mst-env:not([disabled])")];
+  function pick(el) { envs.forEach((e) => { const on = e === el; e.setAttribute("aria-checked", on); e.tabIndex = on ? 0 : -1; }); err.textContent = ""; }
+  envs.forEach((e, i) => {
+    e.onclick = () => pick(e);
+    e.onkeydown = (ev) => {
+      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+      if (!d) return; ev.preventDefault(); const n = envs[(i + d + envs.length) % envs.length]; pick(n); n.focus();
+    };
+  });
+  $("#mstForm").onsubmit = (ev) => {
+    ev.preventDefault();
+    const env = envs.find((e) => e.getAttribute("aria-checked") === "true").dataset.env, text = q.value.trim();
+    if (env === "none") { if (!text) { err.textContent = "Type a question first."; q.focus(); return; } location.href = "/?q=" + enc(text); }
+    else if (env === "mir") location.href = "/mir/flyin?next=" + enc("/mir/main?env=mir&q=" + enc(text));
+    else location.href = "/mir/main?env=moon&q=" + enc(text);
+  };
+})();
+</script>
+</body>
+</html>

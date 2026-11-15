@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- DEV HARNESS ONLY: throwaway test page for mir_sweep.js; not linked from the app. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MirSweep demo</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/ww.css"><link rel="stylesheet" href="/static/mir.css">
+</head><body>
+<div class="mir-wrap"><div class="panel"><div class="panel-b" id="mount"></div></div>
+<pre id="out" class="muted" style="white-space:pre-wrap;font-family:var(--mono);font-size:12px"></pre>
+<div class="mir-row"><button class="mir-btn" id="alt">setSpec(agents)</button><button class="mir-btn" id="nox">settings.ext = null</button></div></div>
+<script src="/static/mir_sweep.js"></script>
+<script>
+const spec1 = {source:"rules", rationale:"Compare all six nozzle spots at the current agent and flow.",
+  factors:{ext_position:["P1","P2","P3","P4","P5","P6"]}, evidence:[{psi:"PSI-69", text:"FLEX diluent limits"}]};
+const spec2 = {source:"claude", rationale:"Which agent works best at P1?", factors:{ext_agent:["CO2","N2","He"], ext_flow_l_s:[20,60]}, evidence:[]};
+let api, lib;
+const out = document.getElementById("out");
+function mount(settings, spec) {
+  api = MirSweep.mount(document.getElementById("mount"), {library: lib, settings, spec,
+    onRun(f){ out.textContent = "onRun " + JSON.stringify(f); }});
+}
+fetch("/api/sim/library").then(r=>r.json()).then(l => { lib = l;
+  mount({env:"mir", fan_on:true, hrr_kw:20, ext:{position:"P1", agent:"CO2", flow_l_s:20, start_s:60}}, spec1); });
+document.getElementById("alt").onclick = () => api.setSpec(spec2);
+document.getElementById("nox").onclick = () => mount({env:"mir", fan_on:true, hrr_kw:20, ext:null}, spec1);
+</script></body></html>

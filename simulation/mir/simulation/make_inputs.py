@@ -290,7 +290,7 @@ def write_fds(path, scenario, C, V, P):
                 qty = "VOLUME FRACTION"
             L.append("&DEVC ID='%s_%s', QUANTITY='%s'%s, XYZ=%.2f,%.2f,%.2f /" % (
                 dev["id"], tag, qty, spec, *dev["xyz"]))
-    for s in C["outputs"]["slices"]:
+    for s in (C["outputs"]["slices"] if C["outputs"].get("write_slices", True) else []):
         for qty in ("TEMPERATURE", "VISIBILITY", "VELOCITY"):
             L.append(f"&SLCF PB{s['axis'].upper()}={s['at']}, QUANTITY='{qty}'"
                      + (", VECTOR=.TRUE." if qty == "VELOCITY" else "") + " /")
