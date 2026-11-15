@@ -118,4 +118,4 @@ def test_main_mounts_the_workbench_for_a_result():
     js = (STATIC / "mir_main.js").read_text()
     assert re.search(r"SimWorkbench\.mount\(", js)
     assert 'data-t="solve"' in js            # the Solve log tab stays
-    assert "SimConfig.mount(centre)" in js   # and the configuration bar
+    assert "SimConfig.mount(centre" in js    # and the Setup panel

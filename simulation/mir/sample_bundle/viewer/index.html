@@ -145,19 +145,28 @@ html.embed .playbar { position: absolute; z-index: 2; left: max(12px, env(safe-a
   background: color-mix(in srgb, var(--panel) 92%, transparent); }
 html.embed .playbar[hidden] { display: none !important; }
 html.embed .flowbox { border-top: 0; margin: 0 0 8px; padding-top: 0; }
-html.embed .legend { display: none; }
-html.embed .legend:has(#detail-credit:not([hidden])) { display: block; }
+/* embed: no hint and no model credits inside the 3D pane (the page shell carries the credits); the standalone page keeps them */
+html.embed .legend { display: none !important; }
+/* a visible tooltip that shows at once (the native title waits ~1 s); anchored at the button's right edge so it is not
+   clipped at the pane's top-left corner, below the button so the top edge cannot clip it either */
+.iconbtn[data-tip] { position: relative; }
+.iconbtn[data-tip]:hover::after, .iconbtn[data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; pointer-events: none;
+  font: 500 11px/1.4 var(--f-body); white-space: nowrap; color: var(--panel); background: var(--ink); padding: 2px 7px; border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+/* embed, nozzle placement mode (mir:placeMode): a hint chip at the top centre; the tag buttons let clicks through */
+.placehint { position: absolute; z-index: 3; top: max(44px, calc(env(safe-area-inset-top, 0px) + 44px)); left: 50%; transform: translateX(-50%);
+  max-width: calc(100% - 24px); box-sizing: border-box; text-align: center; pointer-events: none;
+  font: 500 12px/1.4 var(--f-body); color: var(--ink); background: color-mix(in srgb, var(--panel) 92%, transparent);
+  border: 1px solid var(--accent); border-radius: 999px; padding: 3px 12px; }
+.placehint[hidden] { display: none; }
+html.placing .ptag { pointer-events: none; }
 /* embed: the quantity select and the Cutaway / Labels / Reset view controls in one row at the top left, like the field map's
    bar beside the 3D pane on the sim screens */
 html.embed .hud { left: max(12px, env(safe-area-inset-left, 0px)); right: auto; max-width: calc(100% - 24px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 html.embed .hud .flowbox { margin: 0; }
 html.embed .hud .row.ctl { margin-top: 0; justify-content: flex-start; }
-/* embed: the CC-BY credit is a plain centred line along the bottom, just above the play bar when one shows */
-html.embed .legend { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 2;
-  text-align: center; background: none; border: 0; padding: 0; pointer-events: none; }
-html.embed .legend a { pointer-events: auto; }
-html.embed main:has(.playbar:not([hidden])) .legend { bottom: calc(max(12px, env(safe-area-inset-bottom, 0px)) + 46px); }
 </style>
 
 <div class="wrap">
@@ -196,7 +205,7 @@ html.embed main:has(.playbar:not([hidden])) .legend { bottom: calc(max(12px, env
       <div class="row ctl">
         <button class="chip" id="cut" type="button" aria-pressed="true" title="Cut away the near half of the hulls">Cutaway</button>
         <button class="chip" id="lbl" type="button" aria-pressed="true" title="Show or hide the text labels and nozzle tags (L)">Labels</button>
-        <button class="iconbtn" id="home" type="button" aria-label="Reset view" title="Reset view">&#10226;</button>
+        <button class="iconbtn" id="home" type="button" aria-label="Reset view" data-tip="Reset view">&#10226;</button>
       </div>
     </div>
     <div class="legend"><span id="hint">drag to orbit · scroll to zoom · 1 grid = 1 m</span><span id="detail-credit" hidden><br>Soyuz descent-module detail (display only): <a href="https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4" target="_blank" rel="noopener">Ulysse Cambier, Sketchfab</a>, CC-BY 4.0</span></div>
@@ -867,6 +876,7 @@ const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5
   render();
 })();
 function pickPreset(id) { if (window.__ext) { window.__ext.on(); window.__ext.preset(id); } post({ type: 'mir:pick', position: id }); }
+let placeOn = false;   // embed: nozzle placement mode (mir:placeMode, agent view below); a click places instead of picking
 if (EMBED) {
   // click (not drag) on a preset sphere in the 3D view
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -882,10 +892,10 @@ if (EMBED) {
   renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener('pointerup', e => {
     const d = downAt; downAt = null;
-    if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;
+    if (placeOn || !d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;
     const id = presetAt(e); if (id) pickPreset(id);
   });
-  renderer.domElement.addEventListener('pointermove', e => { if (e.buttons) return; renderer.domElement.style.cursor = presetAt(e) ? 'pointer' : ''; });
+  renderer.domElement.addEventListener('pointermove', e => { if (e.buttons) return; renderer.domElement.style.cursor = placeOn ? 'crosshair' : presetAt(e) ? 'pointer' : ''; });
 }
 label('vent duct', W(mm(P.fan_x.value), 0, fanZ + 0.15), bc);
 label('OPEN → core module', W(xOpen, 0, rOpen), bc);
@@ -1162,8 +1172,16 @@ async function loadScenario(name) {
                      | mir:setJet {agent, flow} (agent null: the default arrow) | mir:setCoreHatch {state: "open"|"closed"|null}
                      | mir:setCandidates {list: [{id, u, v, w, aim?, label?}] | null, active?} (the agent's proposed nozzles; null clears them)
                      | mir:setTime {t} (seconds; shows the nearest snapshot, held until a run is loaded; no mir:time comes back)
+                     | mir:setAnnot {fan, start_s, soyuz} | mir:setBg {bg} (agent view / space look, below)
+                     | mir:glow {what: "fire"|"burn"|"fan"|"ext"|"agent"|"core_hatch"|"soyuz_hatch"|null} (a pulsing halo on that
+                       thing and its label emphasised; "burn" = "fire", "ext"/"agent" = the nozzle when one is shown; null clears)
+                     | mir:placeMode {on: bool} (nozzle placement: crosshair, hint chip; a click on a visible surface posts
+                       mir:placePoint; stays on until the parent turns it off or Esc)
    viewer -> parent: mir:ready {scenarios, positions} | mir:loaded {id, frames, error?} | mir:pick {position} | mir:pickCandidate {id}
                      | mir:time {t} (seconds of the snapshot on screen, while playing or when the slider is moved by hand)
+                     | mir:placePoint {xyz: [x, y, z]} (world metres, z up: the clicked surface backed off 0.25 m toward the camera;
+                       not validated here, the parent snaps it and answers with mir:setPosition)
+                     | mir:placeCancel {} (Esc in place mode; the viewer has already left place mode)
    Both ways only with the viewer's own origin; incoming only from window.parent, a known type and valid fields. */
 function post(msg) { if (EMBED && FRAMED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} }
 const AIMS = ['auto', 'jet', '+x', '-x', '+y', '-y', '+z', '-z'];
@@ -1324,8 +1342,9 @@ loadIndex();
 /* ---------- agent view (embed only): what the agent proposes, and where, at a glance ----------
    - framing on the Kvant-1 / Soyuz stretch the agent changes (core hatch x = -0.1 m to the Soyuz descent hatch x = 9.2 m);
      the "Whole stack" chip goes back to the old full view
-   - x-ray hulls by default (nothing sliced; the Cutaway chip brings the sim team's cut view back)
-   - a floor ruler in metres from the core hatch (the frame the agent, the cards and the field maps use)
+   - the cutaway by default (near half sliced away); the Cutaway chip switches to x-ray hulls (nothing sliced) and back
+   - the fire and the cabin fan as glowing key items (halo + bold coloured labels, drawn over everything)
+   - mir:glow: a pulsing highlight on one thing (fire, fan, nozzle, a hatch); mir:placeMode: click to place the nozzle
    - from the nozzle: a dashed leader to the fire with the distance, a drop line to the surface below with the height,
      and a callout with the agent, flow, aim and start time
    - both hatches as doors (open: ring + leaf swung aside; closed: leaf in the opening) with their state
@@ -1335,7 +1354,7 @@ const AV = (() => {
   if (!EMBED) return null;
   const G = new THREE.Group(); scene.add(G);
   const info = { fan: true, start_s: null, soyuz: 'open', core: null, agent: null, flow: null, nozzleOn: false };
-  const ink = () => (spaceOn ? '#e6e9ee' : '#18222b'), dim = () => (spaceOn ? '#7d8792' : '#8b98a2');
+  const ink = () => (spaceOn ? '#e6e9ee' : '#18222b');
   const lineMat = (dashed) => dashed ? new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.08, gapSize: 0.06, transparent: true, opacity: 0.9 })
     : new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
   const seg = (dashed) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), lineMat(dashed)); G.add(l); return l; };
@@ -1359,7 +1378,7 @@ const AV = (() => {
   let framed = false;   // framed once the pane has a real size (a hidden pane starts at 0)
   new ResizeObserver(() => { if (!framed && el.clientWidth > 0) { framed = homed = true; frameView(); } }).observe(el);
 
-  // ---- x-ray hulls instead of the cutaway
+  // ---- x-ray hulls, the Cutaway chip's other state
   const ROLE = Object.fromEntries(SCENE.parts.map(p => [p.name, p.role]));
   const KEEP = n => /^TGK_/.test(n) || n === 'EXTINGUISHER' || ROLE[n] === 'gas';
   function xr(mesh, op, edgeOp) {
@@ -1381,11 +1400,11 @@ const AV = (() => {
     detail.children.forEach(m => xr(m, on ? 0.34 : null));
   }
   const cutBtn = document.getElementById('cut');
-  cutaway = false; clip.constant = 100; cutBtn.setAttribute('aria-pressed', 'false');
+  // the cutaway is the default (cutaway = true, clip at 0, chip pressed: the sim team's state); the chip flips to x-ray
+  cutaway = true; clip.constant = 0; cutBtn.setAttribute('aria-pressed', 'true');
   cutBtn.addEventListener('click', () => setXray(!cutaway));   // after the sim team's handler has flipped cutaway
-  const addD = detail.add.bind(detail);   // the Soyuz detail mesh arrives later: x-ray it too
+  const addD = detail.add.bind(detail);   // the Soyuz detail mesh arrives later: x-ray it too while x-ray is on
   detail.add = (...o) => { const r = addD(...o); if (!cutaway) o.forEach(m => xr(m, 0.34)); return r; };
-  setXray(true);
   open.material.opacity = 0.1;   // the open boundary at the Mir core end: a model condition, kept quiet
 
   // ---- the rest of Mir around Kvant-1: the fly-in's station model (CC BY-NC 4.0, tashtego / Sketchfab), already placed in
@@ -1403,13 +1422,11 @@ const AV = (() => {
         const dark = /panel|solar|array|batt/i.test((old && old.name) + ' ' + o.name);
         const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0.05, side: THREE.DoubleSide, clippingPlanes: [stClip] });
         m.userData.dark = dark; o.material = m; station.mats.push(m);
-        o.raycast = () => {};   // not a surface for the height leader or the ruler
+        o.raycast = () => {};   // not a surface for the height leader or the nozzle placement click
       });
       scene.add(root);
       station.box = new THREE.Box3().setFromObject(root);
-      const credit = document.createElement('span'); credit.id = 'station-credit';
-      credit.innerHTML = '<br>Station model (display only): <a href="https://sketchfab.com/3d-models/mir-station-with-soyuz-and-progress-docked-bd6ac084ae5645848a67597b17665579" target="_blank" rel="noopener">tashtego, Sketchfab</a>, CC BY-NC 4.0, modified';
-      const leg = document.getElementById('detail-credit').parentElement; leg.appendChild(credit); leg.style.display = 'block';
+      // no credit line in the 3D pane: the page shell's Credits note carries the attribution
       update(); if (wide) frameView();
     }, () => {});
   }).catch(() => {});
@@ -1423,21 +1440,6 @@ const AV = (() => {
     return h ? { point: h.point, name: Object.keys(meshes).find(k => meshes[k] === h.object) } : null;
   }
 
-  // ---- floor ruler, 0 m at the core hatch
-  const ruler = new THREE.Group(); G.add(ruler);
-  const rulerPts = [];
-  for (let x = -0.1; x <= 9.21; x += 0.1) { const b = below(W(x, 0, 0)); if (b) rulerPts.push(b.point.clone().add(new THREE.Vector3(0, 0.012, 0))); }
-  const rulerLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(rulerPts), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
-  ruler.add(rulerLine);
-  const ticks = [];
-  for (let x = 0; x <= 9; x++) {
-    const b = below(W(x, 0, 0)); if (!b) continue;
-    const y0 = b.point.y + 0.012, t = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y0, -0.14), new THREE.Vector3(x, y0, 0.14)]),
-      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
-    ruler.add(t); ticks.push(t);
-    lab(x + ' m', new THREE.Vector3(x, y0, 0.3), 'tick');
-  }
-
   // ---- doors: a ring in the opening and a leaf, in it (closed) or swung aside on a hinge (open)
   function door(x0, r, name, dx) {   // dx: the label's shift along x, inward from the frame's edge
     const g = new THREE.Group(); G.add(g);
@@ -1447,13 +1449,14 @@ const AV = (() => {
     const leaf = new THREE.Mesh(new THREE.CircleGeometry(r * 0.97, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
     leaf.rotation.y = Math.PI / 2; leaf.position.set(0, 0, r); hinge.add(leaf);
     const l = lab(name, W(x0 + dx, 0, r + 0.6), 'door');
-    return (state) => {
+    const set = (state) => {
       const closed = state === 'closed', col = closed ? '#ff7a3d' : '#4cd08a';
       ring.material.color.set(col); leaf.material.color.set(col); leaf.material.opacity = closed ? 0.85 : 0.35;
       hinge.rotation.y = closed ? 0 : -1.25;
       l.d.textContent = name + ' \u00b7 ' + (closed ? 'closed' : 'open');
       l.d.style.borderLeft = '3px solid ' + col;
     };
+    return Object.assign(set, { lab: l, at: W(x0, 0, 0), r });   // mir:glow uses the label and the opening's centre
   }
   const coreDoor = door(-0.1, 0.4, 'Core hatch', 0.45);
   const dmX = (CON.boundaries.soyuz_dm_hatch && CON.boundaries.soyuz_dm_hatch.closed_plate_x_m) || 9.2;
@@ -1472,16 +1475,157 @@ const AV = (() => {
   const distLab = lab('', new THREE.Vector3(), 'lead'), hLab = lab('', new THREE.Vector3(), 'lead'), callout = lab('', new THREE.Vector3(), 'callout');
   callout.d.style.whiteSpace = 'pre'; callout.d.style.textAlign = 'center';
   const fireLab = labels.find(l => l.d.textContent === 'TGK candle'); if (fireLab) fireLab.d.textContent = 'Fire (O\u2082 candle)';
+
+  // ---- key items: the fire and the cabin fan glow (sprites drawn over everything, so neither the cutaway nor the
+  // equipment hides them), and their labels lead: bold, larger, a coloured left border, never dimmed
+  const FIRE_COL = '#ff7a3d', FAN_COL = '#8da2ff', OFF_COL = '#5f6873', HI_COL = '#ffd24a';
+  const texCache = {};
+  function glowTex(kind) {   // white canvas textures, tinted by the sprite colour: a soft radial glow, or a thin ring
+    if (texCache[kind]) return texCache[kind];
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    if (kind === 'ring') {
+      g.strokeStyle = '#fff'; g.globalAlpha = 0.3; g.lineWidth = 18; g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke();
+      g.globalAlpha = 1; g.lineWidth = 6; g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke();
+    } else {
+      const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.22, 'rgba(255,255,255,0.6)');
+      r.addColorStop(0.55, 'rgba(255,255,255,0.14)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+    }
+    return (texCache[kind] = new THREE.CanvasTexture(c));
+  }
+  function sprite(kind, col, size, op) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(kind), color: col, transparent: true, opacity: op,
+      depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sp.scale.setScalar(size); sp.userData.size = size; sp.userData.op = op; sp.renderOrder = 10; G.add(sp); return sp;
+  }
+  const fireAt = jetO.clone().add(jetD.clone().multiplyScalar(0.35));
+  const fireGlow = sprite('glow', FIRE_COL, 1.1, 0.85); fireGlow.position.copy(fireAt);
+  const fanGlow = sprite('glow', FAN_COL, 0.6, 0.8); fanGlow.position.copy(fan.position);
+  const fanRing = new THREE.Mesh(new THREE.RingGeometry(fanS * 0.78, fanS * 0.78 + 0.035, 40),
+    new THREE.MeshBasicMaterial({ color: FAN_COL, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
+  fanRing.position.copy(fan.position); fanRing.rotation.y = Math.PI / 2; fanRing.renderOrder = 10; G.add(fanRing);
+  const LBL_T = 'translate(-50%,-130%)';
+  function keyLabel(l, col) {
+    if (!l) return; const st = l.d.style;
+    st.font = '700 13px var(--f-body)'; st.padding = '2px 7px'; st.lineHeight = '17px'; st.borderLeft = '4px solid ' + col;
+    st.opacity = '1'; st.zIndex = '1'; st.color = 'var(--ink)'; st.background = 'color-mix(in srgb, var(--panel) 92%, transparent)';
+  }
+  if (fireLab) { fireLab.d.dataset.av = 'key'; keyLabel(fireLab, FIRE_COL); }
+  keyLabel(fanLab, FAN_COL);
+  function paintKeys() {
+    const blend = spaceOn ? THREE.AdditiveBlending : THREE.NormalBlending;   // additive glows on black, plain ones on a light bg
+    [fireGlow, fanGlow, hiGlow, hiRing].forEach(sp => { if (sp.material.blending !== blend) { sp.material.blending = blend; sp.material.needsUpdate = true; } });
+    fan.material.color.set(info.fan ? (spaceOn ? FAN_COL : fanCol0) : OFF_COL);
+    fanArrows.forEach(a => { a.visible = info.fan; a.setColor(new THREE.Color(spaceOn ? FAN_COL : fanCol0)); });
+    fanGlow.visible = info.fan; fanRing.material.color.set(info.fan ? FAN_COL : OFF_COL); fanRing.material.opacity = info.fan ? 0.95 : 0.5;
+    keyLabel(fanLab, info.fan ? FAN_COL : OFF_COL);
+  }
+
+  // ---- mir:glow {what}: a pulsing halo + ring on one thing and its label emphasised (the parent's Setup topics, on hover)
+  const hiGlow = sprite('glow', HI_COL, 1, 0.9), hiRing = sprite('ring', HI_COL, 1, 1);
+  hiGlow.visible = hiRing.visible = false;
+  let glowWhat = null, glowLab = null;
+  const nozzleAt = () => { const X = window.__ext; return info.nozzleOn && X ? W(...X.evaluate(X.state.uvw, X.state.aim).pos) : null; };
+  const GLOW = {
+    fire: () => ({ at: fireAt, size: 1.3, col: FIRE_COL, lab: fireLab }),
+    fan: () => ({ at: fan.position, size: 0.75, col: FAN_COL, lab: fanLab }),
+    core_hatch: () => ({ at: coreDoor.at, size: coreDoor.r * 2.8, col: HI_COL, lab: coreDoor.lab }),
+    soyuz_hatch: () => ({ at: soyuzDoor.at, size: soyuzDoor.r * 2.8, col: HI_COL, lab: soyuzDoor.lab }),
+    ext: () => { const p = nozzleAt(); return p ? { at: p, size: 0.6, col: HI_COL, lab: callout } : null; },
+  };
+  GLOW.burn = GLOW.fire; GLOW.agent = GLOW.ext;
+  function applyGlow() {
+    if (glowLab) { const st = glowLab.d.style; st.boxShadow = ''; st.transform = LBL_T; st.zIndex = glowLab.d.dataset.z0 || ''; glowLab = null; }
+    const t = glowWhat ? GLOW[glowWhat]() : null;
+    hiGlow.visible = hiRing.visible = !!t;
+    if (!t) return;
+    hiGlow.position.copy(t.at); hiRing.position.copy(t.at);
+    hiGlow.userData.size = t.size * 1.5; hiRing.userData.size = t.size;
+    hiGlow.scale.setScalar(hiGlow.userData.size); hiRing.scale.setScalar(t.size);
+    hiGlow.material.color.set(t.col); hiRing.material.color.set(t.col);
+    if (t.lab) {
+      const st = t.lab.d.style; t.lab.d.dataset.z0 = st.zIndex;
+      st.boxShadow = '0 0 0 2px ' + t.col + ', 0 0 14px ' + t.col; st.transform = LBL_T + ' scale(1.15)'; st.zIndex = '2';
+      glowLab = t.lab;
+    }
+  }
+  ON_MSG['mir:glow'] = d => {
+    const w = d.what;
+    if (w === null || w === undefined) glowWhat = null;
+    else if (typeof w === 'string' && Object.prototype.hasOwnProperty.call(GLOW, w)) glowWhat = w;
+    else return;
+    applyGlow();
+  };
+  // slow pulse on the fire glow, a quicker one on the highlight (none with reduced motion)
+  (function pulse(now) {
+    requestAnimationFrame(pulse);
+    if (reduce) return;
+    const t = now / 1000, sc = (sp, amp, w) => sp.scale.setScalar(sp.userData.size * (1 + amp * Math.sin(t * w)));
+    sc(fireGlow, 0.12, 2.2); fireGlow.material.opacity = fireGlow.userData.op * (0.85 + 0.15 * Math.sin(t * 3.1));
+    if (hiGlow.visible) { sc(hiGlow, 0.18, 5); sc(hiRing, 0.1, 5); hiRing.material.opacity = 0.65 + 0.35 * Math.sin(t * 5); }
+  })(performance.now());
+
+  // ---- mir:placeMode {on}: click a visible surface, the point 0.25 m off it toward the camera goes to the parent as
+  // mir:placePoint {xyz} (world metres). The parent validates and snaps it, then sends mir:setPosition; Esc: mir:placeCancel
+  const cv = renderer.domElement;
+  const hint = document.createElement('div'); hint.className = 'placehint'; hint.hidden = true; hint.setAttribute('role', 'status');
+  hint.textContent = 'Click open cabin air to place the nozzle · Esc to cancel'; el.parentElement.appendChild(hint);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), new THREE.MeshBasicMaterial({ color: 0x4cd08a, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+  dot.renderOrder = 11; dot.visible = false; G.add(dot);
+  const pickRay = new THREE.Raycaster(), pndc = new THREE.Vector2(), BACK = 0.25;
+  const pickables = () => Object.entries(meshes).filter(([n, m]) => ROLE[n] !== 'gas' && n !== 'EXTINGUISHER' && m.visible).map(([, m]) => m)
+    .concat(detail.visible ? detail.children.filter(m => m.isMesh && m.visible) : []);
+  function inGas(p) {   // three -> world (x, -z, y), then the embedded voxel mask (only to choose between hits, not to validate)
+    const d = GRID.dx;
+    return isGas(Math.floor((p.x - GRID.x0) / d), Math.floor((-p.z - GRID.y0) / d), Math.floor((p.y - GRID.z0) / d));
+  }
+  function placeAt(e) {
+    const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return null;
+    pndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    pickRay.setFromCamera(pndc, camera);
+    const back = pickRay.ray.direction.clone().negate();
+    let first = null;
+    for (const h of pickRay.intersectObjects(pickables(), false)) {
+      const m = h.object.material;
+      if (cutaway && m && m.clippingPlanes && m.clippingPlanes.length && h.point.z > 0.001) continue;   // on the sliced-away half
+      const p = h.point.clone().addScaledVector(back, BACK);
+      if (!GRID || inGas(p)) return p;
+      if (!first) first = p;   // backed off into a wall or out of the station (x-ray: the near hull): try the next surface
+    }
+    return first;
+  }
+  function setPlace(on) {
+    placeOn = !!on; hint.hidden = !placeOn; dot.visible = false;
+    document.documentElement.classList.toggle('placing', placeOn);
+    cv.style.cursor = placeOn ? 'crosshair' : '';
+  }
+  let pDown = null, hoverEv = null, hoverQueued = false;
+  cv.addEventListener('pointerdown', e => { pDown = placeOn && e.button === 0 ? [e.clientX, e.clientY] : null; });
+  cv.addEventListener('pointerup', e => {
+    const d = pDown; pDown = null;
+    if (!placeOn || !d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;   // a drag orbits, a click places
+    const p = placeAt(e); if (!p) return;
+    dot.position.copy(p); dot.visible = true;
+    post({ type: 'mir:placePoint', xyz: [p.x, -p.z, p.y].map(v => Math.round(v * 1000) / 1000 || 0) });
+  });
+  cv.addEventListener('pointermove', e => {   // hover preview at the would-be point, once per frame at most
+    if (!placeOn || e.buttons) return;
+    hoverEv = e; if (hoverQueued) return; hoverQueued = true;
+    requestAnimationFrame(() => { hoverQueued = false; if (!placeOn || !hoverEv) return; const p = placeAt(hoverEv); dot.visible = !!p; if (p) dot.position.copy(p); });
+  });
+  cv.addEventListener('pointerleave', () => { hoverEv = null; if (placeOn) dot.visible = false; });
+  ON_MSG['mir:placeMode'] = d => { if (typeof d.on === 'boolean') setPlace(d.on); };
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && placeOn) { setPlace(false); post({ type: 'mir:placeCancel' }); } });
   const AG = { CO2: 'CO\u2082', N2: 'N\u2082', He: 'He', Ar: 'Ar', SF6: 'SF\u2086' };
   const AIMW = { '+x': 'toward Soyuz', '-x': 'toward the core hatch', '+y': 'toward the left wall', '-y': 'toward the right wall', '+z': 'up', '-z': 'down' };
   const nozzleEls = [toFire, drop, foot];
   let narrow = false;   // a narrow pane (the run view's 3D beside the field maps): fewer labels, see below
   const leadVis = { get visible() { return !narrow && !wide; } };   // wide: the whole-station view, too small for them
-  function update() {
+  function update() { updateNozzle(); paintKeys(); applyGlow(); }   // applyGlow last: the nozzle may have moved
+  function updateNozzle() {
     coreDoor(info.core === 'closed' ? 'closed' : 'open'); soyuzDoor(info.soyuz === 'closed' ? 'closed' : 'open');
-    fan.material.color.set(info.fan ? fanCol0 : 0x5f6873); fanArrows.forEach(a => { a.visible = info.fan; });
     fanLab.d.textContent = 'Fan \u00b7 ' + (info.fan ? 'on' : 'off');
-    [rulerLine, ...ticks].forEach(t => t.material.color.set(dim()));
     station.mats.forEach(m => m.color.set(m.userData.dark ? (spaceOn ? 0x0f1114 : 0x7d858c) : (spaceOn ? 0x16191d : 0xc4cacf)));   // a backdrop: darker than Kvant-1
     [toFire, drop, foot].forEach(o => o.material.color.set(ink()));
     const X = window.__ext, on = info.nozzleOn && X;
@@ -1524,13 +1668,9 @@ const AV = (() => {
     } else if (d.type === 'mir:setBg') update();   // the overlay ink follows the theme
   });
   // labels: the parts' names step back so the agent's labels lead
-  // a narrow pane (the run view's 3D beside the field maps): only the agent's own labels and every other ruler mark
+  // a narrow pane (the run view's 3D beside the field maps): only the agent's own labels
   const unlessNarrow = (g0) => ({ get visible() { return !narrow && !wide && (!g0 || g0.visible); } });
   new ResizeObserver(() => { const n = el.clientWidth > 0 && el.clientWidth < 560; if (n !== narrow) { narrow = n; update(); } }).observe(el);
-  labels.forEach(l => {
-    if (l.d.dataset.av !== 'tick' || l.d.textContent === '0 m') return;
-    l.grp = /^[2468] m$/.test(l.d.textContent) ? { get visible() { return !wide; } } : unlessNarrow(l.grp);
-  });
   labels.forEach(l => {
     if (l.d.dataset.av || l.grp === G) return;
     // said again by the agent view (the fan, the Soyuz hatch door): hidden here

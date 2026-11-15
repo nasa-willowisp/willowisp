@@ -8,13 +8,21 @@
 //   v.setCoreHatch("open" | "closed" | null);   // the core-module hatch: outline, filled disc, or not drawn
 //   v.setAnnot({fan, start_s, soyuz});   // the agent view's labels: fan on/off, discharge start (s), Soyuz descent hatch "open"|"closed"
 //   v.setTime(t);   // seconds; the 3D view shows the nearest snapshot, kept for the next run; does not call on("time")
+//   v.glow("fire" | "burn" | "fan" | "ext" | "agent" | "core_hatch" | "soyuz_hatch" | null);   // a pulsing halo on that thing
+//                   // in 3D and its label emphasised ("burn" = fire; "ext"/"agent" = the nozzle when one is shown); null clears
+//   v.placeMode(on);   // nozzle placement: while on, a click in the 3D view gives on("placePoint", fn({xyz: [x, y, z]})),
+//                      // world metres (x along the module from the core hatch, z up), the clicked surface backed off 0.25 m
+//                      // into the cabin air, not validated; Esc in the view turns it off and gives on("placeCancel")
 //   v.has3d(id); v.status;   // "checking" | "missing" | "loading" | "ready"
-//   const off = v.on("ready" | "loaded" | "pick" | "missing" | "time", fn); v.destroy();
+//   const off = v.on("ready" | "loaded" | "pick" | "missing" | "time" | "pickCandidate" | "placePoint" | "placeCancel", fn); v.destroy();
+//   Wire: parent -> viewer mir:glow {what}, mir:placeMode {on}; viewer -> parent mir:placePoint {xyz}, mir:placeCancel {}
 (function () {
   "use strict";
   const ID_RE = /^[A-Za-z0-9_.+-]{1,128}$/;   // the wanted scenario is sent on ready, not put in the URL
-  const EVENTS = ["ready", "loaded", "pick", "missing", "time", "pickCandidate"];
-  const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick", "mir:time": "time", "mir:pickCandidate": "pickCandidate" };
+  const EVENTS = ["ready", "loaded", "pick", "missing", "time", "pickCandidate", "placePoint", "placeCancel"];
+  const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick", "mir:time": "time", "mir:pickCandidate": "pickCandidate",
+    "mir:placePoint": "placePoint", "mir:placeCancel": "placeCancel" };
+  const GLOW = ["fire", "burn", "fan", "ext", "agent", "core_hatch", "soyuz_hatch"];
 
   function el(tag, css, text) {
     const e = document.createElement(tag);
@@ -26,7 +34,7 @@
   function mount(host, opts) {
     opts = opts || {};
     const subs = {}; EVENTS.forEach(k => { subs[k] = []; });
-    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, jet: undefined, hatch: undefined, cands: undefined, annot: undefined };
+    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, jet: undefined, hatch: undefined, cands: undefined, annot: undefined, glow: undefined, place: undefined };
     let ready = null, frame = null, alive = true, status = "checking";
     if (opts.scenario !== undefined && opts.scenario !== null) want.scenario = String(opts.scenario);
     if (opts.q) want.q = opts.q;
@@ -69,6 +77,8 @@
     function sendCands() { if (want.cands !== undefined && ready) send({ type: "mir:setCandidates", list: want.cands ? want.cands.list : null, active: want.cands ? want.cands.active : null }); }
     function sendTime() { if (typeof want.time === "number" && ready) send({ type: "mir:setTime", t: want.time }); }
     function sendQ() { if (want.q && ready) send({ type: "mir:setQuantity", q: want.q }); }
+    function sendGlow() { if (want.glow !== undefined && ready) send({ type: "mir:glow", what: want.glow }); }
+    function sendPlace() { if (want.place !== undefined && ready) send({ type: "mir:placeMode", on: want.place }); }
 
     function onMessage(e) {
       if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
@@ -80,7 +90,7 @@
           positions: Array.isArray(d.positions) ? d.positions.filter(s => typeof s === "string") : [],
         };
         status = "ready";
-        sendExt(); sendJet(); sendHatch(); sendAnnot(); sendQ(); sendScenario(); sendTime(); sendCands();
+        sendExt(); sendJet(); sendHatch(); sendAnnot(); sendQ(); sendScenario(); sendTime(); sendCands(); sendGlow(); sendPlace();
         emit("ready", { scenarios: ready.scenarios.slice(), positions: ready.positions.slice() });
       } else if (d.type === "mir:time") {
         if (typeof d.t === "number" && isFinite(d.t)) { want.time = d.t; emit("time", d.t); }
@@ -90,6 +100,11 @@
         emit("loaded", { id: d.id, frames: d.frames, error: d.error });
       } else if (d.type === "mir:pickCandidate") {
         if (typeof d.id === "string") { if (want.cands) want.cands.active = d.id; emit("pickCandidate", d.id); }
+      } else if (d.type === "mir:placePoint") {
+        const p = d.xyz;
+        if (Array.isArray(p) && p.length === 3 && p.every(x => typeof x === "number" && isFinite(x))) emit("placePoint", { xyz: p.slice() });
+      } else if (d.type === "mir:placeCancel") {
+        want.place = false; emit("placeCancel");   // the viewer has left place mode itself
       } else if (d.type === "mir:pick") {
         if (d.position !== undefined) { want.ext = d.position; emit("pick", d.position); }
       }
@@ -162,6 +177,8 @@
       setCoreHatch(state) { want.hatch = state === "open" || state === "closed" ? state : null; sendHatch(); },
       setQuantity(q) { if (q === "temp" || q === "smoke" || q === "both") { want.q = q; sendQ(); } },
       setTime(t) { if (typeof t !== "number" || !isFinite(t)) return; want.time = t; sendTime(); },
+      glow(what) { want.glow = typeof what === "string" && GLOW.indexOf(what) >= 0 ? what : null; sendGlow(); },
+      placeMode(on) { want.place = !!on; sendPlace(); },
       has3d(id) { return !!ready && ready.scenarios.indexOf(id) >= 0; },
       on(kind, fn) {
         if (!subs[kind] || typeof fn !== "function") return () => {};

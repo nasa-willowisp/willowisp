@@ -10,16 +10,23 @@
 .sw { --sw-s1: #7a8b99; --sw-s2: #2f6fdd; --sw-s3: #14a38b; --sw-s4: #e0632d; --sw-s5: #8f5bd0; --sw-s6: #c99a00; --sw-s7: #d4457f; --sw-s8: #2a9fd0; }
 .sw { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 
-/* run card header, compact: badges and title on one line, one strip of tiles */
-.sw-head { flex: none; padding: 8px 10px; }
-.sw-head .sim-card { display: flex; flex-flow: row wrap; align-items: center; gap: 6px 10px; }
-.sw-head .sim-card > .mir-row { gap: 6px; flex: none; }
-.sw-head .sim-card h3 { font-size: 13.5px; flex: 1 1 auto; min-width: 0; }
-.sw-head .mir-kv { flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
-.sw-head .mir-kv > div { padding: 4px 8px 5px; }
-.sw-head .mir-kv .k { font-size: 9.5px; letter-spacing: .04em; line-height: 1.3; }
-.sw-head .mir-kv .v { font-size: 13px; margin-top: 1px; }
+/* run card header: the setup as labelled fields (2 columns), the results as tiles below */
+.sw-head { flex: none; padding: 8px 12px 10px; }
+.sw-head .sim-card { display: block; }
+.sw-hh { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.sw-ht, .sw-rh { font: 600 10.5px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.sw-rh { margin: 8px 0 4px; }
+.sw-fields-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 28px; }
+.sw-f { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 2px 0; border-bottom: 1px solid var(--line); }
+.sw-f .k { flex: none; width: 138px; font-size: 12px; color: var(--muted); }
+.sw-f .v { min-width: 0; font: 600 12.5px/1.4 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sw-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+.sw-t { background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px 6px; min-width: 0; }
+.sw-t .k { font: 500 10px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.sw-t .v { margin-top: 2px; font: 600 15px/1.25 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.sw-t .s { margin-top: 1px; font: 500 10.5px/1.3 var(--mono); color: var(--ink-2); }
 .sw-head .sim-note { display: none; }   /* the tracer note sits under the probe charts */
+@container (max-width: 560px) { .sw-fields-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* top row: 3D | field map (three cuts) with inspector, side by side; the cuts get the larger share */
 .sw-top { flex: 2.3 1 0; min-height: 340px; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 8px; }
@@ -51,9 +58,12 @@
 .sf-multi[data-solo][data-lay="side"] .sf-body { grid-template: "v read" auto / auto minmax(0, 1fr); }
 .sf-view { display: flex; flex-direction: column; min-width: 0; }
 .sf-view[hidden] { display: none; }
-.sf-vh { flex: none; height: 17px; display: flex; align-items: center; gap: 4px; font: 500 10.5px/1 var(--mono); color: var(--ink-2); white-space: nowrap; }
-.sf-max { flex: none; margin-left: auto; padding: 0 2px; border: 0; background: none; color: var(--muted); font: 13px/1 var(--mono); cursor: pointer; }
-.sf-max:hover { color: var(--ink); }
+.sf-vh { flex: none; height: 30px; display: flex; align-items: center; gap: 4px; font: 500 10.5px/1 var(--mono); color: var(--ink-2); white-space: nowrap; }
+/* expand / show-all button at the pane's top-right corner: solid panel colour, visible border, bright icon */
+.sf-max { flex: none; margin-left: auto; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 1px solid var(--muted); border-radius: 7px;
+  background: var(--panel); color: var(--ink); font: 600 16px/1 var(--mono); cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, .35); transition: border-color .12s, background .12s; }
+.sf-max:hover { border-color: var(--ink); background: var(--sunk); }
+.sf-max:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .sf-multi .sf-map { flex: none; }
 
 /* cell inspector: every value at the pinned (or hovered) cell */

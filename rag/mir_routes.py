@@ -887,6 +887,27 @@ def api_validate(req: ValidateReq):
     return goal_a.validate(req.edits, c["lib"], c["presets"], req.targets, c["check_point"], req.name)
 
 
+class CheckNozzleReq(BaseModel):
+    xyz: list[float] = Field(min_length=3, max_length=3)
+    aim: str = Field("auto", pattern=r"^(auto|[+-][xyz])$")
+
+
+@router.post("/api/mir/check_nozzle")
+def api_check_nozzle(req: CheckNozzleReq):
+    """A hand-placed nozzle point (the 3D view on /mir/main): the chat agent's check_nozzle_point tool on it, so a
+    click gets the same grid check (in air / snapped / not usable) and flame distance as the agent's cards.
+    aim "auto" is resolved to the main axis toward the flame first."""
+    from . import goal_a
+    c = goal_a_ctx()
+    aim = req.aim
+    if aim == "auto":
+        aim = goal_a.check_nozzle({"xyz": req.xyz, "aim": "+x"}, c["lib"], c["presets"], c["check_point"])["flame"]["main_axis_to_flame"]
+    try:
+        return goal_a.check_nozzle({"xyz": req.xyz, "aim": aim}, c["lib"], c["presets"], c["check_point"])
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
 class KpiReq(BaseModel):
     targets: dict | None = None
 

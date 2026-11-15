@@ -103,6 +103,12 @@
     }
   }
 
+  // The Goal A baseline heat release (kW, the no-extinguisher run the agent compares against; POST /api/mir/kpi), for the
+  // run card's "vs baseline" line when the library has no control run of its own. Fetched once; null when unavailable.
+  let baseP = null;
+  const baselineHrr = () => (baseP = baseP || fetch("/api/mir/kpi", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+    .then((r) => (r.ok ? r.json() : null)).then((j) => (j && j.baseline && typeof j.baseline.hrr_kw === "number" ? j.baseline.hrr_kw : null), () => null));
+
   // The library's cached copy of a run (the index) has no "fields"; the run endpoint adds it.
   const fieldsOf = {};
   function withFields(run) {
@@ -319,9 +325,13 @@
       let control = await SimLibrary.control(run.params && run.params.atmosphere).catch(() => null);
       run = await withFields(run);
       if (control) control = await withFields(control);
+      const baseHrr = await baselineHrr();
       if (my !== seq || SimState.get().run !== id) return;
       viewing = { id, label: SimState.runLabel(run), ext: run.params && run.params.ext, flow: !!run.flow, run };
+      // the job's nozzle point: the one saved with the job, else the setting's (the run library's position)
+      const gp = j.goalA && j.goalA.point, nz = gp && Array.isArray(gp.xyz) ? gp : window.MirGoalA && j.devices && j.devices.ext ? window.MirGoalA.nozzle(j.devices.ext) : null;
       bench = SimWorkbench.mount(wbHost, { run, control, runs: (SimLibrary.index && SimLibrary.index.runs) || [], mock: SimLibrary.mock,
+        name: j.name, point: nz && Array.isArray(nz.xyz) ? nz.xyz : undefined, baselineHrr: baseHrr == null ? undefined : baseHrr,
         title: (ptxt(j.devices, j) === j.name ? "" : j.name + " \u00b7 ") + SimState.runLabel(run) });
       SimLayout.attachWorkbench(wbHost);
       restoreView(j.id);
@@ -440,7 +450,7 @@
       applying = true;
       try { SimState.set({ devices }); } finally { applying = false; }
       lastCard = { card, devices: JSON.stringify(SimState.get().devices) };
-      form.setName(String(card.name || "").slice(0, 40));
+      if (!card.manual) form.setName(String(card.name || "").slice(0, 40));   // a point placed by hand keeps the suggested name
       syncViewer(); renderContext();
       // only the candidate put in the geometry is shown (with its label), not the whole list
       const id = window.MirGoalA.activeId(), one = window.MirGoalA.candidates().filter((c) => c.id === id);
@@ -487,6 +497,7 @@
       SimState.set({ devices: Object.assign({}, s.devices, { ext: null }) });   // a hidden key the index lacks and no card point backs
     }
     form.render(); renderStatus(); jobList.render(); renderContext();
+    if (!SimState.get().run) syncViewer();   // a nozzle kept as a library position key resolves to a point only now
     importOldSweeps();
   }, (e) => {
     formEl.insertAdjacentHTML("beforeend", `<div class="mir-note warn">${esc(e.message)}</div>`);
@@ -527,9 +538,17 @@
     if (old.length) { try { sessionStorage.removeItem("sim-sweeps"); } catch (e) { /* nothing kept */ } }
   }
 
-  // ---- experiment configuration bar (sim_config.js): docked along the bottom of the centre; it follows the centre's
-  // data-view and shows only a one-line summary (with an expand control) while a job or a result is open
-  SimConfig.mount(centre);
+  // ---- Setup panel (sim_config.js): docked along the bottom of the centre on Main's setup view (hidden on the other
+  // views). Hooks into the 3D view (sim_viewer.js; each guarded, so the page works with a viewer that lacks them):
+  //   glow(what)      a hovered / focused row lights up its place in 3D: "fan" | "core_hatch" | "soyuz_hatch" | "fire" | "ext" | null
+  //   placeMode(on)   "Place in 3D": a click in open cabin air comes back as viewer "placePoint" {xyz} -> cfg.placePoint(xyz);
+  //                   Esc in the 3D ("placeCancel") -> cfg.cancelPlace(). Returns false when the viewer cannot take clicks.
+  const cfg = SimConfig.mount(centre, {
+    glow: (what) => { if (viewer.glow) viewer.glow(what); },
+    placeMode: (on) => { if (!viewer.placeMode) return false; viewer.placeMode(!!on); return true; },
+  });
+  viewer.on("placePoint", (p) => { if (cfg && cfg.placePoint && p && Array.isArray(p.xyz)) cfg.placePoint(p.xyz); });
+  viewer.on("placeCancel", () => { if (cfg && cfg.cancelPlace) cfg.cancelPlace(); });
   SimLayout.attachSetup(centre);
 
   // ---- first visit (a bare /mir/main, no ?s= or job=): a setting with no cached run moves to the first run with

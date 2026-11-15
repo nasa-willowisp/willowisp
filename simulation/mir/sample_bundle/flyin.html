@@ -22,18 +22,20 @@
            font: 600 15px "Helvetica Neue", Arial, sans-serif; letter-spacing: .02em; color: #1a0f05; background: var(--fire); border: 1px solid #ffb877;
            border-radius: 6px; padding: 11px 26px; cursor: pointer; box-shadow: 0 0 22px rgba(255,138,42,.45); }
   #enter:hover { background: #ffa04d; }
-  #skip { position: absolute; left: 12px; top: 12px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 10px;
-          color: var(--muted); font-size: 12px; text-decoration: none; }
-  #skip:hover { color: var(--ink); }
+  #skip { position: fixed; right: 16px; bottom: 16px; z-index: 50; min-height: 44px; min-width: 88px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+          padding: 0 20px; background: #f4f7fa; color: #04060a; border: 2px solid #fff; border-radius: 8px; font: 700 16px "Helvetica Neue", Arial, sans-serif;
+          letter-spacing: .02em; cursor: pointer; box-shadow: 0 2px 14px rgba(0,0,0,.7); }
+  #skip:hover { background: #fff; }
   #enter:focus-visible, #skip:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
   body.nonav #enter, body.nonav #skip { display: none; }
+  #credit { right: 120px; bottom: 16px; }
   @media (max-width: 600px) { #ui input[type=range] { width: 110px; } #title h1 { font-size: 18px; } #title { left: 16px; } }
 </style></head>
 <body>
 <div id="labels"></div>
 <div id="title"><h1>Mir, 24 February 1997</h1><p>Oxygen-candle fire in Kvant-1</p></div>
 <div id="ui"><button id="play">Play</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="tt">0.0 s</span><button id="free">Orbit</button></div>
-<a id="skip" href="#" role="button">Skip</a>
+<button id="skip" type="button" aria-label="Skip the fly-in and go to the main page">Skip &rsaquo;</button>
 <button id="enter" type="button">Enter Kvant-1</button>
 <div id="credit">Station model: “Mir Station with Soyuz and Progress docked” by tashtego (Sketchfab), CC BY-NC 4.0, modified.<br>Interior: team CFD geometry (simplified, estimated).</div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
@@ -52,7 +54,9 @@
 <script>
 // Frame (same as mir_geometry viewer): interior world (x aft, y left, z up) -> three (x, z, -y), metres.
 const Q = new URLSearchParams(location.search);
-const DUR = 16;                                   // seconds
+const DUR = 3;                                    // seconds (was 16; keyframes below stay in the original 16 s timebase)
+const SC = DUR / 16;                              // real seconds per original second
+const HOLD = 0.3;                                 // short hold on the final frame before auto-advance
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Q.has('dpr') ? +Q.get('dpr') : Math.min(devicePixelRatio, 2));
 renderer.outputEncoding = THREE.sRGBEncoding; renderer.localClippingEnabled = true;
@@ -147,7 +151,8 @@ const camCurve = new THREE.CatmullRomCurve3(KEYS.map(k => V(k[1])), false, 'cent
 const tgtCurve = new THREE.CatmullRomCurve3(KEYS.map(k => V(k[2])), false, 'centripetal');
 const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-function curveU(t) {             // piecewise map time -> curve parameter, eased within each segment
+function curveU(T) { const t = T / SC;   // T is real time; KEYS are in the original 16 s timebase
+              // piecewise map time -> curve parameter, eased within each segment
   for (let i = 0; i < KEYS.length - 1; i++) if (t <= KEYS[i + 1][0]) {
     const f = (t - KEYS[i][0]) / (KEYS[i + 1][0] - KEYS[i][0]); return (i + ease(f)) / (KEYS.length - 1); }
   return 1;
@@ -157,17 +162,18 @@ function setT(t) {
   T = Math.max(0, Math.min(DUR, t));
   if (Q.has('cam')) { camera.position.set(...Q.get('cam').split(',').map(Number)); controls.target.set(...(Q.get('tgt') || '0,0,0').split(',').map(Number)); camera.lookAt(controls.target); }
   else if (!controls.enabled) { const u = curveU(T); camera.position.copy(camCurve.getPoint(u)); controls.target.copy(tgtCurve.getPoint(u)); camera.lookAt(controls.target); }
-  const cut = sm(9.5, 12.5, T);                       // 0 -> 1: cutaway + interior reveal
+  const o = T / SC;                                   // original-timebase time for all timed effects below
+  const cut = sm(9.5, 12.5, o);                       // 0 -> 1: cutaway + interior reveal
   clipNear.constant = THREE.MathUtils.lerp(60, 0.0, cut);
-  const xo = Q.has('ghost') ? THREE.MathUtils.lerp(1, +Q.get('ghost'), sm(10.5, 13, T)) : 1;
+  const xo = Q.has('ghost') ? THREE.MathUtils.lerp(1, +Q.get('ghost'), sm(10.5, 13, o)) : 1;
   exterior.mats.forEach(m => { m.transparent = xo < 1 || m.userData.op < 1; m.opacity = xo * m.userData.op; m.depthWrite = xo >= 1; });
-  const io = sm(10.5, 13, T); intMats.forEach(m => m.opacity = io * m.userData.op);
-  const fo = sm(12.5, 13.8, T), flick = 0.85 + 0.15 * Math.sin(T * 23) * Math.sin(T * 7.3);
+  const io = sm(10.5, 13, o); intMats.forEach(m => m.opacity = io * m.userData.op);
+  const fo = sm(12.5, 13.8, o), flick = 0.85 + 0.15 * Math.sin(o * 23) * Math.sin(o * 7.3);
   fire.material.opacity = fo * flick; fire2.material.opacity = fo; fireLight.intensity = 4 * fo * flick;
   fire.scale.setScalar(1.0 * (0.9 + 0.2 * flick)); fire2.scale.setScalar(1.6 * (0.95 + 0.1 * flick));
-  LAB.forEach(l => l.vis = l.fire ? sm(13.2, 14, T) : (l.ext ? sm(1.0, 2.0, T) * (1 - sm(l.out || 8, (l.out || 8) + 1, T)) : 0));
-  { const eo = sm(13, 13.8, T), eb = document.getElementById('enter'); eb.style.opacity = eo; eb.style.visibility = eo > 0.02 ? 'visible' : 'hidden'; }
-  document.getElementById('title').style.opacity = 1 - sm(4, 5.5, T);
+  LAB.forEach(l => l.vis = l.fire ? sm(13.2, 14, o) : (l.ext ? sm(1.0, 2.0, o) * (1 - sm(l.out || 8, (l.out || 8) + 1, o)) : 0));
+  { const eo = sm(13, 13.8, o), eb = document.getElementById('enter'); eb.style.opacity = eo; eb.style.visibility = eo > 0.02 ? 'visible' : 'hidden'; }
+  document.getElementById('title').style.opacity = 1 - sm(4, 5.5, o);
   const sc = document.getElementById('scrub'); sc.value = Math.round(T / DUR * 1000); document.getElementById('tt').textContent = T.toFixed(1) + ' s';
   render();
 }
@@ -216,5 +222,9 @@ function leave(e) {
 }
 document.getElementById('enter').addEventListener('click', leave);
 document.getElementById('skip').addEventListener('click', leave);
+document.getElementById('skip').focus({ preventScroll: true });
+addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === 'Escape') && !e.target.closest('input,select,textarea')) leave(e); });
+// auto-advance HOLD seconds after the fly-in reaches its last frame (not in video-render mode nav=0)
+if (Q.has('autoplay') && Q.get('nav') !== '0') { let done = 0; (function w(now) { if (T >= DUR) { done = done || now; if (now - done >= HOLD * 1000) return leave(); } requestAnimationFrame(w); })(0); }
 if (Q.has('autoplay')) document.getElementById('play').click();
 </script></body></html>

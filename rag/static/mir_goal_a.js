@@ -13,11 +13,13 @@
 //   MirGoalA.findRun(devices, hint) the library run that matches a setting by coordinates (<= 0.35 m, same aim, every other
 //                                   input equal), or null
 //   MirGoalA.pointText(pt)          "(x, y, z) m · aim"      MirGoalA.paramText(devices, hint)  SimJobs.paramText with the point for the id
+//   MirGoalA.applyPoint(xyz, aim, o)  a hand-placed nozzle point (the setup panel's "Place in 3D"), applied through the same
+//                                   path as a card's "Apply in 3D"; o = {label, ext: {agent, flow_l_s, start_s} to keep}
 //   MirGoalA.lastPoint()            the card point, also while the extinguisher is off (the setup bar offers it again)
 //   MirGoalA.sync(ext)              forget the card point when ext names another nozzle
 //   MirGoalA.clearPoint()           drop the card point
 //   MirGoalA.on(fn)                 fn() after the point changes (a card applied, clearPoint, sync); returns the unsubscribe
-//   MirGoalA.hatch()                the core-module hatch, "open" | "closed": SimState devices.core_hatch (the Devices
+//   MirGoalA.hatch()                the core-module hatch, "open" | "closed": SimState devices.core_hatch (the Setup
 //                                   panel's Core hatch row sets it, and so does an applied card). Not dm_hatch, the Soyuz descent-module hatch.
 //   MirGoalA.toViewer(xyz)          FDS metres -> the v4.1 viewer's {u, v, w} (metres from the candle face centre)
 //   MirGoalA.renderDummy(host, job, f)  the dummy FDS job: progress while it "solves", a placeholder result when done
@@ -43,7 +45,8 @@
 .ga-cf span{border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--ink-2)}
 .ga-cf .ok{border-color:var(--ok);color:var(--ok)}.ga-cf .new{border-color:var(--accent-line);color:var(--accent)}
 .ga-cf .bad{border-color:var(--fire-line);color:var(--fire)}
-.ga-apply{justify-self:start;border:1px solid var(--accent);background:var(--accent);color:var(--paper);border-radius:6px;padding:4px 12px;font:600 12px var(--sans);cursor:pointer}
+.ga-apply{justify-self:start;border:1px solid var(--accent-line);background:transparent;color:var(--accent);border-radius:6px;padding:4px 12px;font:600 12px var(--sans);cursor:pointer}
+.ga-apply:hover:not(:disabled){border-color:var(--accent)}
 .ga-apply:disabled{opacity:.4;cursor:default}
 .ga-dummy{padding:18px;display:grid;gap:10px;max-width:640px}
 .ga-dummy h3{margin:0;font-size:15px}.ga-dummy p{margin:0;font-size:13px;color:var(--ink-2);line-height:1.5}
@@ -66,7 +69,7 @@
 .gc-f span{border:1px solid var(--line);border-radius:999px;padding:0 7px;line-height:18px;color:var(--ink-2)}
 .gc-f .ok{border-color:var(--ok);color:var(--ok)}.gc-f .new{border-color:var(--accent-line);color:var(--accent)}.gc-f .mv{color:var(--muted)}
 .gc-go{justify-self:stretch;border:1px solid var(--gc);background:transparent;color:var(--ink);border-radius:7px;padding:5px 10px;font:600 12px var(--sans);cursor:pointer}
-.gc-go:hover,.gc-c.on .gc-go{background:var(--gc);color:var(--paper)}
+.gc-go:hover,.gc-c.on .gc-go{background:color-mix(in srgb,var(--gc) 16%,transparent);color:var(--ink)}
 .gc-note{font:11px var(--mono);color:var(--faint)}
 .fx-box{border:1px solid var(--line-2);border-radius:10px;padding:10px 12px;background:var(--panel);min-width:0;overflow:hidden}
 .fx-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}.fx-h b{font-size:13px}.fx-h span{font:11px var(--mono);color:var(--muted)}
@@ -111,7 +114,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   const KEY = "pt";   // ext.position of a free point that no library position is near
   const subs = [];
   const changed = () => subs.slice().forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
-  // the core-module hatch is the Devices panel's value (SimState devices.core_hatch); a card sets it there too
+  // the core-module hatch is the Setup panel's value (SimState devices.core_hatch); a card sets it there too
   const hatch = () => (SimState.get().devices.core_hatch === "closed" ? "closed" : "open");
 
   const r2 = (v) => (+v).toFixed(2);
@@ -140,7 +143,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   function findRun(devices, hint) {
     const idx = window.SimLibrary && SimLibrary.index;
     if (!idx || !devices) return null;
-    if (devices.core_hatch === "closed") return null;   // the library runs have the core hatch open (Devices: core_hatch)
+    if (devices.core_hatch === "closed") return null;   // the library runs have the core hatch open (Setup: core_hatch)
     const F = SimState.FIXED, want = SimState.devicesOf(Object.assign({}, devices, { ext: null }));
     const x = devices.ext, nz = x ? nozzleOf(x, hint) : null;
     if (x && !nz) return null;
@@ -254,6 +257,22 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     point = pt;
     if (applyFn) applyFn(c, devices, pt);
     changed();
+  }
+
+  // a point placed by hand in the 3D view (sim_config.js "Place in 3D", checked by POST /api/mir/check_nozzle): a card-like
+  // object through apply(), so it becomes the point (lastPoint), the setup's ext, the 3D marker and what findRun matches.
+  // The extinguisher's agent / flow / start are kept (o.ext); without one, CO2, 20 L/s, 30 s.
+  function applyPoint(xyz, aim, o) {
+    o = o || {};
+    if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every((v) => typeof v === "number" && isFinite(v))) return null;
+    const d = SimState.get().devices, x = o.ext || d.ext || {};
+    document.querySelectorAll(".ga-card.on, .gc-c.on").forEach((e) => e.classList.remove("on"));
+    document.querySelectorAll(".gc-go").forEach((b) => { b.textContent = "Put in geometry"; });
+    activeId = null;   // no agent card is the placed one any more
+    apply({ name: o.label || "", manual: true, nozzle_xyz: xyz.map((v) => +v), nozzle_aim: aim || "auto", describe: "placed by hand in 3D", kpi: null,
+      apply: { fan: d.fan_on !== false, hatch: hatch(), agent: x.agent || "CO2", flow: x.flow_l_s || 20,
+        start_s: typeof x.start_s === "number" ? x.start_s : 30, nozzle: true } });
+    return point;
   }
 
   // ---------------------------------------------------------------- the second pass: the answer's candidates as its first row
@@ -483,7 +502,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
 
   window.MirGoalA = {
     extraBody, renderCards, renderDummy, toViewer, nearestPreset, nozzle: nozzleOf, findRun, pointText, paramText,
-    lastPoint: () => point,
+    lastPoint: () => point, applyPoint,
     sync: (ext) => { if (ext && point && ext.position !== point.key) { point = null; changed(); } },
     onApply: (fn) => { applyFn = fn; },
     onCards: (fn) => { cardsFn = fn; },   // fn([{id, u, v, w, aim, label}]) whenever an answer's cards are drawn

@@ -2,7 +2,10 @@
 // no-discharge control and the tracer note. Classic script; load after sim_state.js.
 //   SimRunCard.render(host, {run, control, mock})   replaces host's content; run and control carry "series"
 //                                                   (control may be null); mock adds the Synthetic data badge
-//   SimRunCard.renderHead(host, {run, mock, title?}) title line, badges, tiles, tracer note (no chart)
+//   SimRunCard.renderHead(host, {run, control?, mock, name?, title?, point?, baselineHrr?})
+//                                                   the setup as labelled fields (experiment name, extinguisher position, agent, flow, discharge start,
+//                                                   fan, hatches, fire) and the key results with units (heat release against the baseline, crew CO₂,
+//                                                   crew min O₂, agent mass, jet speed, time out); the Synthetic data badge when mock. No outcome badge.
 //   SimRunCard.renderChart(host, {run, control, y?}) the plot alone: a Y select over the series the run has
 //                                                   (heat release, crew CO₂, crew O₂, Soyuz-hatch visibility) and the
 //                                                   chart of y (default heat release) against the control's
@@ -18,43 +21,92 @@
 //                                                   fig.timeAt(clientX) -> t, fig.setHover(t | null)
 //   SimRunCard.loadSeries(url) / seriesDoc(json, run)   the series.json of a run (fetched once) and the object of that run in it
 //   SimRunCard.TRACER                                the candle O₂ tracer note (text)
-//   SimRunCard.outcomeOf(run)                       "reached" | "partial" | "missed" | null (control, or no agent-at-flame metric)
 (function () {
   "use strict";
   const esc = SimState.esc;
   const DASH = "–";
   const TRACER = "Candle O₂ is a tracer and does not feed the flame: a best case for the extinguisher.";
 
-  // Outcome badge (desk decision D3): the peak CO2 agent at the flame during the discharge (flame_base probe).
-  // metrics.outcome when the library gave one, else derived from flame_base_max_agent; null = no badge.
-  const AGENT_REACHED = 0.20, AGENT_PARTIAL = 0.05;   // FLEX CO2 level; 5-20 % is partial
-  function outcomeOf(run) {
-    const m = run.metrics || {}, ext = run.params && run.params.ext;
-    if (!ext) return null;
-    if (m.outcome in SimState.OUTCOME) return m.outcome;
-    const a = m.flame_base_max_agent;
-    if (typeof a !== "number" || !isFinite(a)) return null;
-    return a >= AGENT_REACHED ? "reached" : a >= AGENT_PARTIAL ? "partial" : "missed";
-  }
-
   const fin = (v) => typeof v === "number" && isFinite(v);
   const fmt = (v, d, unit, scale) => (fin(v) ? (v * (scale || 1)).toFixed(d) + " " + unit : DASH);
-  const tile = (k, v) => `<div><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
+  const first = (m, keys) => { for (const k of keys) if (fin(m[k])) return m[k]; return null; };
+  const MINUS = "\u2212";
+  const num = (v, d) => (v < 0 ? MINUS : "") + Math.abs(v).toFixed(d);
 
+  // ---- setup fields: label muted, value bright
+  const field = (k, v) => `<div class="sw-f"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`;
+  const AGENT = { CO2: "CO₂", N2: "N₂", H2O: "water", water: "water" };
+  function positionText(run, opts) {
+    const ext = run.params && run.params.ext;
+    if (!ext) return "none";
+    const p = (opts.point && opts.point.length >= 3 ? opts.point : ext.xyz);
+    const xyz = Array.isArray(p) && p.length >= 3 && p.every(fin) ? "(" + p.slice(0, 3).map((x) => num(x, 2)).join(", ") + ") m" : (ext.position ? String(ext.position) : DASH);
+    return xyz + (ext.aim ? ", aim " + String(ext.aim).replace("-", MINUS) : "");
+  }
+  const hatchText = (v) => (v === "closed" ? "closed" : "open");
+  function nameOf(run, opts) {
+    if (opts.name) return String(opts.name);
+    const t = opts.title ? String(opts.title).split(" \u00b7 ")[0] : "";
+    return t || SimState.runLabel(run);
+  }
+  function fields(run, control, opts) {
+    const p = run.params || {}, ext = p.ext, cp = control && control.id !== run.id ? control.params || null : null;
+    const rows = [
+      field("Experiment name", nameOf(run, opts)),
+      field("Extinguisher position", positionText(run, opts)),
+      field("Agent", ext ? AGENT[ext.agent] || ext.agent || DASH : "none"),
+      field("Flow", ext && fin(ext.flow_l_s) ? ext.flow_l_s + " L/s" : DASH),
+      field("Discharge start", ext && fin(ext.start_s) ? ext.start_s + " s" : DASH),
+      field("Fan", p.fan_on === false ? "off" : "on"),
+      field("Core hatch", hatchText(p.core_hatch)),
+    ];
+    // only when they differ from the baseline run (or the run has no baseline to compare with: show the fire plainly)
+    const diff = (k) => !cp || cp[k] !== p[k];
+    if (p.dm_hatch != null && diff("dm_hatch")) rows.push(field("Soyuz hatch", hatchText(p.dm_hatch)));
+    if (fin(p.hrr_kw) && diff("hrr_kw")) rows.push(field("Heat release", p.hrr_kw + " kW"));
+    if (fin(p.burn_s) && diff("burn_s")) rows.push(field("Burn", p.burn_s + " s"));
+    return rows.join("");
+  }
+
+  // ---- results: tiles with units; "—" for a missing number, nothing invented
+  const tile = (k, v, sub) => `<div class="sw-t"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ""}</div>`;
+  const meanAfter = (pts, t0) => {
+    const a = (pts || []).filter((q) => q[0] >= t0 && fin(q[1]));
+    return a.length ? a.reduce((x, q) => x + q[1], 0) / a.length : null;
+  };
+  // Mean heat release of the baseline (no-discharge) run over the same window: opts.baselineHrr when given, else
+  // the control's series from the discharge start, else the control's own after-discharge metric.
+  function baselineHrr(run, control, opts) {
+    if (fin(opts.baselineHrr)) return opts.baselineHrr;
+    if (!control || control.id === run.id) return null;
+    const ext = run.params && run.params.ext, hr = control.series && control.series.hrr;
+    const v = ext && fin(ext.start_s) ? meanAfter(hr, ext.start_s) : null;
+    return v != null ? v : first(control.metrics || {}, ["mean_hrr_after_discharge_kw"]);
+  }
+  function tiles(run, control, opts) {
+    const m = run.metrics || {}, ext = run.params && run.params.ext;
+    const out = [];
+    const after = first(m, ["hrr_after", "mean_hrr_after_discharge_kw"]), base = baselineHrr(run, control, opts);
+    if (ext) {
+      const sub = fin(after) && fin(base) && base > 0 ? `vs ${base.toFixed(1)} kW baseline, ${(after - base) / base < 0 ? MINUS : "+"}${Math.abs((after - base) / base * 100).toFixed(0)} %`
+        : fin(base) ? `vs ${base.toFixed(1)} kW baseline` : "";
+      out.push(tile("Mean heat release after discharge", fmt(after, 1, "kW"), sub));
+    } else out.push(tile("Peak heat release", fmt(first(m, ["peak_hrr", "peak_hrr_kw"]), 1, "kW")));
+    out.push(tile("Crew CO₂ (peak)", fmt(first(m, ["crew_co2", "core_hatch_max_co2"]), 2, "%", 100)));
+    out.push(tile("Crew O₂ (min)", fmt(first(m, ["crew_min_o2", "core_hatch_min_o2"]), 1, "%", 100)));
+    if (ext) {
+      out.push(tile("Agent mass", fmt(m.agent_kg, 2, "kg")));
+      const js = m.jet_speed_at_flame_cm_s;
+      out.push(tile("Jet speed at the flame", fmt(js, 1, "m/s", 0.01)));
+      out.push(tile("Agent at the flame (peak)", fmt(first(m, ["agent_at_jet", "flame_base_max_agent"]), 0, "%", 100)));
+      out.push(tile("Time to extinguish", fmt(first(m, ["t_out", "t_out_after_discharge_s"]), 0, "s")));
+    }
+    out.push(tile("Max T module centre / core hatch", tempPair(m.module_center_max_temp_c, m.core_hatch_max_temp_c)));
+    out.push(tile("Soyuz-hatch visibility (min)", fmt(m.soyuz_hatch_min_vis_m, 1, "m")));
+    return out.join("");
+  }
   // Crew-side temperature (desk decision D4): the hottest the module centre and the core hatch get, not the flame.
   const tempPair = (a, b) => (fin(a) || fin(b) ? (fin(a) ? Math.round(a) : DASH) + " / " + (fin(b) ? Math.round(b) : DASH) + " °C" : DASH);
-
-  function tiles(run) {
-    const m = run.metrics || {}, ext = run.params && run.params.ext;
-    const head = ext
-      ? tile("CO₂ agent at the flame", fmt(m.flame_base_max_agent, 0, "%", 100)) + tile("Agent used", fmt(m.agent_kg, 2, "kg"))
-      : tile("Peak fire size", fmt(m.peak_hrr_kw, 1, "kW"));
-    return head +
-      tile("Max T module centre / core hatch", tempPair(m.module_center_max_temp_c, m.core_hatch_max_temp_c)) +
-      tile("Crew CO₂ at core hatch", fmt(m.core_hatch_max_co2, 2, "%", 100)) +
-      tile("Crew O₂ at core hatch", fmt(m.core_hatch_min_o2, 1, "%", 100)) +
-      tile("Soyuz-hatch visibility", fmt(m.soyuz_hatch_min_vis_m, 1, "m"));
-  }
 
   // The plot's Y choices: the first listed series key the run carries, one entry per quantity.
   // CO₂ and O₂ arrive as fractions; the plot shows percent.
@@ -150,13 +202,11 @@
   }
 
   function head(opts) {
-    const run = opts.run, ext = run.params && run.params.ext;
-    const out = outcomeOf(run), o = out && SimState.OUTCOME[out];
-    const badge = !ext ? `<span class="mir-badge none">No discharge</span>`
-      : o ? `<span class="mir-badge ${o.badge}">${esc(o.label)}</span>` : "";
-    return `<div class="mir-row">${badge}${opts.mock ? '<span class="mir-badge mock">Synthetic data</span>' : ""}</div>
-      <h3>${esc(opts.title || SimState.runLabel(run))}</h3>
-      <div class="mir-kv">${tiles(run)}</div>`;
+    const run = opts.run, control = opts.control || null;
+    return `<div class="sw-hh"><span class="sw-ht">Experiment setup</span>${opts.mock ? '<span class="mir-badge mock">Synthetic data</span>' : ""}</div>
+      <div class="sw-fields-grid">${fields(run, control, opts)}</div>
+      <div class="sw-rh">Results</div>
+      <div class="sw-tiles">${tiles(run, control, opts)}</div>`;
   }
 
   // The whole card: head, chart, tracer note.
@@ -264,5 +314,5 @@
     host.innerHTML = `<div class="sim-empty">${esc(settingText)} not simulated yet</div>`;
   }
 
-  window.SimRunCard = { render, renderHead, renderChart, miniChart, loadSeries, seriesDoc, notSimulated, outcomeOf, ySeries, TRACER };
+  window.SimRunCard = { render, renderHead, renderChart, miniChart, loadSeries, seriesDoc, notSimulated, ySeries, TRACER };
 })();

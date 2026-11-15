@@ -1,36 +1,60 @@
-/* Experiment configuration bar (sim_config.js): docked along the bottom of Main's centre; tokens from ww.css.
-   Load after mir.css: it must win over the rules that hide a setup view's other children. */
+/* Setup panel (sim_config.js): docked along the bottom of Main's centre on the setup view; tokens from ww.css.
+   Load after mir.css: it must win over the rules that hide a setup view's other children. sim_layout.css (loaded later)
+   sizes the panel and styles its chips and number boxes; the card layout below uses ".sim-shell .cfg-bar ..." to win. */
 .sim-shell .sim-centre[data-view="setup"] { grid-template-rows: minmax(0, 1fr) auto; }
 .sim-shell .sim-centre[data-view] > .cfg-bar { display: flex; flex-direction: column; flex: none; gap: 8px; min-width: 0; padding: 8px 10px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
-.cfg-bar.collapsed { padding-block: 5px; }
+/* only the setup view has the panel: a job or a result has its own status panel */
+.sim-shell .sim-centre[data-view]:not([data-view="setup"]) > .cfg-bar { display: none; }
 
 .cfg-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.cfg-title { flex: 1; min-width: 0; font: 500 11px/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cfg-bar.collapsed .cfg-title { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
-.cfg-add { font: 500 11.5px/1.3 var(--mono); color: var(--faint); background: none; border: 1px dashed var(--line-2); border-radius: 999px; padding: 1px 9px; cursor: not-allowed; }
-.cfg-bar.collapsed .cfg-add { display: none; }
+.cfg-title { flex: 1; min-width: 0; font: 600 13px/1.4 var(--sans); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfg-status { font: 500 11.5px/1.4 var(--mono); color: var(--warn); white-space: nowrap; }
 .cfg-status.ok { color: var(--ok); }
-.cfg-fold { flex: none; width: 24px; height: 22px; padding: 0; font-size: 12px; line-height: 1; color: var(--ink-2); background: none; border: 1px solid var(--line-2); border-radius: 6px; cursor: pointer; }
-.cfg-fold:hover { color: var(--ink); border-color: var(--faint); }
-.cfg-fold:focus-visible, .cfg-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cfg-chip:focus-visible, .cfg-place:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.cfg-cards { display: flex; gap: 8px; align-items: flex-start; min-width: 0; flex-wrap: wrap; }
-.cfg-card { display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; background: var(--sunk); border-radius: 6px; min-width: 0; }
-.cfg-stack { display: flex; flex-direction: column; gap: 8px; }
-.cfg-cards > .cfg-card:last-child { flex: 1 1 330px; }
-.cfg-ch { display: flex; align-items: center; gap: 6px; font: 500 11.5px/1.3 var(--sans); color: var(--ink-2); }
-.cfg-ch b { font: 600 10.5px/1.3 var(--mono); color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 4px; padding: 0 5px; }
-.cfg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
-.cfg-pair { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.cfg-lab { flex: none; min-width: 3em; font: 500 10.5px/1.3 var(--mono); letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
-.cfg-chips { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
-.cfg-chip { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; font: 500 11.5px/1.4 var(--sans); color: var(--ink-2);
-  background: var(--panel); border: 1px solid var(--line-2); border-radius: 999px; cursor: pointer; white-space: nowrap; }
-.cfg-chip:hover:not([disabled]) { color: var(--ink); border-color: var(--faint); }
-.cfg-chip[aria-pressed="true"] { color: var(--panel); background: var(--ink); border-color: var(--ink); }
-.cfg-chip[aria-pressed="true"] .cfg-dot { box-shadow: 0 0 0 1px var(--panel); }
-.cfg-chip[disabled] { opacity: .4; cursor: not-allowed; }
-.cfg-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--ok); }
+/* three cards: Cabin and Fire stacked on the left, Extinguisher on the right; one column on a narrow centre */
+.sim-shell .cfg-bar .cfg-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: auto 1fr;
+  gap: 8px; padding: 8px 10px 10px; align-items: start; }
+.sim-shell .cfg-bar .cfg-sec[data-sec="cabin"] { grid-column: 1; grid-row: 1; }
+.sim-shell .cfg-bar .cfg-sec[data-sec="fire"] { grid-column: 1; grid-row: 2; }
+.sim-shell .cfg-bar .cfg-sec[data-sec="ext"] { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; }
+@container (max-width: 560px) {
+  .sim-shell .cfg-bar .cfg-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .sim-shell .cfg-bar .cfg-sec[data-sec] { grid-column: 1; grid-row: auto; }
+}
+.sim-shell .cfg-bar .cfg-sec { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 8px 7px;
+  background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; }
+.sim-shell .cfg-bar .cfg-sh { display: flex; align-items: center; gap: 6px; padding: 0 4px 3px; font: 600 10.5px/1.4 var(--mono);
+  letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.cfg-ico { display: inline-flex; color: var(--ink-2); }
+.cfg-ico svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* one row: the topic label (accent, for emphasis) and its level buttons; hovered / focused, it glows in 3D too */
+.sim-shell .cfg-bar .cfg-r { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; min-height: 28px;
+  padding: 2px 4px; border-radius: 5px; transition: background-color .12s; }
+.sim-shell .cfg-bar .cfg-r.hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.sim-shell .cfg-bar .cfg-k { align-self: center; font: 600 12px/1.3 var(--sans); color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sim-shell .cfg-bar .cfg-v { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+.sim-shell .cfg-bar .cfg-chip { padding: 2px 8px; min-width: 30px; }
+/* the pressed level: a neutral light fill, clearly visible on the dark theme (never the accent) */
+.sim-shell .cfg-bar .cfg-chip[aria-pressed="true"], .sim-shell .cfg-bar .cfg-chip[aria-pressed="true"]:hover {
+  background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.sim-shell .cfg-bar .cfg-numw { margin-right: 4px; }
+
+/* "Place in 3D": an outlined button; pressed while place mode is on */
+.cfg-place { margin-left: auto; padding: 2px 9px; font: 600 11.5px/1.4 var(--sans); color: var(--ink-2); background: transparent;
+  border: 1px solid var(--line-2); border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.cfg-place:hover { color: var(--ink); border-color: var(--faint); }
+.cfg-place[aria-pressed="true"] { color: var(--ink); border-color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
+
+/* the nozzle point as a line, and the placement message */
+.cfg-note { display: flex; flex-direction: column; gap: 2px; padding: 2px 4px 0 96px; min-width: 0; }
+@container (max-width: 560px) { .cfg-note { padding-left: 4px; } }
+.cfg-pt { font: 500 12px/1.4 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); overflow-wrap: anywhere; }
+.cfg-pt.off { color: var(--muted); }
+.cfg-msg { font: 500 11.5px/1.4 var(--sans); color: var(--ink-2); }
+.cfg-msg.ok { color: var(--ok); }
+.cfg-msg.warn { color: var(--warn); }
+.cfg-msg.hint { color: var(--muted); }
+.cfg-bar.placing .cfg-sec[data-sec="ext"] { border-color: var(--line-2); }

@@ -309,7 +309,7 @@
         V.box.style.gridArea = solo ? "v" : V.plane;
         V.title.textContent = viewTitle(meta, V.plane);
         V.max.textContent = solo ? "⤡" : "⤢";
-        V.max.setAttribute("aria-label", solo ? "Show all views" : "Show only this view");
+        V.max.setAttribute("aria-label", solo ? "Show all views" : "Expand");
         V.max.title = V.max.getAttribute("aria-label");
         if (on) { V.box.style.width = V.map.style.width = sz[0] + "px"; V.map.style.height = sz[1] + "px"; }
       });

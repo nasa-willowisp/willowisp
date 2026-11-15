@@ -15,9 +15,12 @@
 //   sh.refreshContext()   redraws the chat's context chip (its text comes from opts.getContextLabel)
 //   sh.setMock(bool)   Synthetic data badge
 //   sh.qa          MirQA handle ({ask}) or null
-//   SimShell.theme() / SimShell.setTheme("dark"|"light")   the sim screens' palette: dark (space) by default, light behind the
-//                  top bar's ☀/☾ toggle; html[data-sim-theme], kept in localStorage "sim-theme". A change fires window "sim-theme"
-//                  ({detail: theme}) after re-colouring the Plotly charts on the page; the 3D view and the field maps listen to it.
+//   SimShell.theme() / SimShell.setTheme("dark"|"light")   the sim screens' palette: always dark (space) at load; the UI offers no
+//                  toggle and a stored "sim-theme" = "light" is ignored and cleared. setTheme still works programmatically
+//                  (html[data-sim-theme], not persisted); a change fires window "sim-theme" ({detail: theme}) after re-colouring
+//                  the Plotly charts on the page; the 3D view and the field maps listen to it.
+// Credits: the top bar carries a footer line "Mir 3D model by tashtego (CC BY-NC 4.0)" and a "Credits" button that opens a popover
+// (model, interior, data and simulation credits; Esc or a click outside closes it). The 3D view itself shows no credit text.
 //
 // Options. onMain() / onOpen(entry): called on a plain click of the pinned ⌂ Main entry / an EXPn
 // entry; return true when the page handled it without a reload (the click's default is prevented).
@@ -43,9 +46,8 @@
   const THEME_KEY = "sim-theme";
   const theme = () => (document.documentElement.dataset.simTheme === "light" ? "light" : "dark");
   (function initTheme() {
-    let t = "dark";
-    try { if (localStorage.getItem(THEME_KEY) === "light") t = "light"; } catch (e) { /* default */ }
-    document.documentElement.dataset.simTheme = t;
+    try { localStorage.removeItem(THEME_KEY); } catch (e) { /* nothing stored */ }   // dark is fixed; drop an old "light"
+    document.documentElement.dataset.simTheme = "dark";
   })();
   const TOKENS = ["--bg", "--paper", "--panel", "--soft", "--sunk", "--ink", "--ink-2", "--muted", "--faint", "--line", "--line-2", "--grid",
     "--ember", "--accent", "--accent-line", "--fire", "--o2", "--agent", "--ok", "--warn", "--reduced", "--series-1", "--series-2", "--series-3", "--neutral"];
@@ -75,19 +77,9 @@
     if (t === theme()) return;
     const before = tokenValues();
     document.documentElement.dataset.simTheme = t;
-    try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* this page only */ }
     recolourPlots(before, tokenValues());
-    document.querySelectorAll(".sim-theme").forEach(paintThemeBtn);
     window.dispatchEvent(new CustomEvent("sim-theme", { detail: t }));
   }
-  function paintThemeBtn(b) {
-    const dark = theme() === "dark";
-    b.textContent = dark ? "\u263C" : "\u263E";   // ☼ to go light, ☾ to go dark
-    b.title = dark ? "Light theme" : "Dark theme";
-    b.setAttribute("aria-label", b.title);
-    b.setAttribute("aria-pressed", String(!dark));
-  }
-
   function mount(root, opts) {
     opts = opts || {};
     const shell = document.createElement("div");
@@ -96,7 +88,9 @@
     shell.innerHTML =
       `<header class="sim-top">
         <a class="back" href="/">&larr; Start</a><span class="sim-title">${esc(title)}</span><span class="env">Mir 1997 &middot; Kvant-1</span>
-        <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span><button class="sim-theme" id="simTheme" type="button"></button></span>
+        <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span>
+          <span class="sim-credit-foot">Mir 3D model by tashtego (CC BY-NC 4.0)</span>
+          <button class="sim-credits-btn" id="simCredits" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="simCreditsPop">Credits</button></span>
       </header>
       <aside class="sim-left" aria-label="Run">
         <section class="panel sim-runbox">
@@ -120,6 +114,12 @@
       <main class="sim-centre" id="simCentre" data-view="setup"></main>
       <section class="panel sim-chat" id="qa" aria-label="Questions">
       </section>
+      <div class="sim-credits" id="simCreditsPop" role="dialog" aria-label="Credits" hidden>
+        <h3>Credits</h3>
+        <p>Mir station model: tashtego, <a href="https://sketchfab.com/3d-models/mir-station-with-soyuz-and-progress-docked-bd6ac084ae5645848a67597b17665579" target="_blank" rel="noopener">Sketchfab</a>, CC BY-NC 4.0, modified. Display only.</p>
+        <p>Soyuz descent-module interior: Ulysse Cambier, <a href="https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4" target="_blank" rel="noopener">Sketchfab</a>, CC BY 4.0. Display only.</p>
+        <p>Flight-test data: NASA PSI. Simulations: Willowisp (FDS 6).</p>
+      </div>
       <div class="sim-scrim" id="simScrim" hidden></div>
       <aside class="sim-drawer" id="simDrawer" role="dialog" aria-modal="true" aria-label="History" hidden>
         <div class="dh">History<button class="x" id="simDrawerX" type="button" aria-label="Close">&times;</button></div>
@@ -132,9 +132,13 @@
     const $ = (id) => shell.querySelector("#" + id);
     const runBtn = $("runBtn"), status = $("runStatus"), list = $("exp"), centre = $("simCentre"), chat = $("qa");
     let last = { main: true, run: null, sweep: null };
-    const themeBtn = $("simTheme");
-    paintThemeBtn(themeBtn);
-    themeBtn.onclick = () => setTheme(theme() === "dark" ? "light" : "dark");
+
+    // ---- Credits popover: Esc or a click outside closes it
+    const credBtn = $("simCredits"), credPop = $("simCreditsPop");
+    const setCredits = (on) => { credPop.hidden = !on; credBtn.setAttribute("aria-expanded", String(on)); };
+    credBtn.onclick = (e) => { e.stopPropagation(); setCredits(credPop.hidden); };
+    document.addEventListener("click", (e) => { if (!credPop.hidden && !credPop.contains(e.target)) setCredits(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !credPop.hidden) { setCredits(false); credBtn.focus(); } });
 
     // ---- Run box: the mode radios exist only when the sweep popup is on the page
     let mode = "current";

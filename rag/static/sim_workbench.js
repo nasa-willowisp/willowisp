@@ -2,11 +2,13 @@
 // (left) and the field map with its cell inspector (right); below, a grid of small charts. Classic script; load after
 // sim_state.js, sim_runcard.js, sim_viewer.js and sim_fields.js (mounted with multi: all three cuts as one ortho view). Styles: sim_workbench.css.
 //
-//   const wb = SimWorkbench.mount(host, {run, control, runs, mock, title});
+//   const wb = SimWorkbench.mount(host, {run, control, runs, mock, title, name?, point?, baselineHrr?});
 //     run      the run on screen; run.fields = {meta, data, vel, series} (URLs) when it has field data
 //     control  the no-discharge run (or null); drawn dashed in the charts
 //     runs     every run of the library (index copy); the others besides run and control are drawn faint in the heat-release chart
-//     mock     adds the Synthetic data badge to the run card; title replaces the run's label in it
+//     mock     adds the Synthetic data badge to the run card; name = the experiment name (else the part of title before " · ", else the run's label);
+//              point = the nozzle point [x, y, z] in m (else run.params.ext.xyz); baselineHrr = mean heat release (kW) of the no-discharge baseline
+//              over the same window (else computed from control.series)
 //   wb.setTime(t)   moves the 3D view, the field map and the chart cursors to t (s); wb.time is the clock
 //   wb.destroy()    mounting again on the same host destroys the earlier workbench first
 //   SimWorkbench.chartSpecs({run, control, series, controlSeries, others})   the chart grid as data: [{id, title, legend?, charts:
@@ -115,7 +117,7 @@
     const $ = (c) => root.querySelector(c);
     const head = $(".sw-head"), v3d = $(".sw-3d"), fieldsHost = $(".sw-fields"), charts = $(".sw-charts");
 
-    SimRunCard.renderHead(head, { run, mock: opts.mock, title: opts.title });
+    SimRunCard.renderHead(head, { run, control, mock: opts.mock, title: opts.title, name: opts.name, point: opts.point, baselineHrr: opts.baselineHrr });
 
     // ---- the clock: whoever moves it tells the others; setTime on a part never calls back
     function moved(t, from) {

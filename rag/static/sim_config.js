@@ -1,32 +1,35 @@
-// Experiment configuration bar of the Mir sim (global SimConfig): the "Devices" panel along the bottom of Main's centre,
-// laid out as on /mir (rag/static/mir/main.js renderDevices), kept bare: one row per factor, a label and square level
-// buttons; a level the run library lacks is faded (the button's title says why). One status for the whole setup
-// ("cached ✓" / "not simulated yet").
+// Experiment setup panel of the Mir sim (global SimConfig): the "Setup" panel along the bottom of Main's centre, on
+// the setup view only (the run / solve views have their own status panel; sim_config.css hides it there). Three small
+// cards: Cabin (fan, core hatch, Soyuz hatch), Fire (heat release, burn) and Extinguisher (nozzle on/off + "Place in
+// 3D", agent, flow, start); each row is a topic label and square level buttons. A level the run library lacks is faded
+// (the button's title says why). One status for the whole setup ("cached ✓" / "not simulated yet").
 // It reads and writes the shared SimState (so the URL, the job form's Run and the 3D nozzle highlight follow it)
 // and marks which levels have a library run (by the nozzle's coordinates, MirGoalA.findRun, on /mir/main). Classic script; load after
 // sim_state.js and sim_library.js; styles in sim_config.css.
 //
-//   const bar = SimConfig.mount(centre)   appends the bar to the centre element (<main class="sim-centre">)
-//   bar.el                the bar element          bar.render()   redraw (it also redraws on SimState / library changes)
-//   bar.collapsed()       true while it shows only the one-line summary
-//   bar.setCollapsed(b)   sets it for the current view
-//   SimConfig.levels(f)   the levels of factor f the bar offers: the declared list plus any other level of the library
+//   const bar = SimConfig.mount(centre, hooks)   appends the panel to the centre element (<main class="sim-centre">)
+//     hooks.glow(what)       a row hovered or focused: "fan" | "core_hatch" | "soyuz_hatch" | "fire" | "ext"; null when left
+//     hooks.placeMode(on)    "Place in 3D" pressed / done; returns false when the 3D view cannot take clicks
+//   bar.el                the panel element      bar.render()   redraw (it also redraws on SimState / library changes)
+//   bar.placePoint(xyz)   a click in the 3D view while placing (world metres): checked by POST /api/mir/check_nozzle,
+//                         then applied as the nozzle (MirGoalA.applyPoint), or the reason shown and place mode kept
+//   bar.cancelPlace()     leave place mode (Esc in the 3D view, Esc on the page, or the button pressed again)
+//   SimConfig.levels(f)   the levels of factor f the panel offers: the declared list plus any other level of the library
 //   SimConfig.DECLARED    the levels declared here for the factors the library lists with one level only
+//   SimConfig.DEFAULT_POINT  the nozzle the "on" chip uses when there is no point yet (the library's aft bracket, P5)
 //
 // Goal A (the agent's cards, mir_goal_a.js) can propose any of five agents, any flow in 0.5-100 L/s and any start in
-// 0-240 s, a nozzle at a free coordinate and a closed core-module hatch, so the bar can show all of them:
+// 0-240 s, a nozzle at a free coordinate and a closed core-module hatch, so the panel can show all of them:
 //   - the agents come from the case's catalog (GET /api/mir/inputs, the full app); without it, the levels below
-//   - Flow and Start have a number box after their chips (the chips stay as shortcuts; the box takes any value)
-//   - there are no nozzle presets: the Extinguisher row offers "none" and the current point "(x, y, z) m · aim" (the
-//     applied card's, kept while the extinguisher is off). Points come only from the chat agent's cards
+//   - Flow and Start have a number box before their chips (the chips stay as shortcuts; the box takes any value)
+//   - there are no nozzle presets: the Extinguisher row offers "none" and "on" (the current point, else the last one,
+//     else DEFAULT_POINT); switching it off keeps the agent / flow / start, and "on" brings them back. A point comes
+//     from the chat agent's cards (Apply in 3D) or from a click in the 3D view (Place in 3D)
 //   - the Cabin card has the core hatch; closing it stops the fan (its duct runs through the hatchway), and
 //     switching the fan on opens it again, as on /mir
-//
-// The bar is collapsed to the one-line summary whenever the centre's data-view is not "setup" (a job or a result
-// is open); the expand control opens it for that view.
 (function () {
   "use strict";
-  const esc = SimState.esc, F = SimState.FIXED;
+  const esc = SimState.esc;
   const set = (d, p) => Object.assign({}, d, p);
   const withExt = (d, p) => (d.ext ? set(d, { ext: Object.assign({}, d.ext, p) }) : d);
 
@@ -41,9 +44,12 @@
     discharge_start_s: [30, 60],
     core_hatch: ["open", "closed"],
   });
+  // the "on" chip without any point yet: the aft bracket (library position P5), which check_nozzle_point accepts (open air,
+  // 0.55 m from the flame) and which a library run uses, so it is cached with the default agent / flow / start
+  const DEFAULT_POINT = Object.freeze({ xyz: [3.3, 1.1, -0.7], aim: "-x", label: "aft bracket" });
 
   // The case's input catalog (rag/mir_routes.py GET /api/mir/inputs): agents with their PSI backing and crew notes, and
-  // the flow / start ranges. Only the full app has it; the bar works without it (the levels above, the ranges below).
+  // the flow / start ranges. Only the full app has it; the panel works without it (the levels above, the ranges below).
   let CAT = null;
   const catalog = (typeof fetch === "function" ? fetch("/api/mir/inputs") : Promise.reject(new Error("no fetch")))
     .then((r) => (r.ok ? r.json() : null)).then((j) => { CAT = j && j.agents ? j : null; return CAT; }, () => null);
@@ -55,6 +61,10 @@
     return { min: typeof i.min === "number" ? i.min : n.min, max: typeof i.max === "number" ? i.max : n.max, unit: n.unit };
   }
 
+  const GA = () => window.MirGoalA;
+  // the extinguisher settings last seen on, kept while it is off so "on" brings them back
+  let lastExt = null;
+
   // Factor -> how a setup reads and takes one level (ext detail needs an extinguisher: off = disabled).
   const FACTOR = {
     // the fan duct runs through the core hatchway: fan on opens the core hatch, a closed core hatch stops the fan
@@ -64,47 +74,68 @@
     hrr_kw: { label: "Heat release", get: (d) => d.hrr_kw, set: (d, v) => set(d, { hrr_kw: v }) },
     burn_s: { label: "Burn", get: (d) => d.burn_s, set: (d, v) => set(d, { burn_s: v }) },
     dm_hatch: { label: "Soyuz hatch", get: (d) => d.dm_hatch, set: (d, v) => set(d, { dm_hatch: v }) },
-    ext_position: { label: "Nozzle", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => set(d, { ext: SimState.extAt(v, d.ext) }) },
+    // v = the hidden nozzle key (null = none); the agent / flow / start come from the current or the last extinguisher
+    ext_position: { label: "Nozzle", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => set(d, { ext: v === null ? null : SimState.extAt(v, d.ext || lastExt) }) },
     ext_agent: { label: "Agent", ext: true, get: (d) => d.ext && d.ext.agent, set: (d, v) => withExt(d, { agent: v }) },
     ext_flow_l_s: { label: "Flow", ext: true, get: (d) => d.ext && d.ext.flow_l_s, set: (d, v) => withExt(d, { flow_l_s: v }) },
     discharge_start_s: { label: "Start", ext: true, get: (d) => d.ext && d.ext.start_s, set: (d, v) => withExt(d, { start_s: v }) },
   };
 
-  // The rows, top to bottom, as on /mir's Devices panel: the cabin, the fire, then the extinguisher (its detail rows
-  // only while there is one). The longer explanations live in the buttons' titles.
-  const ROWS = [
-    { f: "fan_on", label: "Cabin fan" },
-    { f: "core_hatch", label: "Core hatch" },
-    { f: "hrr_kw", label: "Fire" },
-    { f: "burn_s", label: "Burn" },
-    { f: "dm_hatch", label: "Soyuz hatch" },
-    { f: "ext_position", label: "Extinguisher" },
-    { f: "ext_agent", label: "Agent", ext: true },
-    { f: "ext_flow_l_s", label: "Flow", ext: true },
-    { f: "discharge_start_s", label: "Start", ext: true },
+  // The cards, left to right / top to bottom: rows of [factor, topic label, what glows in 3D]. The longer explanations
+  // live in the buttons' titles. The extinguisher's detail rows show only while there is one.
+  const ICON = {
+    cabin: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8" rx="4"/><path d="M5.5 4v8M10.5 4v8"/></svg>',
+    fire: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8c.4 2.4 3.9 3.9 3.9 7.4A3.9 3.9 0 0 1 4.1 9.2c0-1.6.8-2.6 1.7-3.4.1 1.2.6 2 1.4 2.3-.4-2.3.1-4.6.8-6.3z"/></svg>',
+    ext: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="6" height="9.5" rx="2"/><path d="M8 5V2.5h3.5M6.5 2.5H8M11.5 2.5l2 1.5"/></svg>',
+  };
+  const SECTIONS = [
+    { id: "cabin", title: "Cabin", rows: [["fan_on", "Fan", "fan"], ["core_hatch", "Core hatch", "core_hatch"], ["dm_hatch", "Soyuz hatch", "soyuz_hatch"]] },
+    { id: "fire", title: "Fire", glow: "fire", rows: [["hrr_kw", "Heat release", "fire"], ["burn_s", "Burn", "fire"]] },
+    { id: "ext", title: "Extinguisher", glow: "ext", rows: [["ext_position", "Nozzle", "ext"], ["ext_agent", "Agent", "ext", true],
+      ["ext_flow_l_s", "Flow", "ext", true], ["discharge_start_s", "Start", "ext", true]] },
   ];
 
-  // The nozzle is a free point set by the agent's cards, not one of a fixed list: the options are "None" and the current point.
+  // The nozzle is a free point (a card's, a click's, or a library position's), so the options are "none" and "on".
   // (SimState's ext.position is only a hidden key for the point; it is never shown.)
-  const GA = () => window.MirGoalA;
+  // The key "on" sets: the current one, else the card point's, else the last extinguisher's (when its point is still
+  // known), else the library position at DEFAULT_POINT; null when none of these exists (then "on" places DEFAULT_POINT
+  // through MirGoalA.applyPoint).
+  function onKey(d) {
+    const g = GA(), lp = g && g.lastPoint && g.lastPoint();
+    if (d.ext) return d.ext.position;
+    if (lp) return lp.key;
+    if (lastExt && g && g.nozzle(lastExt)) return lastExt.position;
+    const near = g && g.nearestPreset ? g.nearestPreset(DEFAULT_POINT.xyz, DEFAULT_POINT.aim) : null;
+    return near && near.d <= 0.35 && near.sameAim ? near.id : null;
+  }
   function levels(f) {
-    if (f === "ext_position") {
-      const d = SimState.get().devices, lp = GA() && GA().lastPoint && GA().lastPoint();
-      const key = d.ext ? d.ext.position : lp ? lp.key : null;
-      return key ? [null, key] : [null];
-    }
+    if (f === "ext_position") return [null, onKey(SimState.get().devices) || "pt"];
     const out = (f === "ext_agent" && CAT ? Object.keys(CAT.agents) : DECLARED[f] || []).slice();
     (SimLibrary.levels(f) || []).forEach((v) => { if (v !== null && typeof v !== "object" && out.indexOf(v) < 0) out.push(v); });
     return out;
   }
 
+  // "(3.30, 1.10, −0.70) m · aim −x"
+  const minus = (s) => String(s).replace(/-/g, "−");
+  const ptLine = (p) => (p && Array.isArray(p.xyz) ? minus(`(${p.xyz.map((v) => (+v).toFixed(2)).join(", ")}) m · aim ${p.aim || "auto"}`) : "");
+  // the point "on" would use (or uses): {xyz, aim}
+  function onPoint(d) {
+    const g = GA();
+    if (!g) return null;
+    if (d.ext) return g.nozzle(d.ext);
+    const lp = g.lastPoint && g.lastPoint();
+    if (lp) return lp;
+    if (lastExt && g.nozzle(lastExt)) return g.nozzle(lastExt);
+    return DEFAULT_POINT;
+  }
+
   function chipText(f, v) {
-    if (f === "ext_position") return v === null ? "none" : pointLabel();
+    if (f === "ext_position") return v === null ? "none" : "on";
     if (f === "ext_flow_l_s" || f === "discharge_start_s") return String(v);   // the unit follows the number box
     return SimState.levelText(f, v, SimLibrary.index);
   }
   function chipTitle(f, v) {
-    if (f === "ext_position") return v === null ? "No extinguisher" : "Nozzle point " + pointLabel();
+    if (f === "ext_position") return v === null ? "No extinguisher (its agent, flow and start are kept)" : "Nozzle at " + ptLine(onPoint(SimState.get().devices));
     if (f === "burn_s") return v === 840 ? "14 min" : v + " s";
     if (f === "ext_flow_l_s") return v + " L/s";
     if (f === "hrr_kw") return v + " kW";
@@ -117,69 +148,131 @@
     }
     return chipText(f, v);
   }
-
-  // "(x, y, z) m · aim" of the nozzle on the bar (or of the card's last point while the extinguisher is off)
-  function pointLabel() {
-    const d = SimState.get().devices, g = GA();
-    if (!g) return "nozzle point";
-    return g.pointText(g.nozzle(d.ext) || g.lastPoint());
-  }
   // A setting is cached when a library run matches it (by the nozzle's coordinates when Goal A is on the page).
   function hit(d) { return GA() && GA().findRun ? (SimLibrary.index ? !!GA().findRun(d) : null) : SimLibrary.cached(d); }
 
-  // The summary line: the setup's nozzle point and what differs from the cached family.
-  function summary(d) {
-    const t = GA() ? GA().paramText(d) : window.SimJobs && SimJobs.paramText ? SimJobs.paramText(d) : "";
-    return d.ext ? t : t.replace(/^none/, "No extinguisher");
-  }
-
-  function mount(centre) {
+  function mount(centre, hooks) {
+    hooks = hooks || {};
     const el = document.createElement("section");
     el.className = "cfg-bar";
-    el.setAttribute("aria-label", "Experiment setup");
+    el.setAttribute("aria-label", "Setup");
     centre.appendChild(el);
-    let userOpen = null;   // the user's choice for the current view; null = the view's own (open on Main only)
-    const isCollapsed = () => (userOpen === null ? centre.dataset.view !== "setup" : !userOpen);
+    const isSetup = () => centre.dataset.view === "setup";
+    let glowing = null, hoverRow = null;         // what glows in 3D, and the row that asked for it
+    let placing = false, msg = null;             // place mode on; the Extinguisher card's message {text, kind}
+    const glow = (what, row) => {
+      if ((row || null) === hoverRow && what === glowing) return;
+      hoverRow = row || null;
+      el.querySelectorAll(".cfg-r.hover").forEach((r) => r.classList.remove("hover"));
+      if (row) { const r = el.querySelector(`.cfg-r[data-row="${row}"]`); if (r) r.classList.add("hover"); }
+      if (what === glowing) return;
+      glowing = what;
+      if (hooks.glow) { try { hooks.glow(what); } catch (e) { console.error(e); } }
+    };
 
     // one level button: pressed when it is the setting, faded when the library has no run with it (as /mir's .lv);
     // "in the library" is matched by the nozzle's coordinates (hit above)
-    const cachedHit = hit;
     function chip(f, v, d) {
-      const K = FACTOR[f], on = K.get(d) === v;
-      const hit = cachedHit(K.set(d, v));
+      const K = FACTOR[f], on = f === "ext_position" ? (v === null ? !d.ext : !!d.ext) : K.get(d) === v;
+      const h = f === "ext_position" && v !== null && !d.ext && !onKey(d) ? null : hit(K.set(d, v));
       const nopsi = f === "ext_agent" && CAT && CAT.agents[v] && !CAT.agents[v].psi;
-      return `<button type="button" class="cfg-chip${hit === false ? " faded" : ""}${nopsi ? " nopsi" : ""}" data-f="${f}" data-v="${esc(JSON.stringify(v))}" aria-pressed="${on}" title="${esc(chipTitle(f, v) + (hit ? " · in the library" : hit === false ? " · no library run for this mix" : ""))}">${esc(chipText(f, v))}</button>`;
+      const dv = JSON.stringify(v);
+      return `<button type="button" class="cfg-chip${h === false ? " faded" : ""}${nopsi ? " nopsi" : ""}" data-f="${f}" data-v="${esc(dv)}" data-k="${esc(f + "|" + dv)}" aria-pressed="${on}" title="${esc(chipTitle(f, v) + (h ? " · in the library" : h === false ? " · no library run for this mix" : ""))}">${esc(chipText(f, v))}</button>`;
     }
     function numBox(f, d) {
       const r = range(f), v = FACTOR[f].get(d);
-      return `<span class="cfg-numw"><input class="cfg-num" type="number" inputmode="decimal" data-f="${f}" min="${r.min}" max="${r.max}" step="any" value="${v == null ? "" : esc(v)}" aria-label="${esc(FACTOR[f].label)}, ${r.min}-${r.max} ${esc(r.unit)}" title="any value, ${r.min}-${r.max} ${esc(r.unit)}"><small>${esc(r.unit)}</small></span>`;
+      return `<span class="cfg-numw"><input class="cfg-num" type="number" inputmode="decimal" data-f="${f}" data-k="${f}|num" min="${r.min}" max="${r.max}" step="any" value="${v == null ? "" : esc(v)}" aria-label="${esc(FACTOR[f].label)}, ${r.min}-${r.max} ${esc(r.unit)}" title="any value, ${r.min}-${r.max} ${esc(r.unit)}"><small>${esc(r.unit)}</small></span>`;
     }
-    function rowHtml(r, d) {
-      const K = FACTOR[r.f];
-      let v = (NUMBER[r.f] ? numBox(r.f, d) : "") + levels(r.f).map((x) => chip(r.f, x, d)).join("");
-      // no point yet: the nozzle comes from the chat agent's cards (Apply in 3D), there is nothing else to pick
-      if (r.f === "ext_position" && levels(r.f).length < 2) v += `<span class="cfg-hint">ask the chat agent for a nozzle point, then Apply in 3D</span>`;
-      return `<div class="cfg-k">${esc(r.label)}</div><div class="cfg-v" role="group" aria-label="${esc(K.label)}" data-f="${r.f}">${v}</div>`;
+    function rowHtml([f, label, what], d) {
+      let v = (NUMBER[f] ? numBox(f, d) : "") + levels(f).map((x) => chip(f, x, d)).join("");
+      if (f === "ext_position") {
+        v += `<button type="button" class="cfg-place" data-k="place" aria-pressed="${placing}" title="${placing ? "Cancel placing (Esc)" : "Click a point in open cabin air in the 3D view to put the nozzle there"}">${placing ? "✕ Cancel" : "✚ Place in 3D"}</button>`;
+      }
+      return `<div class="cfg-r${hoverRow === f ? " hover" : ""}" data-row="${f}" data-glow="${what}"><div class="cfg-k">${esc(label)}</div><div class="cfg-v" role="group" aria-label="${esc(FACTOR[f].label)}" data-f="${f}">${v}</div></div>`;
+    }
+    function extNote(d) {
+      const p = onPoint(d), line = ptLine(p);
+      const where = d.ext ? `<span class="cfg-pt">${esc(line || "nozzle point")}</span>`
+        : `<span class="cfg-pt off">off${line ? " · on uses " + esc(line) : ""}</span>`;
+      return `<div class="cfg-note">${where}${msg ? `<span class="cfg-msg ${esc(msg.kind || "")}" role="status">${esc(msg.text)}</span>` : ""}</div>`;
     }
 
     function render() {
-      const d = SimState.get().devices, c = hit(d), collapsed = isCollapsed();
-      el.classList.toggle("collapsed", collapsed);
+      const d = SimState.get().devices, c = hit(d);
+      if (d.ext) lastExt = d.ext;
+      // keep the keyboard focus on the same control across the redraw
+      const a = document.activeElement, keep = a && el.contains(a) && a.dataset ? a.dataset.k : null;
       const status = c === null ? "" : c ? "cached ✓" : "not simulated yet";
+      el.classList.toggle("placing", placing);
       el.innerHTML = `<div class="cfg-head">
-          <span class="cfg-title">${collapsed ? esc(summary(d)) : "Devices"}</span>
+          <span class="cfg-title">Setup</span>
           <span class="cfg-status${c ? " ok" : ""}" role="status">${esc(status)}</span>
-          <button type="button" class="cfg-fold" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Expand setup" : "Collapse setup"}">${collapsed ? "▴" : "▾"}</button>
-        </div>` + (collapsed ? "" : `<div class="cfg-list">${ROWS.filter((r) => !r.ext || d.ext).map((r) => rowHtml(r, d)).join("")}</div>`);
+        </div><div class="cfg-grid">` + SECTIONS.map((s) => `<div class="cfg-sec" data-sec="${s.id}">
+          <div class="cfg-sh"${s.glow ? ` data-glow="${s.glow}"` : ""}><span class="cfg-ico">${ICON[s.id]}</span>${esc(s.title)}</div>
+          ${s.rows.filter((r) => !r[3] || d.ext).map((r) => rowHtml(r, d)).join("")}${s.id === "ext" ? extNote(d) : ""}
+        </div>`).join("") + `</div>`;
+      if (keep) { const b = [...el.querySelectorAll("[data-k]")].find((x) => x.dataset.k === keep); if (b) b.focus({ preventScroll: true }); }
+    }
+
+    // ---- place mode: "Place in 3D", a click in the 3D view, checked by the server
+    function startPlace() {
+      const ok = hooks.placeMode ? hooks.placeMode(true) !== false : false;
+      if (!ok) { msg = { text: "this 3D view cannot take clicks yet", kind: "warn" }; render(); return; }
+      placing = true; msg = { text: "click a point in open cabin air in the 3D view · Esc cancels", kind: "hint" }; render();
+    }
+    function cancelPlace() {
+      if (!placing) return;
+      placing = false; msg = null;
+      if (hooks.placeMode) hooks.placeMode(false);
+      render();
+    }
+    let checking = 0;
+    async function placePoint(xyz) {
+      if (!placing || !Array.isArray(xyz) || xyz.length !== 3) return;
+      const my = ++checking;
+      msg = { text: "checking the point…", kind: "hint" }; render();
+      let r = null, err = null;
+      try {
+        const res = await fetch("/api/mir/check_nozzle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ xyz, aim: "auto" }) });
+        if (!res.ok) { const j = await res.json().catch(() => null); throw new Error((j && j.detail) || "HTTP " + res.status); }
+        r = await res.json();
+      } catch (e) { err = e; }
+      if (my !== checking || !placing) return;   // a newer click, or cancelled meanwhile
+      if (err || !r) { msg = { text: "could not check the point: " + (err ? err.message : "no answer") + " · try again", kind: "warn" }; render(); return; }
+      if (r.checked && !r.in_air) {               // not usable: stay in place mode for another click
+        msg = { text: "not usable: " + (r.reason || "not in open cabin air") + " · pick another point", kind: "warn" }; render(); return;
+      }
+      const g = GA(), at = Array.isArray(r.xyz) ? r.xyz : xyz, d = SimState.get().devices;
+      placing = false;
+      if (hooks.placeMode) hooks.placeMode(false);
+      if (!g || !g.applyPoint || !g.applyPoint(at, r.aim || "auto", { label: "", ext: d.ext || lastExt })) {
+        msg = { text: "could not place the nozzle here", kind: "warn" }; render(); return;
+      }
+      const fl = r.flame && typeof r.flame.distance_m === "number" ? ` · ${(+r.flame.distance_m).toFixed(1)} m to the flame` : "";
+      msg = { text: "placed · " + (r.status || (r.snapped_from ? "snapped to the nearest open cell" : "in open air")) + fl, kind: "ok" };
+      render();
+    }
+    // "on" without a known point: the default point, through the same path as a placed one
+    function turnOn() {
+      const d = SimState.get().devices, k = onKey(d);
+      if (k) { SimState.set({ devices: FACTOR.ext_position.set(d, k) }); return; }
+      const g = GA();
+      if (g && g.applyPoint) g.applyPoint(DEFAULT_POINT.xyz.slice(), DEFAULT_POINT.aim, { label: "", ext: lastExt });
     }
 
     el.addEventListener("click", (e) => {
-      const fold = e.target.closest(".cfg-fold");
-      if (fold) { userOpen = isCollapsed(); render(); return; }
+      if (e.target.closest(".cfg-place")) { if (placing) cancelPlace(); else startPlace(); return; }
       const b = e.target.closest("button.cfg-chip");
       if (!b || b.disabled) return;
-      const f = b.dataset.f, K = FACTOR[f];
-      SimState.set({ devices: K.set(SimState.get().devices, JSON.parse(b.dataset.v)) });
+      const f = b.dataset.f, K = FACTOR[f], v = JSON.parse(b.dataset.v);
+      if (f === "ext_position") {
+        msg = null;
+        if (v === null) { if (placing) cancelPlace(); SimState.set({ devices: K.set(SimState.get().devices, null) }); }
+        else if (!SimState.get().devices.ext) turnOn();
+        else render();
+        return;
+      }
+      SimState.set({ devices: K.set(SimState.get().devices, v) });
     });
     // a number box takes any value in its range on Enter or when it loses focus; out of range, it shows the value again
     el.addEventListener("change", (e) => {
@@ -191,15 +284,22 @@
       }
       SimState.set({ devices: FACTOR[f].set(d, +v.toFixed(2)) });
     });
-    new MutationObserver(() => { userOpen = null; render(); }).observe(centre, { attributes: true, attributeFilter: ["data-view"] });
+    // hover / keyboard focus on a row (or a card's title) lights up its place in the 3D view
+    const glowOf = (t) => { const r = t && t.closest ? t.closest("[data-glow]") : null; return r && el.contains(r) ? r : null; };
+    el.addEventListener("mouseover", (e) => { const r = glowOf(e.target); glow(r ? r.dataset.glow : null, r ? r.dataset.row : null); });
+    el.addEventListener("mouseleave", () => { if (!el.contains(document.activeElement)) glow(null); });
+    el.addEventListener("focusin", (e) => { const r = glowOf(e.target); glow(r ? r.dataset.glow : null, r ? r.dataset.row : null); });
+    el.addEventListener("focusout", (e) => { if (!e.relatedTarget || !el.contains(e.relatedTarget)) setTimeout(() => { if (!el.contains(document.activeElement) && !el.matches(":hover")) glow(null); }, 0); });
+    document.addEventListener("keydown", (e) => { if (placing && e.key === "Escape") cancelPlace(); });
+    new MutationObserver(() => { if (!isSetup()) { cancelPlace(); glow(null); } render(); }).observe(centre, { attributes: true, attributeFilter: ["data-view"] });
     SimState.on(render);
     SimLibrary.load().then(render, () => {});
     catalog.then((c) => { if (c) render(); });
     if (window.MirGoalA && window.MirGoalA.on) window.MirGoalA.on(render);
     render();
 
-    return { el, render, collapsed: isCollapsed, setCollapsed(b) { userOpen = !b; render(); } };
+    return { el, render, placePoint, cancelPlace, placing: () => placing };
   }
 
-  window.SimConfig = { mount, levels, DECLARED };
+  window.SimConfig = { mount, levels, DECLARED, DEFAULT_POINT };
 })();
