@@ -51,12 +51,15 @@
   }
   function fields(run, control, opts) {
     const p = run.params || {}, ext = p.ext, cp = control && control.id !== run.id ? control.params || null : null;
-    const rows = [
+    // two lines: the run and its extinguisher, then the cabin and the fire
+    const line1 = [
       field("Experiment name", nameOf(run, opts)),
       field("Extinguisher position", positionText(run, opts)),
       field("Agent", ext ? AGENT[ext.agent] || ext.agent || DASH : "none"),
       field("Flow", ext && fin(ext.flow_l_s) ? ext.flow_l_s + " L/s" : DASH),
       field("Discharge start", ext && fin(ext.start_s) ? ext.start_s + " s" : DASH),
+    ];
+    const rows = [
       field("Fan", p.fan_on === false ? "off" : "on"),
       field("Core hatch", hatchText(p.core_hatch)),
     ];
@@ -65,7 +68,7 @@
     if (p.dm_hatch != null && diff("dm_hatch")) rows.push(field("Soyuz hatch", hatchText(p.dm_hatch)));
     if (fin(p.hrr_kw) && diff("hrr_kw")) rows.push(field("Heat release", p.hrr_kw + " kW"));
     if (fin(p.burn_s) && diff("burn_s")) rows.push(field("Burn", p.burn_s + " s"));
-    return rows.join("");
+    return `<div class="sw-fl">${line1.join("")}</div><div class="sw-fl">${rows.join("")}</div>`;
   }
 
   // ---- results: tiles with units; "—" for a missing number, nothing invented
@@ -205,8 +208,24 @@
     const run = opts.run, control = opts.control || null;
     return `<div class="sw-hh"><span class="sw-ht">Experiment setup</span>${opts.mock ? '<span class="mir-badge mock">Synthetic data</span>' : ""}</div>
       <div class="sw-fields-grid">${fields(run, control, opts)}</div>
-      <div class="sw-rh">Results</div>
-      <div class="sw-tiles">${tiles(run, control, opts)}</div>`;
+      <details class="sw-res"${resultsOpen() ? " open" : ""}><summary class="sw-rh">Results<span class="sw-rsum">${esc(headline(run, control, opts))}</span></summary>
+      <div class="sw-tiles">${tiles(run, control, opts)}</div></details>`;
+  }
+
+  // Results is a toggle (closed by default, to keep the run's head short); the choice is kept for every run
+  // (localStorage "sw-results-open"). Closed, its line still says the main number: heat release against the baseline.
+  const RES_KEY = "sw-results-open";
+  function resultsOpen() { try { return localStorage.getItem(RES_KEY) === "1"; } catch (e) { return false; } }
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (d && d.classList && d.classList.contains("sw-res")) { try { localStorage.setItem(RES_KEY, d.open ? "1" : "0"); } catch (x) { /* this page only */ } }
+  }, true);
+  function headline(run, control, opts) {
+    const m = run.metrics || {}, ext = run.params && run.params.ext;
+    if (!ext) return "heat release peak " + fmt(first(m, ["peak_hrr", "peak_hrr_kw"]), 1, "kW");
+    const after = first(m, ["hrr_after", "mean_hrr_after_discharge_kw"]), base = baselineHrr(run, control, opts);
+    const pct = fin(after) && fin(base) && base > 0 ? `, ${(after - base) / base < 0 ? MINUS : "+"}${Math.abs((after - base) / base * 100).toFixed(0)} % vs baseline` : "";
+    return "heat release " + fmt(after, 1, "kW") + pct + " · crew O₂ min " + fmt(first(m, ["crew_min_o2", "core_hatch_min_o2"]), 1, "%", 100);
   }
 
   // The whole card: head, chart, tracer note.

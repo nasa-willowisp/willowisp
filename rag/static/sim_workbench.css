@@ -15,10 +15,21 @@
 .sw-head .sim-card { display: block; }
 .sw-hh { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .sw-ht, .sw-rh { font: 600 10.5px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.sw-rh { margin: 8px 0 4px; }
-.sw-fields-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 28px; }
-.sw-f { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 2px 0; border-bottom: 1px solid var(--line); }
-.sw-f .k { flex: none; width: 138px; font-size: 12px; color: var(--muted); }
+.sw-rh { margin: 6px 0 0; }
+.sw-res > summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; padding: 3px 0; }
+.sw-res > summary::-webkit-details-marker { display: none; }
+.sw-res > summary::before { content: "\25B8"; font-size: 10px; color: var(--muted); transition: transform .15s; }
+.sw-res[open] > summary::before { transform: rotate(90deg); }
+.sw-res > summary:hover, .sw-res > summary:focus-visible { color: var(--ink); }
+.sw-res > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sw-rsum { font: 500 11.5px/1.4 var(--mono); letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+.sw-res[open] .sw-rsum { display: none; }
+.sw-res[open] > .sw-tiles { margin-top: 4px; }
+.sw-fields-grid { display: grid; gap: 3px; }
+/* two lines of labelled values (the run and its extinguisher; the cabin and the fire), wrapping only on a narrow pane */
+.sw-fl { display: flex; flex-wrap: wrap; gap: 2px 18px; min-width: 0; }
+.sw-f { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 1px 0; }
+.sw-f .k { flex: none; font-size: 11.5px; color: var(--muted); }
 .sw-f .v { min-width: 0; font: 600 12.5px/1.4 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .sw-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
 .sw-t { background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px 6px; min-width: 0; }
@@ -26,7 +37,7 @@
 .sw-t .v { margin-top: 2px; font: 600 15px/1.25 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
 .sw-t .s { margin-top: 1px; font: 500 10.5px/1.3 var(--mono); color: var(--ink-2); }
 .sw-head .sim-note { display: none; }   /* the tracer note sits under the probe charts */
-@container (max-width: 560px) { .sw-fields-grid { grid-template-columns: minmax(0, 1fr); } }
+
 
 /* top row: 3D | field map (three cuts) with inspector, side by side; the cuts get the larger share */
 .sw-top { flex: 2.3 1 0; min-height: 340px; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 8px; }
