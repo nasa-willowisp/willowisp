@@ -72,7 +72,10 @@
   // 3D and Fields follow each other's time; setTime on either side does not echo back.
   viewer.on("time", (t) => { clock = t; if (fields) fields.setTime(t); });
   function syncViewer() {
-    const s = SimState.get();
+    const s = SimState.get(), x = s.devices.ext;
+    // the jet arrow follows the agent and flow on the bar; the core hatch shows once a Goal A card has set it
+    if (viewer.setJet) viewer.setJet(!s.run && x ? { agent: x.agent, flow: x.flow_l_s } : null);
+    if (viewer.setCoreHatch) viewer.setCoreHatch(!s.run && window.MirGoalA ? window.MirGoalA.hatch() : null);
     if (s.run) {
       viewer.highlight(null); viewer.setScenario(null);          // the workbench has its own 3D view
     } else {
@@ -292,7 +295,7 @@
       const dummy = !ok && !!window.MirGoalA;
       const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok || dummy ? "queued" : "missing" });
       if (dummy) SimJobs.patch(j.id, { dummy: true, goalA: lastCard && lastCard.devices === JSON.stringify(s.devices)
-        ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi } : { point: pt } });
+        ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi, hatch: window.MirGoalA.hatch() } : { point: pt, hatch: window.MirGoalA.hatch() } });
       form.reset();
       saveView(); tabs.pin(j.id);                     // a new run opens as a kept tab
       active = j.id; tab = "solve"; render();

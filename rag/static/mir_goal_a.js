@@ -7,6 +7,8 @@
 //   MirGoalA.onApply(fn)            fn(card, devices, point) when a card is applied (mir_main.js sets the state and run name)
 //   MirGoalA.point()                the applied card's nozzle point {xyz, uvw, aim, label} when no sim preset matches, else null
 //   MirGoalA.clearPoint()           drop it (the user picked a preset by hand)
+//   MirGoalA.hatch()                the core-module hatch a card set ("open" | "closed"), null until a card is applied.
+//                                   Not the page's dm_hatch: that is the Soyuz descent-module hatch, a different door.
 //   MirGoalA.toViewer(xyz)          FDS metres -> the v4.1 viewer's {u, v, w} (metres from the candle face centre)
 //   MirGoalA.renderDummy(host, job, f)  the dummy FDS job: progress while it "solves", a placeholder result when done
 //
@@ -58,12 +60,12 @@
   }
 
   // ---------------------------------------------------------------- state
-  let point = null, applyFn = null;
+  let point = null, applyFn = null, hatch = null;
 
   // the page's devices as the Goal A page setup the server reads (rag/goal_a.run_setup): the nozzle as a point
   function goalSetup() {
     const d = SimState.get().devices, x = d.ext;
-    const base = { fan: d.fan_on !== false, hatch: d.dm_hatch === "closed" ? "closed" : "open", fire: d.hrr_kw || 20, discharge: "continuous" };
+    const base = { fan: d.fan_on !== false, hatch: hatch === "closed" ? "closed" : "open", fire: d.hrr_kw || 20, discharge: "continuous" };
     if (!x) return Object.assign(base, { spot: null, nozzle: null, agent: null, flow: null });
     let xyz = null, aim = null;
     if (point) { xyz = point.xyz; aim = point.aim; }
@@ -105,7 +107,9 @@
   // a card -> the page's devices (SimState) and, when no sim preset is at its point, a free nozzle point for the viewer
   function apply(c) {
     const a = c.apply || {}, cur = SimState.get().devices;
-    const devices = { fan_on: a.fan !== false, hrr_kw: cur.hrr_kw, burn_s: cur.burn_s, dm_hatch: a.hatch === "closed" ? "closed" : "open", ext: null };
+    // a.hatch is the core-module hatch; the page's dm_hatch (Soyuz descent module) is left as it is
+    const devices = { fan_on: a.fan !== false, hrr_kw: cur.hrr_kw, burn_s: cur.burn_s, dm_hatch: cur.dm_hatch, ext: null };
+    hatch = a.hatch === "closed" ? "closed" : "open";
     let pt = null;
     if (c.nozzle_xyz && (a.spot || a.nozzle)) {
       const xyz = c.nozzle_xyz, aim = c.nozzle_aim || "auto", near = nearestPreset(xyz, aim);
@@ -122,11 +126,12 @@
     style();
     const done = job.status === "done", pct = Math.round((done ? 1 : f || 0) * 100);
     const g = job.goalA || {};
+    const hatchTxt = g.hatch === "closed" ? " · core hatch closed" : "";
     const where = g.point ? `nozzle at (${g.point.xyz.map((v) => (+v).toFixed(2)).join(", ")}) m, aim ${esc(g.point.aim)}` : esc(job.devices && job.devices.ext ? job.devices.ext.position : "no extinguisher");
     host.innerHTML = `<div class="ga-dummy">
       <span class="ga-tag">dummy FDS run · no solver was started</span>
       <h3>${esc(job.name)}</h3>
-      <p>${where}${g.describe ? " · " + esc(g.describe) : ""}</p>
+      <p>${where}${g.describe ? " · " + esc(g.describe) : ""}${hatchTxt}</p>
       <div class="ga-bar"><i style="width:${pct}%"></i></div>
       <p>${done ? "Done (placeholder). This setting is not in the run library, and real FDS runs are switched off on this page for now, so there are no fields or charts to show."
         : job.status === "queued" ? "Queued" : "Solving " + pct + "% (simulated progress)"}</p>
@@ -138,6 +143,7 @@
     extraBody, renderCards, renderDummy, toViewer, nearestPreset,
     onApply: (fn) => { applyFn = fn; },
     point: () => point,
+    hatch: () => hatch,
     clearPoint: () => { point = null; },
   };
 })();
