@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23ff7a2e' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%23ff7a2e' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%23ff7a2e'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&family=Great+Vibes&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/ww.css">
 <link rel="stylesheet" href="/static/mir/main.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -18,7 +18,7 @@
 <body class="mir">
 
 <header class="top">
-  <a class="back" href="/" id="back">← Start</a>
+  <a class="ww-mark" href="/" title="Willowisp · start">Willowisp</a>
   <span class="st">Main</span>
   <span class="env">Mir 1997 · Kvant-1</span>
   <span class="showing" id="showing"></span>
@@ -65,12 +65,12 @@
         <div class="loading" id="scene-loading">Loading the Kvant-1 model…</div></div>
     </section>
     <section class="pane" id="pane-graph">
-      <div class="pane-h">Simulation next to measurement <span class="meta" style="margin-left:0">· flame-side gas against the FLEX droplet tests · a dot per finished run</span>
+      <div class="pane-h">Simulation next to measurement<div class="legend mini" id="mflex-legend"></div>
         <div class="plot-ctl" style="margin-left:auto"><label>agent <select class="sel" id="mflex-agent"><option value="all">all</option><option value="CO2">CO₂</option><option value="N2">N₂</option><option value="He">He</option></select></label>
           <label>fuel <select class="sel" id="mflex-fuel"><option value="all">both</option><option value="Heptane">heptane</option><option value="Methanol">methanol</option></select></label>
           <label>p <select class="sel" id="mflex-p"><option value="1">1 atm</option><option value="all">all</option></select></label></div></div>
       <div class="pane-b"><svg class="plot-svg" id="mflex-svg"></svg></div>
-      <div class="pane-f"><div class="legend" id="mflex-legend"></div><span id="mflex-note" style="margin-left:auto"></span></div>
+      <div hidden><span id="mflex-note"></span></div>
     </section>
 
     <!-- 4a: a run's result in place of the two panes above -->
