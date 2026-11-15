@@ -3,8 +3,13 @@
 // bundle's solve/<run id>.json, simulation/mir/library/solve_log.py) over a few seconds; no FDS is started.
 // Classic script; load after sim_state.js and sim_library.js.
 //
-//   Job = {id, name, devices, run: run id | null, status: "queued"|"solving"|"done"|"missing", created}
+//   Job = {id, name, devices, run: run id | null, status: "queued"|"solving"|"done"|"missing"|"failed"|"cancelled", created,
+//          fdsJob?: server job id}
 //         "missing" = the setting is not in the library ("not simulated yet", SA-3); it never solves.
+//         fdsJob: a real FDS run on the server (rag/sim_jobs.py, POST /api/mir/jobs). It is not replayed: every 2 s the page
+//         polls GET /api/mir/jobs/<fdsJob>/progress; "running" shows as solving (SimJobs.live(id) holds the last reply),
+//         "done" sets run = "job_<fdsJob>", "failed" / "cancelled" keep the server's message (fdsMessage). "blocked" (no
+//         FDS on the server) becomes a dummy job (dummy: true, fdsBlocked: message) that replays like the old dummy.
 //   Jobs live in localStorage ("sim-jobs"): they survive a refresh and show in a new tab. A job stored as
 //   queued or solving replays again from the start when a page loads.
 //
@@ -17,7 +22,9 @@
 //                         Once per browser ("sim-jobs-seeded", next to the jobs): removed entries are not added back.
 //   nameTaken(name, exceptId?)     case-insensitive
 //   paramText(devices)    "P2" | "none" (+ " · fan off")
-//   progress(id)          0..1 (1 when done, 0 when queued or missing)
+//   progress(id)          0..1 (1 when done, 0 when queued or missing; an FDS job: simulated time / end time)
+//   live(id)              the last progress reply of an FDS job {status, t_sim, t_end, pct, wall_s, message, series} | null
+//   cancel(id)            POST /api/mir/jobs/<fdsJob>/cancel; the job turns "cancelled"
 //   on(fn) / onTick(fn)   fn() after a change of the list / fn(id, f) every 100 ms while a job solves
 //   replayMs              length of one replay (default 6000)
 //   loadSolve(runId)      Promise<solve doc | null> (GET /mir/solve/<id>.json; null when the bundle has none)
@@ -26,11 +33,13 @@
 //   mountList(host, o)    the left list: pinned Main, the jobs, the saved sweeps. o = {active, onOpen, onMain, onRemove,
 //                         onPin?}: a double click calls onPin(job) when given (Main's kept tab), else renames; F2 renames
 //   monitor(host, o)      the solver monitor view: .setData(run, solve), .draw(f, label), .play(onEnd), .stop(), .destroy()
+//   liveMonitor(host, o)  the live FDS run view: .update(progress reply), .destroy(); o = {title, band: [start_s, duration_s],
+//                         onCancel()}: bar "Solving 37 % · t = 111 / 360 s", wall time, charts growing over [0, t_end]
 (function () {
   "use strict";
   const esc = SimState.esc;
   const KEY = "sim-jobs", MAIN = "/mir/main";
-  const STATUS = ["queued", "solving", "done", "missing"];
+  const STATUS = ["queued", "solving", "done", "missing", "failed", "cancelled"];
   const clone = (o) => JSON.parse(JSON.stringify(o));
 
   // ---------------------------------------------------------------- store
@@ -84,6 +93,7 @@
       name: cap(o.name) || nextName(), devices: clone(o.devices), run: o.run || null,
       status: STATUS.indexOf(o.status) >= 0 ? o.status : o.run ? "queued" : "missing", created: Date.now(),
     };
+    if (o.fdsJob) j.fdsJob = String(o.fdsJob);
     jobs.push(j);
     change();
     return clone(j);
@@ -121,13 +131,14 @@
   function remove(id) {
     const i = jobs.findIndex((x) => x.id === id);
     if (i < 0) return;
-    jobs.splice(i, 1); delete prog[id]; change();
+    jobs.splice(i, 1); delete prog[id]; delete lives[id]; change();
   }
   function patch(id, p) {
     const j = jobs.find((x) => x.id === id);
     if (j) { Object.assign(j, p); change(); }
   }
   const progress = (id) => { const j = jobs.find((x) => x.id === id); return !j ? 0 : j.status === "done" ? 1 : j.status === "solving" ? prog[id] || 0 : 0; };
+  const lives = {};   // job id -> the last progress reply of its FDS job
   // "(x, y, z) m · aim" | "none" (hint: a job's saved point {xyz, aim}), then what differs from the cached family: " · fan off · 40 kW · short burn · hatch closed · N₂ · 6 L/s · 120 s"
   // the nozzle as a point, never the hidden position key: the hint, the card point (MirGoalA), else the library position's coordinates
   function nozzleLabel(x, hint) {
@@ -154,19 +165,23 @@
   }
 
   // other tabs: take their list, replay what is pending
-  window.addEventListener("storage", (e) => { if (e.key === KEY) { jobs = readStore(); emit(); runner(); } });
+  window.addEventListener("storage", (e) => { if (e.key === KEY) { jobs = readStore(); emit(); runner(); poller(); } });
 
   // ---------------------------------------------------------------- the queue: one job replays at a time
-  const api = { replayMs: 6000 };
+  // (FDS jobs are not replayed: poller() follows them on the server)
+  const api = { replayMs: 6000, pollMs: 2000 };
   let timer = null, cur = null, t0 = 0;
+  const pending = (j) => j.status === "queued" || j.status === "solving";
+  const replays = (j) => pending(j) && !j.fdsJob;
   function runner() {
-    if (!timer && jobs.some((j) => j.status === "queued" || j.status === "solving")) timer = setInterval(step, 100);
+    if (!timer && jobs.some(replays)) timer = setInterval(step, 100);
+    poller();
   }
   function step() {
     const now = performance.now();
-    if (cur && !jobs.some((j) => j.id === cur)) cur = null;   // removed while solving
+    if (cur && !jobs.some((j) => j.id === cur && !j.fdsJob)) cur = null;   // removed while solving
     if (!cur) {
-      const nxt = jobs.find((j) => j.status === "solving") || jobs.find((j) => j.status === "queued");
+      const nxt = jobs.find((j) => j.status === "solving" && !j.fdsJob) || jobs.find((j) => j.status === "queued" && !j.fdsJob);
       if (!nxt) { clearInterval(timer); timer = null; return; }
       cur = nxt.id; t0 = now; prog[cur] = 0;
       if (nxt.status !== "solving") patch(cur, { status: "solving" });
@@ -175,6 +190,56 @@
     prog[id] = f;
     if (f >= 1) { cur = null; delete prog[id]; patch(id, { status: "done" }); }
     ticks.slice().forEach((fn) => { try { fn(id, f); } catch (e) { console.error(e); } });
+  }
+
+  // ---------------------------------------------------------------- FDS jobs: poll the server
+  let pollT = null, polling = false;
+  const tick = (id, f) => ticks.slice().forEach((fn) => { try { fn(id, f); } catch (e) { console.error(e); } });
+  function poller() {
+    if (!pollT && jobs.some((j) => j.fdsJob && pending(j))) { pollT = setTimeout(poll, 0); }
+  }
+  async function poll() {
+    if (polling) return;
+    polling = true;
+    try {
+      for (const j of jobs.filter((x) => x.fdsJob && pending(x))) {
+        let p = null;
+        try {
+          const r = await fetch("/api/mir/jobs/" + encodeURIComponent(j.fdsJob) + "/progress", { cache: "no-store" });
+          if (r.status === 404) p = { status: "failed", message: "the server no longer has this FDS job", series: {} };
+          else if (r.ok) p = await r.json();
+        } catch (e) { p = null; }   // offline for a moment: try again on the next poll
+        if (!p || !jobs.some((x) => x.id === j.id)) continue;
+        lives[j.id] = p;
+        const f = Math.max(0, Math.min(1, (+p.pct || 0) / 100));
+        if (p.status === "running") {
+          prog[j.id] = f;
+          if (j.status !== "solving") patch(j.id, { status: "solving" });
+          tick(j.id, f);
+        } else if (p.status === "done") {
+          delete prog[j.id];
+          patch(j.id, { status: "done", run: p.run || (p.library_run ? p.library_run : null), fdsMessage: p.message || "" });
+        } else if (p.status === "blocked") {   // no FDS on this server: the old dummy job, with the reason
+          delete prog[j.id];
+          patch(j.id, { status: "queued", dummy: true, fdsBlocked: p.message || "FDS is not installed on this server", fdsJob: undefined });
+        } else if (p.status === "failed" || p.status === "cancelled") {
+          delete prog[j.id];
+          patch(j.id, { status: p.status, fdsMessage: p.message || p.status });
+        } else tick(j.id, 0);   // queued on the server
+      }
+    } finally {
+      polling = false;
+      pollT = null;
+      if (jobs.some((j) => j.fdsJob && pending(j))) pollT = setTimeout(poll, api.pollMs);
+    }
+  }
+  const live = (id) => lives[id] || null;
+  async function cancel(id) {
+    const j = jobs.find((x) => x.id === id);
+    if (!j || !j.fdsJob) return;
+    try { await fetch("/api/mir/jobs/" + encodeURIComponent(j.fdsJob) + "/cancel", { method: "POST" }); } catch (e) { /* marked here anyway */ }
+    delete prog[id];
+    patch(id, { status: "cancelled", fdsMessage: "cancelled" });
   }
 
   // ---------------------------------------------------------------- solve logs
@@ -244,8 +309,8 @@
   // Returns {render(), tick(id, f)}.
   function mountList(host, o) {
     let editing = null, lastExtra = { id: undefined, t: 0 };
-    const mark = (j) => (j.status === "done" ? "✓" : j.status === "missing" ? "✗" : j.status === "solving" ? Math.round(progress(j.id) * 100) + "%" : "⋯");
-    const state = (j) => (j.status === "missing" ? "not simulated yet" : j.status);
+    const mark = (j) => (j.status === "done" ? "✓" : j.status === "missing" || j.status === "failed" ? "✗" : j.status === "cancelled" ? "–" : j.status === "solving" ? Math.round(progress(j.id) * 100) + "%" : "⋯");
+    const state = (j) => (j.status === "missing" ? "not simulated yet" : j.fdsJob && j.status === "solving" ? "FDS solving" : j.status);
     function entry(href, text, markText, on, click) {
       const a = document.createElement("a");
       a.className = "sim-entry" + (on ? " on" : ""); a.href = href;
@@ -429,7 +494,7 @@
 
   const W = 260, H = 116, L = 34, R = 8, TOP = 12, BOT = 18;
   function chart(title, unit, pts, tcur, T, band) {
-    if (!pts.length) return `<div class="sj-ch"><div class="t">${esc(title)}</div></div>`;
+    if (!pts.length) return `<div class="sj-ch"><div class="t">${esc(title)}<span>${esc(unit)}</span></div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}: no data yet"><line x1="${L}" x2="${W - R}" y1="${H - BOT}" y2="${H - BOT}" stroke="var(--line)"/><text x="${L}" y="${H - 5}">0</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${Math.round(T || 0)} s</text><text x="${(L + W - R) / 2}" y="${(H - BOT) / 2 + TOP}" text-anchor="middle">waiting for data</text></svg></div>`;
     const ymax = tidy(Math.max.apply(null, pts.map((p) => p[1])) * 1.05 || 1);
     const x = (t) => L + (t / T) * (W - L - R), y = (v) => TOP + (1 - v / ymax) * (H - TOP - BOT);
     const done = upto(pts, tcur), last = done[done.length - 1];
@@ -559,7 +624,62 @@
     };
   }
 
-  Object.assign(api, { list, get, add, seed, seedRuns, rename, remove, patch, nextName, nextSweepName, nameTaken, paramText, progress, on, onTick, loadSolve, mountForm, mountList, monitor, knobs: knobsOf });
+  // ---------------------------------------------------------------- the live FDS monitor
+  // The charts of a running FDS job: GET /api/mir/jobs/<id>/progress series (hrr [[t, kW]] + one [[t, v]] per DEVC), drawn
+  // over the fixed range [0, t_end] so they grow from the left as the solver steps on.
+  const LIVE_CHARTS = [
+    ["Heat release", "kW", "hrr", 1],
+    ["Crew CO₂ · core hatch", "%", "core_hatch_carbon_dioxide", 100],
+    ["Crew O₂ · core hatch", "%", "core_hatch_oxygen", 100],
+    ["Agent at the flame base", "%", "flame_base_agent", 100],
+    ["Temperature · module centre", "°C", "module_center_temperature", 1],
+  ];
+  const clock = (s) => { if (!fin(s)) return "–"; s = Math.round(s); const m = Math.floor(s / 60); return (m ? m + " min " : "") + (s % 60) + " s"; };
+  function liveMonitor(host, o) {
+    o = o || {};
+    host.innerHTML = `<div class="sj-mon sj-live">
+      <div class="sj-mhead"><h3>${esc(o.title || "")}</h3><span class="sj-mstat">Starting FDS…</span><button type="button" class="mir-btn sj-cancel">Cancel</button></div>
+      <div class="sj-prog"><b></b></div>
+      <div class="sj-mbody"><div class="sj-mmain">
+        <div class="mir-note sj-lmsg" hidden></div>
+        <div class="mir-kv sj-tiles"></div>
+        <div class="sj-charts"></div>
+      </div></div>
+    </div>`;
+    const q = (c) => host.querySelector(c);
+    const stat = q(".sj-mstat"), bar = q(".sj-prog b"), tiles = q(".sj-tiles"), charts = q(".sj-charts"), msg = q(".sj-lmsg"), btn = q(".sj-cancel");
+    let alive = true;
+    btn.onclick = () => { btn.disabled = true; if (o.onCancel) o.onCancel(); };
+    const tile = (k, v) => `<div><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
+    function update(p) {
+      if (!alive) return;
+      p = p || { status: "queued", series: {} };
+      const T = fin(p.t_end) && p.t_end > 0 ? p.t_end : 360, t = fin(p.t_sim) ? p.t_sim : 0, S = p.series || {};
+      const pct = fin(p.pct) ? p.pct : 0, st = p.status;
+      bar.style.width = Math.max(0, Math.min(100, pct)).toFixed(1) + "%";
+      stat.textContent = st === "running" ? `Solving ${Math.round(pct)} % · t = ${Math.round(t)} / ${Math.round(T)} s`
+        : st === "done" ? `Done · t = ${Math.round(T)} s` : st === "queued" ? "Queued on the server" : st === "failed" ? "Failed" : st === "cancelled" ? "Cancelled" : st || "";
+      btn.hidden = !(st === "running" || st === "queued");
+      const bad = st === "failed" || st === "cancelled";
+      msg.hidden = !bad; msg.className = "mir-note sj-lmsg" + (st === "failed" ? " warn" : "");
+      msg.textContent = bad ? p.message || st : "";
+      const speed = fin(p.wall_s) && p.wall_s > 0 && t > 0 ? t / p.wall_s : null;
+      const left = speed && st === "running" ? (T - t) / speed : null;
+      const h = S.hrr && S.hrr.length ? S.hrr[S.hrr.length - 1][1] : null;
+      tiles.innerHTML = tile("Sim time", Math.round(t) + " / " + Math.round(T) + " s") + tile("Wall clock", clock(p.wall_s)) +
+        tile("Speed", fin(speed) ? speed.toFixed(2) + "× real time" : "–") + tile("Time left", left != null ? "≈ " + clock(left) : "–") +
+        tile("Heat release", fin(h) ? h.toFixed(1) + " kW" : "–");
+      const band = o.band && fin(o.band[0]) ? [o.band[0], Math.max(0, T - o.band[0])] : null;   // the discharge, to t_end
+      charts.innerHTML = LIVE_CHARTS.map(([title, unit, key, k]) => {
+        const pts = (S[key] || []).map((r) => [r[0], r[1] * k]);
+        return chart(title, unit, pts, pts.length ? pts[pts.length - 1][0] : 0, T, band);
+      }).join("");
+    }
+    update(o.initial || null);
+    return { update, destroy() { alive = false; host.innerHTML = ""; } };
+  }
+
+  Object.assign(api, { list, get, add, seed, seedRuns, rename, remove, patch, nextName, nextSweepName, nameTaken, paramText, progress, live, cancel, on, onTick, loadSolve, mountForm, mountList, monitor, liveMonitor, knobs: knobsOf });
   window.SimJobs = api;
   runner();
 })();

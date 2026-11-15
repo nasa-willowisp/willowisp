@@ -6,6 +6,9 @@
 // The settings are on the configuration bar docked under the centre (sim_config.js). Built on SimState, SimLibrary,
 // SimJobs, SimConfig, SimRunCard, SimViewer and SimFields. The open job is in the URL (job=),
 // the open run in s.run.
+// A Goal A setting the library lacks runs as a real FDS job on the server (POST /api/mir/jobs, rag/sim_jobs.py): the
+// centre shows its live progress and growing charts (SimJobs.liveMonitor), then its result (GET /api/mir/jobs/<id>/run).
+// Without FDS on the server ("blocked") or for a setting the runner cannot express, the old dummy job stands in.
 (function () {
   "use strict";
   const esc = SimState.esc, FIXED = SimState.FIXED;
@@ -18,6 +21,7 @@
   let active = null;         // id of the job open in the centre; null = Main (setup)
   let tab = "result";        // "result" | "solve": which view of a done job
   let mon = null, live = false;   // the solver monitor on screen; live = it follows a job that is not done yet
+  let lmon = null;           // the live FDS monitor on screen (SimJobs.liveMonitor), for a job with fdsJob
   let clock = null;          // run time (s) shared by the 3D playback and the Fields slider; null until one moves
 
   // ---- frame and centre
@@ -183,7 +187,7 @@
       const j = SimJobs.get(id);
       if (!j) return { name: id };
       const p = ptxt(j.devices, j);
-      const mark = j.status === "done" ? "✓" : j.status === "missing" ? "✗" : j.status === "solving" ? Math.round(SimJobs.progress(j.id) * 100) + "%" : "⋯";
+      const mark = j.status === "done" ? "✓" : j.status === "missing" || j.status === "failed" ? "✗" : j.status === "cancelled" ? "–" : j.status === "solving" ? Math.round(SimJobs.progress(j.id) * 100) + "%" : "⋯";
       return { name: j.name, detail: p === j.name ? "" : p, mark, status: j.status };
     },
     onActivate: (id) => goTab(id),
@@ -228,7 +232,7 @@
   const renderContext = () => sh.refreshContext();
 
   // ---- the centre: setup, solver monitor, result
-  function stopMon() { if (mon) { mon.destroy(); mon = null; } live = false; }
+  function stopMon() { if (mon) { mon.destroy(); mon = null; } if (lmon) { lmon.destroy(); lmon = null; } live = false; }
   function clearResult() { viewing = null; head.innerHTML = ""; plot.innerHTML = ""; renderStage(null); if (bench) { bench.destroy(); bench = null; } }
   const setRun = (id) => { if (SimState.get().run !== id) SimState.set({ run: id }); };
   function setJobParam(id) {
@@ -287,6 +291,8 @@
     [...tabsEl.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === tab)));
     if (!j) {
       setRun(null); clearResult(); solveHost.hidden = true; sh.setView("setup"); syncViewer();
+    } else if (j.fdsJob && !(j.status === "done" && tab === "result")) {   // a real FDS run on the server: live progress and charts
+      setRun(null); clearResult(); solveHost.hidden = false; sh.setView("solve"); showLive(j);
     } else if (j.dummy && window.MirGoalA) {                    // a Goal A setting the library lacks: the dummy FDS job
       tabsEl.hidden = true;
       setRun(null); clearResult(); solveHost.hidden = false; sh.setView("solve");
@@ -298,6 +304,20 @@
     }
     setJobParam(active);
     jobList.render(); tabBar.render(); renderStatus(); renderContext();
+  }
+
+  // the live view of an FDS job (rag/sim_jobs.py): progress, wall time and the charts growing as FDS steps on
+  function showLive(j) {
+    const x = j.devices && j.devices.ext;
+    const start = x && typeof x.start_s === "number" ? 30 + x.start_s : null;   // ignition at 30 s; start_s is after ignition
+    const m = lmon = SimJobs.liveMonitor(solveHost, { title: titleOf(j), band: start != null ? [start] : null,
+      initial: j.status === "failed" || j.status === "cancelled" ? Object.assign({ series: {} }, SimJobs.live(j.id), { status: j.status, message: j.fdsMessage }) : SimJobs.live(j.id),
+      onCancel: () => SimJobs.cancel(j.id) });
+    m.jobId = j.id;
+    if (!SimJobs.live(j.id) && j.fdsJob) {   // a finished, failed or reloaded job: one reply for the charts
+      fetch("/api/mir/jobs/" + encodeURIComponent(j.fdsJob) + "/progress").then((r) => (r.ok ? r.json() : null), () => null)
+        .then((p) => { if (p && lmon === m) m.update(p); });
+    }
   }
 
   function showSolve(j, my) {
@@ -321,7 +341,8 @@
     const id = j.run;
     sh.setView("run");
     try {
-      let run = await SimLibrary.run(id);
+      // an FDS job's run comes from the job (GET /api/mir/jobs/<id>/run): it is not in the bundle's library
+      let run = j.fdsJob && /^job_/.test(id) ? await fdsRun(id.slice(4)) : await SimLibrary.run(id);
       if (run.status !== "done") throw new Error("404 unknown run id");
       let control = await SimLibrary.control(run.params && run.params.atmosphere).catch(() => null);
       run = await withFields(run);
@@ -342,6 +363,18 @@
       if (/^404\b|unknown run id/.test(e.message)) { SimJobs.patch(j.id, { status: "missing", run: null }); render(); return; }   // a run the library lacks
       showError(e.message);
     }
+  }
+
+  const fdsRuns = {};
+  function fdsRun(jid) {
+    if (!fdsRuns[jid]) {
+      fdsRuns[jid] = fetch("/api/mir/jobs/" + encodeURIComponent(jid) + "/run").then(async (r) => {
+        if (!r.ok) throw new Error(r.status === 404 ? "404 unknown run id" : r.status + " " + r.statusText);
+        return r.json();
+      });
+      fdsRuns[jid].catch(() => { delete fdsRuns[jid]; });
+    }
+    return fdsRuns[jid];
   }
 
   // a job tab's saved clock and scroll positions, put back on its workbench (the charts load later)
@@ -378,20 +411,69 @@
     if (SimJobs.nameTaken(name)) { sh.setStatus(name + " is taken", "warn"); form.input.focus(); return null; }
     return name;
   }
-  // one job for a setting: the library's run when it holds it, else (Goal A on) a dummy FDS job. With Goal A the library
-  // is matched by coordinates (MirGoalA.findRun): a run whose nozzle point is within 0.35 m, with the same aim and every
-  // other input equal (a closed core hatch never matches: the library runs have it open). hint: a saved nozzle point.
-  async function addJob(name, devices, hint) {
+  // The Goal A edits (rag/goal_a.validate -> scenarios.normalise_inputs) for a setting, or {why} when the Goal A runner
+  // cannot express it: the nozzle is a free point {xyz, aim} ("auto" aims along the main axis toward the flame, server side),
+  // start_s is seconds after ignition; mode is "none" (no extinguisher), "fan_off", "hatch_closed" (core hatch; the fan
+  // stops with it) or "discharge". The fire (20 kW, 300 s burn) and the open Soyuz hatch are fixed in Goal A.
+  function fdsEdits(devices, pt) {
+    const F = FIXED, x = devices.ext;
+    if (devices.hrr_kw != null && devices.hrr_kw !== F.hrr_kw) return { why: "the FDS runner has the 20 kW fire only" };
+    if (devices.burn_s != null && devices.burn_s !== F.burn_s) return { why: "the FDS runner has the 300 s burn only" };
+    if (devices.dm_hatch === "closed") return { why: "the FDS runner has the Soyuz hatch open only" };
+    if (!x) return devices.fan_on === false || devices.core_hatch === "closed" ? { why: "a run without an extinguisher is the baseline (fan on, hatches open)" } : { edits: { mode: "none" } };
+    if (!pt || !Array.isArray(pt.xyz)) return { why: "the nozzle point is not known" };
+    const e = { mode: devices.core_hatch === "closed" ? "hatch_closed" : devices.fan_on === false ? "fan_off" : "discharge",
+      nozzle: { xyz: pt.xyz.map(Number), aim: pt.aim || "auto" }, agent: x.agent || F.ext_agent,
+      flow_l_s: typeof x.flow_l_s === "number" ? x.flow_l_s : F.ext_flow_l_s };
+    if (typeof x.start_s === "number") e.start_s = x.start_s;
+    return { edits: e };
+  }
+  // POST /api/mir/jobs: the server's job (queued / running / done when the server's library already holds the setup /
+  // blocked without FDS), or null when the server has no job runner (an older deploy). A refused setup throws its reason.
+  async function submitFds(name, edits) {
+    let r;
+    try {
+      r = await fetch("/api/mir/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits, name: String(name).slice(0, 60) }) });
+    } catch (e) { return null; }
+    if (r.status === 404 || r.status === 405) return null;
+    let d = null;
+    try { d = await r.json(); } catch (e) { d = null; }
+    if (!r.ok) throw new Error((d && typeof d.detail === "string" ? d.detail : r.status + " " + r.statusText) + " (FDS run refused)");
+    return d;
+  }
+  // one job for a setting: the library's run when it holds it, else (Goal A on) a real FDS run on the server (o.fds), else a
+  // dummy FDS job. With Goal A the library is matched by coordinates (MirGoalA.findRun): a run whose nozzle point is within
+  // 0.35 m, with the same aim and every other input equal (a closed core hatch never matches: the library runs have it open).
+  // hint: a saved nozzle point. Without FDS on the server (blocked) or a setting the runner cannot express, the dummy job.
+  async function addJob(name, devices, hint, o) {
     const GA = window.MirGoalA;
     const pt = GA && devices.ext ? GA.nozzle(devices.ext, hint) : null;
     const hit = GA ? GA.findRun(devices, hint) : null;
     const r = GA ? { status: hit ? "done" : "missing", run: hit } : await SimLibrary.lookup({ devices }), ok = r.status === "done" && !!r.run;
-    const dummy = !ok && !!GA;                       // a setting the library lacks runs as a dummy FDS job: progress, no solver
     const hatch = devices.core_hatch === "closed" ? "closed" : "open";
+    const goalA = lastCard && lastCard.devices === JSON.stringify(devices)
+      ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi, hatch } : { point: pt, hatch };
+    let fds = null, why = "";
+    if (!ok && GA && o && o.fds) {
+      const fe = fdsEdits(devices, pt);
+      if (fe.edits) fds = await submitFds(name, fe.edits); else why = fe.why;
+      if (fds && fds.status === "blocked") { why = fds.message || "FDS is not installed on this server"; fds = null; }
+      else if (fds && fds.status === "done" && !/^job_/.test(fds.library_run || "")) {   // the server's library has it, the page's does not
+        why = "the server's run library has this setup as " + fds.library_run + ", but this page has no data for it"; fds = null;
+      }
+    }
+    if (fds) {   // a real FDS run: SimJobs polls /api/mir/jobs/<id>/progress (a reused job_ result opens at once)
+      const done = fds.status === "done";
+      const srv = done ? fds.library_run.slice(4) : fds.id;
+      const j = SimJobs.add({ name, devices, run: done ? fds.library_run : null, status: done ? "done" : "queued", fdsJob: srv });
+      SimJobs.patch(j.id, { goalA, fdsMessage: fds.message || "" });
+      return j;
+    }
+    const dummy = !ok && !!GA;                       // a setting the library lacks runs as a dummy FDS job: progress, no solver
     const j = SimJobs.add({ name, devices, run: ok ? r.run.id : null, status: ok || dummy ? "queued" : "missing" });
     if (ok && pt) SimJobs.patch(j.id, { goalA: { point: pt } });
-    if (dummy) SimJobs.patch(j.id, { dummy: true, goalA: lastCard && lastCard.devices === JSON.stringify(devices)
-      ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi, hatch } : { point: pt, hatch } });
+    if (dummy) SimJobs.patch(j.id, why ? { dummy: true, goalA, fdsBlocked: why } : { dummy: true, goalA });
+    if (why) sh.setStatus("No FDS run: " + why + " (dummy run instead)", "warn");
     return j;
   }
   async function runCurrent() {
@@ -399,7 +481,7 @@
     if (!name) return;
     sh.runBtn.disabled = true;
     try {
-      const j = await addJob(name, s.devices, null);
+      const j = await addJob(name, s.devices, null, { fds: true });
       form.reset();
       saveView(); tabs.pin(j.id);                     // a new run opens as a kept tab
       active = j.id; tab = "solve"; render();
@@ -428,7 +510,7 @@
           for (const r of rows) {
             let nm = (name + " · " + r.label).slice(0, 40);
             if (SimJobs.nameTaken(nm)) nm = (nm.slice(0, 36) + " " + Date.now().toString(36).slice(-3));
-            const j = await addJob(nm, r.devices, null);
+            const j = await addJob(nm, r.devices, null, { fds: true });
             SimJobs.patch(j.id, { sweep, label: r.label });
             if (!first) first = j;
           }
@@ -481,7 +563,16 @@
     const j = openJob();
     if (active && active !== DASH && !isLab(active) && !j) { active = tabs.active(); render(); return; }
     jobList.render(); tabBar.render();
-    if (j && j.dummy && window.MirGoalA) { if (j.status === "done") render(); return; }
+    if (j && j.fdsJob) {   // a real FDS run: the live view follows SimJobs' polls; done ends in the result, failed shows why
+      if (lmon && (j.status === "failed" || j.status === "cancelled")) lmon.update(Object.assign({ series: {} }, SimJobs.live(j.id), { status: j.status, message: j.fdsMessage }));
+      if (j.status === "done" && lmon && tab === "solve") {
+        const id = j.id, m = lmon;
+        if (SimJobs.live(id)) m.update(SimJobs.live(id));
+        setTimeout(() => { if (active === id && lmon === m) { tab = "result"; render(); } }, 1200);
+      }
+      return;
+    }
+    if (j && j.dummy && window.MirGoalA) { if (j.status === "done" || lmon) render(); return; }   // lmon: an FDS job that turned out blocked
     if (!j || !mon || !live) return;
     paintMon(j);
     if (j.status === "done") {
@@ -492,7 +583,8 @@
   SimJobs.onTick((id, f) => {
     jobList.tick(id, f); tabBar.tick(id, Math.round(f * 100) + "%");
     const dj = active === id && window.MirGoalA ? openJob() : null;
-    if (dj && dj.dummy) window.MirGoalA.renderDummy(solveHost, dj, f);
+    if (lmon && lmon.jobId === id && active === id) lmon.update(SimJobs.live(id));
+    if (dj && dj.dummy && !dj.fdsJob) window.MirGoalA.renderDummy(solveHost, dj, f);
     if (mon && live && active === id) mon.draw(f, "Solving " + Math.round(f * 100) + "%");
   });
   SimState.on((s, old) => {

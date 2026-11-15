@@ -58,6 +58,7 @@
 .ga-dummy h3{margin:0;font-size:15px}.ga-dummy p{margin:0;font-size:13px;color:var(--ink-2);line-height:1.5}
 .ga-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.ga-bar i{display:block;height:100%;background:var(--accent)}
 .ga-tag{font:11px var(--mono);color:var(--muted)}
+.ga-dummy p.ga-warn{color:var(--warn)}
 .gc-top{margin:2px 0 12px;display:grid;gap:8px}
 .gc-h{display:flex;align-items:baseline;gap:8px;font:600 11px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
 .gc-h span{font-weight:500;text-transform:none;letter-spacing:0}
@@ -510,10 +511,11 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     const where = g.point ? "nozzle at " + esc(pointText(g.point)) : job.devices && job.devices.ext ? "nozzle point not recorded" : "no extinguisher";
     host.innerHTML = `<div class="ga-dummy">
       <span class="ga-tag">dummy FDS run · no solver was started</span>
+      ${job.fdsBlocked ? `<p class="ga-warn">No real FDS run: ${esc(job.fdsBlocked)}</p>` : ""}
       <h3>${esc(job.name)}</h3>
       <p>${where}${g.describe ? " · " + esc(g.describe) : ""}${hatchTxt}</p>
       <div class="ga-bar"><i style="width:${pct}%"></i></div>
-      <p>${done ? "Done (placeholder). This setting is not in the run library, and real FDS runs are switched off on this page for now, so there are no fields or charts to show."
+      <p>${done ? "Done (placeholder). This setting is not in the run library and no FDS run could be started for it, so there are no fields or charts to show."
         : job.status === "queued" ? "Queued" : "Solving " + pct + "% (simulated progress)"}</p>
       ${done && g.kpi ? `<div class="ga-cf">${kpiChips(g.kpi)}</div><p class="ga-tag">values from the card the agent proposed (its nearest library run), not from this run</p>` : ""}
     </div>`;

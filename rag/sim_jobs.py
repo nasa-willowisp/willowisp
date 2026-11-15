@@ -3,6 +3,10 @@
     POST /api/mir/jobs           {edits, name?, targets?}  exact library match -> a done job (reused), else queue an FDS run
     GET  /api/mir/jobs           newest first, with fds_available / fds path
     GET  /api/mir/jobs/{id}
+    GET  /api/mir/jobs/{id}/progress  {status, message, t_sim, t_end, pct, wall_s, series}: series tailed from the FDS CSVs
+                                 while FDS runs (library series shape: hrr [[t, kW]] + one [[t, v]] per DEVC), <= 300 points
+    GET  /api/mir/jobs/{id}/run       a done job as a run of /api/sim/run (params, metrics, series; fields.series -> series.json)
+    GET  /api/mir/jobs/{id}/series.json  the done job's chart document {hrr, devc: {cols, units, data}} (the workbench's grid)
     POST /api/mir/jobs/{id}/cancel
 
 Each job lives in data/sim/jobs/<id>/: job.json (status), case.fds, the FDS outputs, run.log and, once finished,
@@ -25,6 +29,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import config, goal_a
@@ -142,10 +147,23 @@ def _write_case(job: dict) -> Path:
     return path
 
 
+def _resolve_aim(edits: dict, c: dict) -> dict:
+    """nozzle.aim "auto" (the page's default) -> the main axis toward the flame, the rule of /api/mir/check_nozzle."""
+    nz = edits.get("nozzle") if isinstance(edits, dict) else None
+    if not isinstance(nz, dict) or nz.get("aim") != "auto" or not isinstance(nz.get("xyz"), (list, tuple)):
+        return edits
+    try:
+        chk = goal_a.check_nozzle({"xyz": nz["xyz"], "aim": "+x"}, c["lib"], c["presets"], c["check_point"])
+        return {**edits, "nozzle": {**nz, "aim": chk["flame"]["main_axis_to_flame"]}}
+    except (ValueError, KeyError, TypeError):
+        return edits
+
+
 def submit(edits: dict, name: str | None = None, targets: dict | None = None) -> dict:
     """Validate, then reuse an exact library run or queue an FDS run. Raises HTTPException(400) if refused."""
     from . import mir_routes
     c = mir_routes.goal_a_ctx(targets)
+    edits = _resolve_aim(edits, c)
     v = goal_a.validate(edits, c["lib"], c["presets"], targets, c["check_point"], name)
     if not v.get("accepted"):
         raise HTTPException(400, v.get("reason") or "setup refused")
@@ -288,6 +306,10 @@ def _run(jid: str):
         _update(jid, status="failed", finished=time.time(), message=f"FDS finished but the results could not be read: {e}")
         return
     (d / "result.json").write_text(json.dumps(res, indent=1))
+    try:
+        (d / "series.json").write_text(json.dumps(series_doc(d, chid)))
+    except Exception:  # the charts are optional; the KPIs are in result.json
+        pass
     _update(jid, status="done", progress=1.0, finished=time.time(), metrics=res["metrics"], message="done")
 
 
@@ -395,6 +417,134 @@ def compute_metrics(setup: dict, case_text: str, hrr: tuple, devc: tuple, design
             "flame_base_min_o2": agg("flame_base_oxygen", min, t0)}
 
 
+# ---------------------------------------------------------------- live series (tailed while FDS runs)
+
+MAX_POINTS = 300
+
+
+def tail_csv(path) -> tuple[list[str], list[str], list[list[float]]]:
+    """(names, units, rows) of an FDS CSV that FDS may be writing: a last row without its newline (still being
+    written) and any short or unparsable row are dropped."""
+    try:
+        text = Path(path).read_text(errors="replace")
+    except OSError:
+        return [], [], []
+    lines = text.splitlines()
+    if lines and not text.endswith("\n"):
+        lines = lines[:-1]
+    rows = list(csv.reader(lines))
+    if len(rows) < 2:
+        return [], [], []
+    units, head = [u.strip() for u in rows[0]], [h.strip() for h in rows[1]]
+    data = []
+    for r in rows[2:]:
+        if len(r) != len(head):
+            continue
+        try:
+            data.append([float(x) for x in r])
+        except ValueError:
+            continue
+    return head, units, data
+
+
+def decimate(rows: list, n: int = MAX_POINTS) -> list:
+    """At most n rows, evenly spaced, always keeping the first and the last."""
+    if len(rows) <= n:
+        return rows
+    step = (len(rows) - 1) / (n - 1)
+    return [rows[round(i * step)] for i in range(n)]
+
+
+def _r(v: float) -> float:
+    return float(f"{v:.5g}")
+
+
+def live_series(d: Path, chid: str) -> dict:
+    """{hrr: [[t, kW]], <devc id>: [[t, v]], ...} from <chid>_hrr.csv / _devc.csv (whatever FDS has written so far)."""
+    out = {}
+    hh, _, hd = tail_csv(d / f"{chid}_hrr.csv")
+    if "HRR" in hh and hd:
+        j = hh.index("HRR")
+        out["hrr"] = [[_r(r[0]), _r(r[j])] for r in decimate(hd)]
+    dh, _, dd = tail_csv(d / f"{chid}_devc.csv")
+    dd = decimate(dd)
+    for j, name in enumerate(dh[1:] if dd else [], start=1):
+        if name:
+            out[name] = [[_r(r[0]), _r(r[j])] for r in dd]
+    return out
+
+
+def series_doc(d: Path, chid: str) -> dict:
+    """The run workbench's chart document (as the bundle's fields/<run>.series.json): {hrr, devc: {cols, units, data}}."""
+    out = {}
+    for key, suffix in (("hrr", "_hrr.csv"), ("devc", "_devc.csv")):
+        head, units, data = tail_csv(d / f"{chid}{suffix}")
+        if head and data:
+            out[key] = {"cols": head, "units": units, "data": [[_r(v) for v in r] for r in decimate(data)]}
+    return out
+
+
+def progress(jid: str) -> dict:
+    job = _read(jid)
+    if not job:
+        raise HTTPException(404, "no such job")
+    d = _dir(jid)
+    chid, t_end = job.get("chid"), job.get("t_end_s")
+    if (not chid or not t_end) and (d / "case.fds").is_file():
+        text = (d / "case.fds").read_text()
+        chid, t_end = chid or _chid(text), t_end or _t_end(text)
+    series = live_series(d, chid) if chid and job["status"] != "queued" else {}
+    t_csv = series["hrr"][-1][0] if series.get("hrr") else None
+    t_sim = max((t for t in (job.get("sim_time_s"), t_csv) if t is not None), default=0.0)
+    if job["status"] == "done":
+        t_sim = t_end or t_sim
+    pct = 100.0 if job["status"] == "done" else round(min(99.0, 100 * t_sim / t_end), 1) if t_end else 0.0
+    t0 = job.get("started")
+    wall = round((job.get("finished") or time.time()) - t0, 1) if t0 else None
+    return {"id": jid, "status": job["status"], "message": job.get("message", ""), "t_sim": round(t_sim, 2),
+            "t_end": t_end or None, "pct": pct, "wall_s": wall, "reused": job.get("reused", False),
+            "library_run": job.get("library_run"), "run": f"job_{jid}" if (d / "result.json").is_file() else None,
+            "series": series}
+
+
+def job_run(jid: str) -> dict:
+    """A done job as a run in the /api/sim/run shape, for the /mir/main result view (run card, charts, no fields)."""
+    job = _read(jid)
+    d = _dir(jid)
+    if not job or not (d / "result.json").is_file():
+        raise HTTPException(404, "this job has no result yet")
+    res = json.loads((d / "result.json").read_text())
+    setup, chid = res["setup"], job.get("chid") or "kvant1_case"
+    text = (d / "case.fds").read_text() if (d / "case.fds").is_file() else ""
+    t_end = job.get("t_end_s") or _t_end(text) or 360.0
+    m = dict(res.get("metrics") or {})
+    dh, _, dd = tail_csv(d / f"{chid}_devc.csv")
+    col = lambda n: [r[dh.index(n)] for r in dd] if n in dh else []   # noqa: E731
+    for probe in ("module_center", "core_hatch", "soyuz_hatch"):
+        if col(f"{probe}_temperature"):
+            m.setdefault(f"{probe}_max_temp_c", round(max(col(f"{probe}_temperature")), 1))
+        if col(f"{probe}_visibility"):
+            m.setdefault(f"{probe}_min_vis_m", round(min(col(f"{probe}_visibility")), 2))
+    ext = None
+    fire = _ramp(text, "FIRE")
+    t_ign = fire[0][0] if fire else 30.0
+    if setup.get("nozzle") and setup.get("mode") != "none":
+        start = t_ign + float(setup.get("start_s") or 0)
+        ext = {"position": "pt", "agent": setup.get("agent"), "flow_l_s": setup.get("flow_l_s"), "start_s": start,
+               "duration_s": round(t_end - start, 1), "xyz": list(setup["nozzle"]["xyz"]), "aim": setup["nozzle"]["aim"]}
+    live = live_series(d, chid)
+    series = {"hrr": live.get("hrr", [])}
+    for k, src in (("core_hatch_co2", "core_hatch_carbon_dioxide"), ("core_hatch_o2", "core_hatch_oxygen"),
+                   ("soyuz_hatch_visibility", "soyuz_hatch_visibility")):
+        if live.get(src):
+            series[k] = live[src]
+    return {"id": res["id"], "label": job.get("name") or res["id"], "group": "job", "status": "done", "job": jid,
+            "params": {"atmosphere": "cabin", "o2": 0.21, "p_kpa": 101.325, "fan_on": setup.get("fan_on", True),
+                       "hrr_kw": 20, "burn_s": 300, "t_end_s": t_end, "core_hatch": setup.get("hatch", "open"), "ext": ext},
+            "metrics": m, "series": series,
+            "fields": {"series": f"/api/mir/jobs/{jid}/series.json"} if (d / "series.json").is_file() else None}
+
+
 def compute_result(jid: str, setup: dict, d: Path, chid: str) -> dict:
     hrr_f, devc_f = d / f"{chid}_hrr.csv", d / f"{chid}_devc.csv"
     if not hrr_f.is_file() or not devc_f.is_file():
@@ -447,6 +597,30 @@ def api_get(jid: str):
     if not job:
         raise HTTPException(404, "no such job")
     return job
+
+
+def _jid(jid: str) -> str:
+    if not re.fullmatch(r"[\w-]+", jid):
+        raise HTTPException(404, "no such job")
+    return jid
+
+
+@router.get("/api/mir/jobs/{jid}/progress")
+def api_progress(jid: str):
+    return progress(_jid(jid))
+
+
+@router.get("/api/mir/jobs/{jid}/run")
+def api_job_run(jid: str):
+    return job_run(_jid(jid))
+
+
+@router.get("/api/mir/jobs/{jid}/series.json")
+def api_job_series(jid: str):
+    p = _dir(_jid(jid)) / "series.json"
+    if not p.is_file():
+        raise HTTPException(404, "no series for this job yet")
+    return FileResponse(p, media_type="application/json")
 
 
 @router.post("/api/mir/jobs/{jid}/cancel")

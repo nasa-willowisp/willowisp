@@ -151,3 +151,61 @@ def test_refused_edits_are_400(env):
     assert r.status_code == 400 and r.json()["detail"]
     r = env.post("/api/mir/jobs", json={"edits": {"nozzle": {"spot": "P5"}, "agent": "water", "flow_l_s": 20}})
     assert r.status_code == 400
+
+
+def _running_job(jid, chid="kvant1_case", t_end=360.0, sim_time=None):
+    d = sim_jobs.JOBS / jid
+    d.mkdir(parents=True)
+    sim_jobs._write({"id": jid, "name": "live", "status": "running", "created": time.time(), "started": time.time() - 12,
+                     "finished": None, "chid": chid, "t_end_s": t_end, "sim_time_s": sim_time, "message": "", "setup": {}})
+    return d
+
+
+def test_progress_tails_partial_csvs(env):
+    d = _running_job("20261115-000000-abcdef", sim_time=110.0)
+    rows = "".join("%g,%g\n" % (t, 0.0 if t < 30 else 20.0) for t in range(0, 112, 1))
+    (d / "kvant1_case_hrr.csv").write_text("s,kW\nTime,HRR\n" + rows + "112,1")     # half-written last row
+    devc = "".join("%g,%g,%g\n" % (t, 0.2, 0.001 * t) for t in range(0, 112, 1))
+    (d / "kvant1_case_devc.csv").write_text("s,mol/mol,mol/mol\nTime,core_hatch_oxygen,core_hatch_carbon_dioxide\n" + devc + "112,0.2,")
+    p = env.get("/api/mir/jobs/20261115-000000-abcdef/progress").json()
+    assert p["status"] == "running" and p["t_end"] == 360.0
+    assert p["t_sim"] == 111.0 and p["pct"] == round(100 * 111 / 360, 1)
+    assert p["wall_s"] >= 12
+    s = p["series"]
+    assert s["hrr"][0] == [0.0, 0.0] and s["hrr"][-1] == [111.0, 20.0] and len(s["hrr"]) == 112
+    assert s["core_hatch_oxygen"][-1] == [111.0, 0.2] and s["core_hatch_carbon_dioxide"][-1] == [111.0, 0.111]
+
+
+def test_progress_decimates_and_handles_missing_files(env):
+    d = _running_job("20261115-000000-bbbbbb")
+    p = env.get("/api/mir/jobs/20261115-000000-bbbbbb/progress").json()   # FDS has not written a CSV yet
+    assert p["series"] == {} and p["t_sim"] == 0 and p["pct"] == 0
+    (d / "kvant1_case_hrr.csv").write_text("s,kW\nTime,HRR\n")          # header only
+    assert env.get("/api/mir/jobs/20261115-000000-bbbbbb/progress").json()["series"] == {}
+    (d / "kvant1_case_hrr.csv").write_text("s,kW\nTime,HRR\n" + "".join("%g,%g\n" % (i * 0.1, i) for i in range(3000)))
+    s = env.get("/api/mir/jobs/20261115-000000-bbbbbb/progress").json()["series"]["hrr"]
+    assert len(s) == sim_jobs.MAX_POINTS and s[0] == [0.0, 0.0] and s[-1] == [299.9, 2999.0]
+    assert env.get("/api/mir/jobs/nope/progress").status_code == 404
+
+
+def test_done_job_opens_as_a_run_with_series(env, monkeypatch, tmp_path):
+    fake_fds(monkeypatch, tmp_path, sleep="0.1")
+    j = env.post("/api/mir/jobs", json={"edits": {**NEW, "nozzle": {"xyz": NEW["nozzle"]["xyz"], "aim": "auto"}}}).json()
+    assert j["setup"]["nozzle"]["aim"] in ("+x", "-x", "+y", "-y", "+z", "-z")   # "auto" -> the main axis toward the flame
+    wait(env, j["id"], ("done",))
+    p = env.get(f"/api/mir/jobs/{j['id']}/progress").json()
+    assert p["status"] == "done" and p["pct"] == 100.0 and p["run"] == f"job_{j['id']}" and len(p["series"]["hrr"]) == 37
+    run = env.get(f"/api/mir/jobs/{j['id']}/run").json()
+    assert run["id"] == f"job_{j['id']}" and run["status"] == "done"
+    assert run["params"]["ext"]["agent"] == "CO2" and run["params"]["ext"]["start_s"] == 60.0
+    assert run["series"]["hrr"][-1][0] == run["params"]["t_end_s"] and run["metrics"]["peak_hrr"] == 20.0
+    doc = env.get(run["fields"]["series"]).json()
+    assert doc["hrr"]["cols"] == ["Time", "HRR"] and doc["devc"]["cols"][0] == "Time" and len(doc["devc"]["data"]) == 37
+    assert env.get("/api/mir/jobs/nope/run").status_code == 404
+
+
+def test_blocked_job_progress_has_the_message(env):
+    j = env.post("/api/mir/jobs", json={"edits": NEW}).json()
+    wait(env, j["id"], ("blocked",))
+    p = env.get(f"/api/mir/jobs/{j['id']}/progress").json()
+    assert p["status"] == "blocked" and p["message"].startswith("FDS is not installed") and p["series"] == {}
