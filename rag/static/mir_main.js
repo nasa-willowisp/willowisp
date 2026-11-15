@@ -3,7 +3,8 @@
 // replays the run's cached FDS solve (queued, solving N%, done; "not simulated yet" for a setting the library
 // lacks, SA-3). A job opens in the centre as the solver monitor, then, once done, as the result: 3D | Fields,
 // the run card and its plot, with a "Solve log" tab to watch the solve again. Main (pinned) is the 3D setup view.
-// Built on SimState, SimLibrary, SimJobs, SimRunCard, SimViewer and SimFields. The open job is in the URL (job=),
+// The settings are on the configuration bar docked under the centre (sim_config.js). Built on SimState, SimLibrary,
+// SimJobs, SimConfig, SimRunCard, SimViewer and SimFields. The open job is in the URL (job=),
 // the open run in s.run.
 (function () {
   "use strict";
@@ -26,7 +27,7 @@
     // its dashboard link here later. Unset, the answer links to the Lab on its main study (a.lab).
     getSettings: () => {
       const s = SimState.get(), j = openJob(), d = j ? j.devices : s.devices, ext = d.ext;
-      return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: FIXED.hrr_kw };
+      return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
     },
   });
   const centre = sh.centre;
@@ -45,7 +46,6 @@
     <section class="sim-solve panel" id="solveHost" aria-label="Solve" hidden></section>`;
   const $ = (id) => document.getElementById(id);
   const head = $("runHead"), plot = $("runPlot"), solveHost = $("solveHost"), tabsEl = $("jobTabs");
-  const settingText = (s) => (s.devices.ext ? s.devices.ext.position : "No extinguisher");
   const showError = (msg) => { head.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; plot.innerHTML = ""; };
   const titleOf = (j) => (SimJobs.paramText(j.devices) === j.name ? j.name : j.name + " \u00b7 " + SimJobs.paramText(j.devices));
   const openJob = () => (active ? SimJobs.get(active) : null);
@@ -56,7 +56,7 @@
     const s = SimState.get();
     if (s.run) { syncViewer(); return; }                       // a run is open: the picked tag snaps back
     if (pos !== null && !SimLibrary.positions().some((p) => p.id === pos)) { syncViewer(); return; }
-    SimState.set({ devices: { fan_on: s.devices.fan_on, ext: SimState.extAt(pos) } });
+    SimState.set({ devices: Object.assign({}, s.devices, { ext: SimState.extAt(pos, s.devices.ext) }) });
   });
   // 3D and Fields follow each other's time; setTime on either side does not echo back.
   viewer.on("time", (t) => { clock = t; if (fields) fields.setTime(t); });
@@ -95,27 +95,12 @@
   [...vtoggle.children].forEach((b) => { b.onclick = () => { stage = b.dataset.v; renderStage(viewing && viewing.run); }; });
 
   // ---- left column: the form and the jobs
-  // A setting is cached when the index holds a done run with exactly its factors (fixed values included).
-  function isCached(devices) {
-    const idx = SimLibrary.index;
-    if (!idx) return null;
-    const ext = devices.ext;
-    return (idx.runs || []).some((r) => {
-      const p = r.params || {};
-      if (r.status !== "done" || p.atmosphere !== FIXED.atmosphere || p.fan_on !== devices.fan_on || p.hrr_kw !== FIXED.hrr_kw) return false;
-      if (!ext) return !p.ext;
-      return !!p.ext && p.ext.position === ext.position && p.ext.agent === ext.agent && p.ext.flow_l_s === ext.flow_l_s && p.ext.start_s === FIXED.discharge_start_s;
-    });
-  }
-  const fixedText = () => {
-    const parts = [];
-    if (SimJobs.knobs().indexOf("fan_on") < 0) parts.push("fan " + (SimState.get().devices.fan_on ? "on" : "off"));
-    return parts.concat(["CO₂ " + FIXED.ext_flow_l_s + " L/s", FIXED.hrr_kw + " kW", FIXED.discharge_start_s + " s"]).join(" · ");
-  };
+  // A setting is cached when the index holds a done run with exactly its factors (SimLibrary.cached).
+  const isCached = (devices) => SimLibrary.cached(devices);
   const form = SimJobs.mountForm(document.createElement("div"), {
     getDevices: () => SimState.get().devices,
     setDevices: (d) => SimState.set({ devices: d }),
-    isCached, fixedText,
+    isCached, knobs: false,   // the settings are on the configuration bar below
   });
   const formEl = form.input.parentNode;
   sh.runBtn.before(formEl);
@@ -126,19 +111,14 @@
     onRemove: (j) => SimJobs.remove(j.id),
   });
 
-  // "P2 · cached ✓" / "P3 not simulated yet", from the index, for the setting in the form.
-  function renderStatus() {
-    const s = SimState.get(), c = isCached(s.devices);
-    if (c === null) { sh.setStatus(""); return; }
-    if (c) sh.setStatus(settingText(s) + " · cached ✓", "ok");
-    else sh.setStatus(settingText(s) + " not simulated yet", "");
-  }
+  // The setup's "cached ✓" / "not simulated yet" is on the configuration bar; the Run box shows only warnings.
+  function renderStatus() { sh.setStatus(""); }
 
   function contextLabel() {
     const j = openJob();
     if (j) return titleOf(j);
-    const x = SimState.get().devices.ext;
-    return x ? `${x.position} · CO₂ ${x.flow_l_s} L/s · fan ${SimState.get().devices.fan_on ? "on" : "off"}` : "No extinguisher";
+    const d = SimState.get().devices, x = d.ext, t = SimJobs.paramText(d);
+    return x ? `${t} · ${SimState.levelText("ext_agent", x.agent)} ${x.flow_l_s} L/s` : t.replace(/^none/, "No extinguisher");
   }
   const renderContext = () => sh.refreshContext();
 
@@ -259,12 +239,16 @@
     sh.setMock(SimLibrary.mock);
     const s = SimState.get();
     if (s.devices.ext && !SimLibrary.positions().some((p) => p.id === s.devices.ext.position)) {
-      SimState.set({ devices: { fan_on: s.devices.fan_on, ext: null } });   // a position the index lacks
+      SimState.set({ devices: Object.assign({}, s.devices, { ext: null }) });   // a position the index lacks
     }
     form.render(); renderStatus(); jobList.render(); renderContext();
   }, (e) => {
     formEl.insertAdjacentHTML("beforeend", `<div class="mir-note warn">${esc(e.message)}</div>`);
   });
+
+  // ---- experiment configuration bar (sim_config.js): docked along the bottom of the centre; it follows the centre's
+  // data-view and shows only a one-line summary (with an expand control) while a job or a result is open
+  SimConfig.mount(centre);
 
   // ---- first view: the job in the URL, else the job of the run in the URL (a link from DoE), else Main
   (function start() {
@@ -279,7 +263,7 @@
           j = SimJobs.add({ name: SimJobs.nextName(), devices: s.devices, run: s.run, status: "done" });
           SimLibrary.load().then((idx) => {   // name the job's setting after the run itself
             const r = (idx.runs || []).find((x) => x.id === s.run), p = r && r.params;
-            if (p) SimJobs.patch(j.id, { devices: { fan_on: p.fan_on, ext: p.ext ? SimState.extAt(p.ext.position) : null } });
+            if (p) SimJobs.patch(j.id, { devices: SimState.devicesOf(p) });
           }, () => {});
         }
         id = j.id;
