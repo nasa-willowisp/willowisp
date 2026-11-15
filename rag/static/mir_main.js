@@ -33,6 +33,10 @@
     // Goal A (mir_goal_a.js): every question carries the setup as Goal A context; the answer's proposed runs show as cards
     extraBody: window.MirGoalA ? () => window.MirGoalA.extraBody() : undefined,
     renderCards: window.MirGoalA ? (t, cards) => window.MirGoalA.renderCards(t, cards) : undefined,
+    // History drawer: this browser's runs (the jobs), each opening as a kept tab
+    historyRuns: () => SimJobs.list().map((j) => ({ id: j.id, name: j.name, detail: SimJobs.paramText(j.devices), at: j.created,
+      status: j.status, progress: SimJobs.progress(j.id) })),
+    onHistoryRun: (id) => { if (SimJobs.get(id)) openTab(id, true); },
   });
   const centre = sh.centre;
   // VS Code-style frame: run tabs above the centre (sim_tabs.js) and draggable dividers (sim_layout.js); both are

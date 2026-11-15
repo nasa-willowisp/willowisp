@@ -9,6 +9,7 @@
 //   sh.list        #exp, the left list; a page that draws its own entries (Main's jobs, sim_jobs.js) fills it itself
 //   sh.mode()      "current" | "recommended" ("recommended" exists only when window.MirSweep is loaded)
 //   sh.folded() / sh.setFolded(bool)   the left column folded to a rail (« / », Ctrl+B; kept in localStorage "sim-left-folded")
+//   sh.openHistory() / sh.closeHistory()   the History drawer (◷ History in the Run box, ◷ on the rail), as on /mir
 //   sh.setView(v)  sets the centre's data-view
 //   sh.renderSaved({main: bool, run: id|null, sweep: encoded f|null})   SWEEPn entries come from SimState.sweeps()   redraws the left list
 //   sh.refreshContext()   redraws the chat's context chip (its text comes from opts.getContextLabel)
@@ -23,6 +24,8 @@
 // getSettings(): what the chat sends with a question (see mir_qa.js). mock: show the badge at once.
 // getContextLabel(): text of the context chip, which MirQA draws above the chat input (mir_qa.js).
 // exploreHref(a): the "Explore data" target of an answer; default is the Lab (mir_qa.js). DoE passes its own.
+// historyRuns(): the runs the History drawer lists, [{id, name, detail, at (ms), status, progress}]; onHistoryRun(id) opens
+// one. The drawer's questions come from the shared workspace (GET /api/mir/store history, the full app), as on /mir.
 (function () {
   "use strict";
   const esc = SimState.esc;
@@ -43,7 +46,10 @@
       </header>
       <aside class="sim-left" aria-label="Run">
         <section class="panel sim-runbox">
-          <button class="sim-fold" id="simFold" type="button" aria-label="Collapse the left column" aria-expanded="true" title="Collapse (Ctrl+B)">&laquo;</button>
+          <div class="sim-rowtop">
+            <button class="sim-hist" id="simHist" type="button" aria-haspopup="dialog" aria-controls="simDrawer">&#9719; History</button>
+            <button class="sim-fold" id="simFold" type="button" aria-label="Collapse the left column" aria-expanded="true" title="Collapse (Ctrl+B)">&laquo;</button>
+          </div>
           <div class="sim-mode" id="simMode" role="radiogroup" aria-label="Mode" hidden></div>
           <button class="mir-btn fire" id="runBtn" type="button">&#9654; Run</button>
           <div class="sim-status" id="runStatus" aria-live="polite"></div>
@@ -53,12 +59,21 @@
           <button class="sim-rail-btn sim-unfold" type="button" data-act="unfold" title="Expand (Ctrl+B)" aria-label="Expand the left column">&raquo;</button>
           <button class="sim-rail-btn run" type="button" data-act="run" title="Run" aria-label="Run">&#9654;</button>
           <button class="sim-rail-btn" type="button" data-act="main" title="Main" aria-label="Main">&#8962;</button>
+          <button class="sim-rail-btn" type="button" data-act="hist" title="History" aria-label="History" aria-haspopup="dialog">&#9719;</button>
           <div class="sim-rail-dots" id="simRailDots"></div>
         </nav>
       </aside>
       <main class="sim-centre" id="simCentre" data-view="setup"></main>
       <section class="panel sim-chat" id="qa" aria-label="Questions">
-      </section>`;
+      </section>
+      <div class="sim-scrim" id="simScrim" hidden></div>
+      <aside class="sim-drawer" id="simDrawer" role="dialog" aria-modal="true" aria-label="History" hidden>
+        <div class="dh">History<button class="x" id="simDrawerX" type="button" aria-label="Close">&times;</button></div>
+        <a class="new" href="/">+ New question</a>
+        <div class="filters" id="simHistF" role="group" aria-label="Show"><button class="on" data-f="all" type="button" aria-pressed="true">All</button><button data-f="q" type="button" aria-pressed="false">Questions</button><button data-f="r" type="button" aria-pressed="false">Runs</button></div>
+        <div class="hlist" id="simHList"></div>
+        <div class="dfoot">Q opens its answer &middot; &#9654; opens its result here</div>
+      </aside>`;
     root.appendChild(shell);
     const $ = (id) => shell.querySelector("#" + id);
     const runBtn = $("runBtn"), status = $("runStatus"), list = $("exp"), centre = $("simCentre"), chat = $("qa");
@@ -100,6 +115,7 @@
       if (b.dataset.act === "unfold") { setFolded(false); foldBtn.focus(); }
       else if (b.dataset.act === "run") runBtn.click();
       else if (b.dataset.act === "main") { const m = list.querySelector("a.sim-entry"); if (m) m.click(); }
+      else if (b.dataset.act === "hist") openHistory();
     });
     // the rail mirrors the list: ⌂ lights up when Main is open, one dot per run still going (queued or solving)
     function paintRail() {
@@ -118,6 +134,61 @@
         e.preventDefault(); setFolded(!isFolded());
       }
     });
+
+    // ---- History drawer (as on /mir): the questions asked on Start / Ask (the shared workspace) and this page's runs,
+    // newest first under Today / Yesterday / Older; All | Questions | Runs. A question opens its answer on the Ask page,
+    // a run opens in its tab here. Esc, × or the scrim close it.
+    const drawer = $("simDrawer"), scrim = $("simScrim"), hlist = $("simHList");
+    let histF = "all", histQs = [], lastFocus = null;
+    const loadQs = () => fetch("/api/mir/store").then((r) => (r.ok ? r.json() : null)).then((j) => { histQs = (j && j.history) || []; }, () => { histQs = []; });
+    function renderHistory() {
+      const runs = typeof opts.historyRuns === "function" ? opts.historyRuns() || [] : [];
+      const items = histQs.map((h) => ({ kind: "q", at: (h.at || 0) * 1000, q: h.q, inv: h.inv }))
+        .concat(runs.map((r) => ({ kind: "r", at: r.at || 0, r })))
+        .filter((i) => histF === "all" || i.kind === histF).sort((a, b) => b.at - a.at);
+      if (!items.length) { hlist.innerHTML = `<div class="empty">Your questions and runs show here.</div>`; return; }
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const day = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); const n = Math.round((today - d) / 864e5); return n <= 0 ? "Today" : n === 1 ? "Yesterday" : "Older"; };
+      let last = "", html = "";
+      for (const it of items) {
+        const dd = day(it.at);
+        if (dd !== last) { last = dd; html += `<div class="day">${dd}</div>`; }
+        if (it.kind === "q") html += `<a class="hitem" href="/?ask=${encodeURIComponent(it.q)}${it.inv ? "&inv=" + encodeURIComponent(it.inv) : ""}"><span class="ic">Q</span><span class="tx">${esc(it.q)}</span></a>`;
+        else {
+          const r = it.r, going = r.status === "queued" || r.status === "solving";
+          html += `<button type="button" class="hitem" data-run="${esc(r.id)}"><span class="ic r">&#9654;</span><span class="tx">${esc(r.name)} &middot; Mir${r.detail && r.name.indexOf(r.detail) < 0 ? " &middot; " + esc(r.detail) : ""}${r.status === "missing" ? " &middot; not simulated" : ""}</span>${going ? `<span class="bar"><i style="width:${Math.round((r.progress || 0) * 100)}%"></i></span>` : ""}</button>`;
+        }
+      }
+      hlist.innerHTML = html;
+    }
+    function openHistory() {
+      lastFocus = document.activeElement;
+      drawer.hidden = false; scrim.hidden = false; renderHistory();
+      $("simDrawerX").focus();
+      loadQs().then(() => { if (!drawer.hidden) renderHistory(); });
+    }
+    function closeHistory() {
+      if (drawer.hidden) return;
+      drawer.hidden = true; scrim.hidden = true;
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+    $("simHist").onclick = openHistory;
+    $("simDrawerX").onclick = closeHistory;
+    scrim.onclick = closeHistory;
+    $("simHistF").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-f]");
+      if (!b) return;
+      histF = b.dataset.f;
+      [...$("simHistF").children].forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+      renderHistory();
+    });
+    hlist.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-run]");
+      if (!b) return;
+      closeHistory();
+      if (typeof opts.onHistoryRun === "function") opts.onHistoryRun(b.dataset.run);
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drawer.hidden) { e.preventDefault(); closeHistory(); } });
 
     // ---- Presentation mode (everything ~22 % larger for a projector; same key and storage as ww.js): the P key only,
     // no button in the sim screens' top bar
@@ -179,7 +250,7 @@
     return {
       root: shell, centre, runBtn, status, chat, qa, renderSaved, setMock, list, runbox: shell.querySelector(".sim-runbox"),
       mode: () => mode,
-      folded: isFolded, setFolded: (on) => setFolded(on),
+      folded: isFolded, setFolded: (on) => setFolded(on), openHistory, closeHistory,
       setView: (v) => { centre.dataset.view = v; },
       setStatus(text, kind) { status.textContent = text || ""; status.className = "sim-status" + (kind ? " " + kind : ""); },
       refreshContext: () => { if (qa) qa.refresh(); },

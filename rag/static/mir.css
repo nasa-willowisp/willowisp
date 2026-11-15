@@ -203,24 +203,53 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-sep::after { content: "saved runs"; order: -1; font: 500 11px/1 var(--mono); letter-spacing: .02em; color: var(--muted); }
 .sim-sep::before { content: ""; flex: 1; height: 1px; background: var(--line); }
 
-/* « folds the left column to a rail (sim_shell.js): ▶ Run, ⌂ Main, a dot per run still going, » at the foot */
+/* the Run box's top row, as on /mir: ◷ History (opens the drawer) and « (folds the left column to a rail: » at the top,
+   ▶ Run, ⌂ Main, ◷ History, a dot per run still going) */
 .sim-runbox { position: relative; }
-.sim-fold { position: absolute; top: 7px; right: 7px; z-index: 1; width: 22px; height: 22px; padding: 0; display: grid; place-items: center;
-  border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); font: 600 14px/1 var(--mono); cursor: pointer;
-  transition: background-color .15s, color .15s; }
-.sim-fold:hover { background: var(--sunk); color: var(--ink); }
+.sim-rowtop { display: flex; gap: 6px; align-items: center; }
+.sim-hist, .sim-fold { height: 28px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); color: var(--ink-2);
+  font: 400 12.5px/1 var(--mono); cursor: pointer; transition: border-color .15s, color .15s; }
+.sim-hist { flex: 1; min-width: 0; padding: 0 8px; text-align: left; }
+.sim-fold { flex: none; width: 28px; padding: 0; display: grid; place-items: center; font-weight: 600; font-size: 14px; }
+.sim-hist:hover, .sim-fold:hover { color: var(--ink); border-color: var(--faint); }
+.sim-hist:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* History drawer (sim_shell.js), as /mir's: over the left column, a scrim over the rest */
+.sim-scrim { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, .45); }
+.sim-scrim[hidden], .sim-drawer[hidden] { display: none; }
+.sim-drawer { position: fixed; z-index: 31; left: 0; top: 48px; bottom: 0; width: 300px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; background: var(--panel); border-right: 1px solid var(--line-2); box-shadow: 10px 0 30px rgba(0, 0, 0, .35); }
+.sim-drawer .dh { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.sim-drawer .dh .x { margin-left: auto; width: 26px; height: 24px; border: 1px solid var(--line-2); border-radius: 5px; background: none; color: var(--ink-2); cursor: pointer; }
+.sim-drawer .dh .x:hover { color: var(--ink); border-color: var(--faint); }
+.sim-drawer .new { padding: 6px; border: 1px solid var(--ink); border-radius: 6px; background: var(--ink); color: var(--bg); font-weight: 600; font-size: 12.5px; text-align: center; text-decoration: none; }
+.sim-drawer .new:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
+.sim-drawer .filters { display: flex; gap: 4px; }
+.sim-drawer .filters button { padding: 2px 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--sunk); color: var(--muted); font: 11.5px var(--mono); cursor: pointer; }
+.sim-drawer .filters button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.sim-drawer .hlist { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; scrollbar-width: thin; }
+.sim-drawer .day { margin: 8px 0 2px; font: 500 10.5px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.sim-drawer .empty { padding: 10px 2px; font: 12px var(--mono); color: var(--muted); }
+.sim-drawer .hitem { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 4px 6px; align-items: center; padding: 5px 7px; border: 1px solid transparent; border-radius: 6px;
+  background: none; color: var(--ink-2); font: 12.5px var(--mono); text-align: left; text-decoration: none; cursor: pointer; }
+.sim-drawer .hitem:hover { background: var(--sunk); border-color: var(--line); color: var(--ink); }
+.sim-drawer .hitem .ic { color: var(--muted); } .sim-drawer .hitem .ic.r { color: var(--accent); }
+.sim-drawer .hitem .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sim-drawer .hitem .bar { grid-column: 2; height: 3px; border-radius: 2px; background: var(--sunk); }
+.sim-drawer .hitem .bar i { display: block; height: 100%; background: var(--accent); }
+.sim-drawer .dfoot { padding-top: 8px; border-top: 1px solid var(--line); font: 11px var(--mono); color: var(--muted); }
 .sim-fold:focus-visible, .sim-rail-btn:focus-visible, .sim-rail-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sim-rail { display: none; }
 .sim-shell.left-folded { --sim-left: 44px; }
 .sim-shell.left-folded .sim-left > :not(.sim-rail) { display: none; }
-.sim-shell.left-folded .sim-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; flex: 1; padding: 7px 0 8px; }
+.sim-shell.left-folded .sim-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; flex: 1; padding: 12px 0 8px; }
 .sim-rail-btn { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-ctl, 6px);
   background: var(--paper); color: var(--ink-2); font: 500 14px/1 var(--mono); cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
 .sim-rail-btn:hover { border-color: var(--muted); color: var(--ink); }
 .sim-rail-btn.run { background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 11px; }
 .sim-rail-btn.run:hover { background: var(--ink-hover); border-color: var(--ink-hover); color: var(--paper); }
 .sim-rail-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
-.sim-rail-btn.sim-unfold { height: 22px; margin-bottom: 2px; border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
+.sim-rail-btn.sim-unfold { height: 28px; margin-bottom: 2px; border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
 .sim-rail-btn.sim-unfold:hover { background: var(--sunk); color: var(--ink); }
 .sim-rail-dots { display: flex; flex-direction: column; align-items: center; gap: 7px; padding-top: 4px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .sim-rail-dot { flex: none; width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); cursor: pointer; }
