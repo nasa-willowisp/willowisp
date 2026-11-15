@@ -26,8 +26,8 @@
 //   encode/decode         base64url JSON; encodeFactors/decodeFactors for the DoE "f" parameter
 //   esc, FACTOR_NAME, levelText(factor, value, index), OUTCOME{label, rank, badge, color}, outcomeColor(key)
 //
-// URL: ?s=<base64url {question?, devices, run?}>; a plain ?q= is read as the question when s has none,
-// then dropped from the URL (the question lives in s).
+// URL: a link may carry ?s=<base64url {question?, devices, run?}> and a plain ?q= (the question when s has none); both
+// are read once on entry and dropped, so the address bar stays clean. set() keeps the devices in sessionStorage.
 // An unreadable s gives the default state (no question, no extinguisher, no run).
 (function () {
   "use strict";
@@ -121,7 +121,7 @@
     const st = defaults();
     let p;
     try { p = new URLSearchParams(location.search); } catch (e) { return st; }
-    const d = decode(p.get("s"));
+    const d = decode(p.get("s")) || (storedDevices() ? { devices: storedDevices() } : null);   // a link's setup, else this tab's last one
     if (d && typeof d === "object" && !Array.isArray(d)) {
       if (typeof d.question === "string") st.question = d.question;
       if (d.devices && typeof d.devices === "object") st.devices = normDevices(d.devices);
@@ -130,13 +130,21 @@
     if (!st.question && p.get("q")) st.question = p.get("q").trim();
     return st;
   }
+  // The address bar stays clean (/mir/main): a link's ?s= and ?q= are read once on entry, then dropped. The setup is kept
+  // in sessionStorage ("sim-state", devices only) so a reload in the same tab comes back to it.
+  const STATE_KEY = "sim-state";
   function writeUrl() {
+    try { sessionStorage.setItem(STATE_KEY, JSON.stringify({ devices: state.devices })); } catch (e) { /* this page only */ }
     try {
       const u = new URL(location.href);
-      u.searchParams.set("s", encode(packed(state)));
-      u.searchParams.delete("q");   // read once on entry, then it lives in s.question
+      if (!u.searchParams.has("s") && !u.searchParams.has("q")) return;
+      u.searchParams.delete("s");
+      u.searchParams.delete("q");
       history.replaceState(history.state, "", u.pathname + u.search + u.hash);
     } catch (e) { /* no history API: the state still works for this page */ }
+  }
+  function storedDevices() {
+    try { const d = JSON.parse(sessionStorage.getItem(STATE_KEY) || "null"); return d && d.devices && typeof d.devices === "object" ? d.devices : null; } catch (e) { return null; }
   }
   function url(path, s) { return path + "?s=" + encode(packed(s || state)); }
 
@@ -257,7 +265,7 @@
 
   let state = fromUrl(), linked = false;
   try { linked = new URLSearchParams(location.search).has("s"); } catch (e) { /* no URL: a bare page */ }
-  try { if (new URLSearchParams(location.search).has("q")) writeUrl(); } catch (e) { /* URL left as it is */ }
+  try { const p0 = new URLSearchParams(location.search); if (p0.has("q") || p0.has("s")) writeUrl(); } catch (e) { /* URL left as it is */ }
 
   window.SimState = {
     KNOBS, FIXED, get, set, on, url, linked, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,

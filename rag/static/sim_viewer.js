@@ -3,6 +3,7 @@
 //
 //   const v = SimViewer.mount(host, {scenario, q});   // host sets the size
 //   v.highlight("P4" | null); v.setPosition({u, v, w, aim}); v.setScenario(id | null); v.setQuantity("temp"|"smoke"|"both");
+//   v.setCandidates([{id, u, v, w, aim, label}] | null, activeId);   // the agent's proposed nozzles in the 3D view; on("pickCandidate", fn(id))
 //   v.setJet({agent, flow} | null);   // the jet arrow at the nozzle: length by flow, colour by agent (null: the default arrow)
 //   v.setCoreHatch("open" | "closed" | null);   // the core-module hatch: outline, filled disc, or not drawn
 //   v.setTime(t);   // seconds; the 3D view shows the nearest snapshot, kept for the next run; does not call on("time")
@@ -11,8 +12,8 @@
 (function () {
   "use strict";
   const ID_RE = /^[A-Za-z0-9_.+-]{1,128}$/;   // the wanted scenario is sent on ready, not put in the URL
-  const EVENTS = ["ready", "loaded", "pick", "missing", "time"];
-  const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick", "mir:time": "time" };
+  const EVENTS = ["ready", "loaded", "pick", "missing", "time", "pickCandidate"];
+  const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick", "mir:time": "time", "mir:pickCandidate": "pickCandidate" };
 
   function el(tag, css, text) {
     const e = document.createElement(tag);
@@ -24,7 +25,7 @@
   function mount(host, opts) {
     opts = opts || {};
     const subs = {}; EVENTS.forEach(k => { subs[k] = []; });
-    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, jet: undefined, hatch: undefined };
+    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, jet: undefined, hatch: undefined, cands: undefined };
     let ready = null, frame = null, alive = true, status = "checking";
     if (opts.scenario !== undefined && opts.scenario !== null) want.scenario = String(opts.scenario);
     if (opts.q) want.q = opts.q;
@@ -63,6 +64,7 @@
       send(want.jet ? { type: "mir:setJet", agent: want.jet.agent, flow: want.jet.flow } : { type: "mir:setJet", agent: null });
     }
     function sendHatch() { if (want.hatch !== undefined && ready) send({ type: "mir:setCoreHatch", state: want.hatch }); }
+    function sendCands() { if (want.cands !== undefined && ready) send({ type: "mir:setCandidates", list: want.cands ? want.cands.list : null, active: want.cands ? want.cands.active : null }); }
     function sendTime() { if (typeof want.time === "number" && ready) send({ type: "mir:setTime", t: want.time }); }
     function sendQ() { if (want.q && ready) send({ type: "mir:setQuantity", q: want.q }); }
 
@@ -76,7 +78,7 @@
           positions: Array.isArray(d.positions) ? d.positions.filter(s => typeof s === "string") : [],
         };
         status = "ready";
-        sendExt(); sendJet(); sendHatch(); sendQ(); sendScenario(); sendTime();
+        sendExt(); sendJet(); sendHatch(); sendQ(); sendScenario(); sendTime(); sendCands();
         emit("ready", { scenarios: ready.scenarios.slice(), positions: ready.positions.slice() });
       } else if (d.type === "mir:time") {
         if (typeof d.t === "number" && isFinite(d.t)) { want.time = d.t; emit("time", d.t); }
@@ -84,6 +86,8 @@
         sendTime();   // the viewer restarts a different run at 0; the time on screen elsewhere wins
         if (d.error) setNote("No 3D result");
         emit("loaded", { id: d.id, frames: d.frames, error: d.error });
+      } else if (d.type === "mir:pickCandidate") {
+        if (typeof d.id === "string") { if (want.cands) want.cands.active = d.id; emit("pickCandidate", d.id); }
       } else if (d.type === "mir:pick") {
         if (d.position !== undefined) { want.ext = d.position; emit("pick", d.position); }
       }
@@ -132,6 +136,8 @@
         if (!p || ![p.u, p.v, p.w].every(x => typeof x === "number" && isFinite(x))) return;
         want.ext = { u: p.u, v: p.v, w: p.w, aim: p.aim || "auto" }; sendExt();
       },
+      // the agent's proposed nozzles: [{id, u, v, w, aim, label}] (u, v, w in metres from the candle face); null clears them
+      setCandidates(list, active) { want.cands = Array.isArray(list) ? { list: list.slice(0, 8), active: active || null } : null; sendCands(); },
       setJet(j) {
         want.jet = j && typeof j.agent === "string" && typeof j.flow === "number" && isFinite(j.flow) ? { agent: j.agent, flow: j.flow } : null;
         sendJet();

@@ -158,3 +158,23 @@ def test_empty_setting_turns_the_flyin_off(env):
     mp.setenv("WILLOWISP_FLYIN", "")
     r = _client().get("/mir/flyin?next=/mir/main", follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == "/mir/main"
+
+
+def test_sim_pages_keep_a_clean_address_bar():
+    """SimState reads a link's ?s= / ?q= once and drops them; the setup lives in sessionStorage, not the URL."""
+    src = (ROOT / "rag" / "static" / "sim_state.js").read_text()
+    assert 'u.searchParams.set("s"' not in src and 'u.searchParams.delete("s")' in src and '"sim-state"' in src
+
+
+def test_embedded_viewer_hides_presets_and_draws_the_agents_candidates():
+    tpl = (ROOT / "simulation" / "mir" / "geometry_v41" / "viewer_template.html").read_text()
+    assert "if (EMBED && new URLSearchParams(location.search).get('presets') !== '1') extMarks.visible = false;" in tpl
+    assert "'mir:setCandidates'" in tpl and "mir:pickCandidate" in tpl
+    bridge = (ROOT / "rag" / "static" / "sim_viewer.js").read_text()
+    assert "setCandidates(list, active)" in bridge and '"mir:pickCandidate": "pickCandidate"' in bridge
+    ga = (ROOT / "rag" / "static" / "mir_goal_a.js").read_text()
+    assert "onCards" in ga and "applyId" in ga
+    main = (ROOT / "rag" / "static" / "mir_main.js").read_text()
+    assert "window.MirGoalA.onCards((list) => viewer.setCandidates(list, null))" in main
+    from rag import goal_a
+    assert goal_a.propose_tool()["input_schema"]["properties"]["cards"]["maxItems"] == 6

@@ -5,6 +5,8 @@
 //   MirGoalA.extraBody()            {goal: {goal: "A", setup}} for every chat question (setup = the page's devices)
 //   MirGoalA.renderCards(t, cards)  the cards of one answer, appended to the chat turn element t
 //   MirGoalA.onApply(fn)            fn(card, devices, point) when a card is applied (mir_main.js sets the state and run name)
+//   MirGoalA.onCards(fn)            fn([{id: "C1", u, v, w, aim, label}]) when an answer's cards are drawn: every accepted card's
+//                                   nozzle, for the 3D view; MirGoalA.applyId(id) applies one (a marker clicked in 3D)
 //   MirGoalA.point()                the applied card's nozzle point {xyz, uvw, aim, label} when no sim preset matches, else null
 //   MirGoalA.clearPoint()           drop it (the user picked a preset by hand)
 //   MirGoalA.hatch()                the core-module hatch a card set ("open" | "closed"), null until a card is applied.
@@ -60,7 +62,7 @@
   }
 
   // ---------------------------------------------------------------- state
-  let point = null, applyFn = null, hatch = null;
+  let point = null, applyFn = null, hatch = null, cardsFn = null, shown = [], activeId = null;
 
   // the page's devices as the Goal A page setup the server reads (rag/goal_a.run_setup): the nozzle as a point
   function goalSetup() {
@@ -89,19 +91,36 @@
     style();
     let box = t.querySelector(".ga-cards");
     if (!box) { box = document.createElement("div"); box.className = "ga-cards"; t.insertBefore(box, t.querySelector(".mqa-src")); }
-    box.innerHTML = `<div class="ga-ch">proposed runs · apply one, then press Run</div>`;
-    (cards || []).forEach((c) => {
-      const d = document.createElement("div");
+    box.innerHTML = `<div class="ga-ch">proposed runs · shown in the 3D view · apply one, then press Run</div>`;
+    const list = [];
+    (cards || []).forEach((c, n) => {
+      const d = document.createElement("div"), id = "C" + (n + 1);
       d.className = "ga-card" + (c.accepted ? "" : " refused");
+      d.dataset.cand = id;
       const flags = !c.accepted ? `<span class="bad">✕ refused: ${esc(c.reason)}</span>`
         : `<span class="${c.card_library === "exists" ? "ok" : "new"}">${c.card_library === "exists" ? "✓ in the Goal A library · " + esc(c.library && c.library.run) : "new run · dummy FDS here"}</span>`
           + (c.agent_kg_per_min != null ? `<span>${fmt(c.agent_kg_per_min)} kg/min of agent</span>` : "");
-      d.innerHTML = `<div class="ga-cn"><b>${esc(c.name)}</b><span>${esc(c.describe || "")}</span></div>
+      d.innerHTML = `<div class="ga-cn"><b>${id} · ${esc(c.name)}</b><span>${esc(c.describe || "")}</span></div>
         <div class="ga-cw">${esc(c.why || "")}</div><div class="ga-cf">${flags}</div>${c.kpi ? `<div class="ga-cf">${kpiChips(c.kpi)}</div>` : ""}
         <button type="button" class="ga-apply"${c.accepted ? "" : " disabled"}>Apply in 3D</button>`;
-      d.querySelector(".ga-apply").onclick = () => { apply(c); document.querySelectorAll(".ga-card.on").forEach((x) => x.classList.remove("on")); d.classList.add("on"); };
+      d.querySelector(".ga-apply").onclick = () => applyId(id);
       box.appendChild(d);
+      if (c.accepted && Array.isArray(c.nozzle_xyz) && c.nozzle_xyz.length === 3) list.push({ id, card: c, el: d });
     });
+    shown = list; activeId = null;   // the latest answer's candidates are the ones in the 3D view
+    if (cardsFn) cardsFn(candidates());
+  }
+  // the candidates for the 3D view: [{id, u, v, w, aim, label}] (viewer coordinates, metres from the candle face)
+  const candidates = () => shown.map((x) => Object.assign({ id: x.id, aim: x.card.nozzle_aim || "auto", label: x.card.name }, toViewer(x.card.nozzle_xyz)));
+  // apply the candidate with this id (a card's button or a marker clicked in the 3D view)
+  function applyId(id) {
+    const x = shown.find((y) => y.id === id);
+    if (!x) return;
+    document.querySelectorAll(".ga-card.on").forEach((e) => e.classList.remove("on"));
+    x.el.classList.add("on");
+    x.el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    activeId = id;
+    apply(x.card);
   }
 
   // a card -> the page's devices (SimState) and, when no sim preset is at its point, a free nozzle point for the viewer
@@ -142,6 +161,8 @@
   window.MirGoalA = {
     extraBody, renderCards, renderDummy, toViewer, nearestPreset,
     onApply: (fn) => { applyFn = fn; },
+    onCards: (fn) => { cardsFn = fn; },   // fn([{id, u, v, w, aim, label}]) whenever an answer's cards are drawn
+    candidates, applyId, activeId: () => activeId,
     point: () => point,
     hatch: () => hatch,
     clearPoint: () => { point = null; },

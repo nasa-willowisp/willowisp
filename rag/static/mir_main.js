@@ -316,7 +316,11 @@
       lastCard = { card, devices: JSON.stringify(SimState.get().devices) };
       form.setName(String(card.name || "").slice(0, 40));
       syncViewer(); renderContext();
+      viewer.setCandidates(window.MirGoalA.candidates(), window.MirGoalA.activeId());   // the applied one stands out
     });
+    // every candidate of the latest answer in the 3D view; a marker clicked there applies its card
+    window.MirGoalA.onCards((list) => viewer.setCandidates(list, null));
+    viewer.on("pickCandidate", (id) => window.MirGoalA.applyId(id));
   }
 
   // ---- reactions

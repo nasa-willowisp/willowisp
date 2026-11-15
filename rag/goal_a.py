@@ -497,7 +497,7 @@ The run library is a cache: a card that matches a finished run exactly reuses it
 Name the trade-off between runs when no single run passes every KPI. Keep stating the physics caveats once per answer:
 the candle's O2 is a tracer (best case) and the grid supports rankings, not seconds.
 Order of work: first gather what you need (psi_evidence_goal_a, other tools), writing no answer text yet. Then call
-propose_setup_runs with 2 to 4 cards, still writing at most one short line before the call. The server validates each card
+propose_setup_runs with 3 to 6 cards, still writing at most one short line before the call. The server validates each card
 (geometry for xyz, bounds, library match) and tells you which were refused and why; fix a refused card and call again.
 Only after the cards are accepted, write the answer ONCE (about 200 words): the reader sees the text from every round, so
 never restate an answer you already wrote. You never start a run: the engineer applies a card in 3D and runs it.
@@ -513,7 +513,7 @@ def propose_tool(C: dict | None = None) -> dict:
     xyz = _inp(sch, "nozzle.xyz")
     return {
         "name": "propose_setup_runs",
-        "description": "Propose 2-4 runs as cards the engineer can apply to the 3D view with one click. The server validates each "
+        "description": "Propose 3-6 runs as cards the engineer can apply to the 3D view with one click. The server validates each "
                        "card's edits (bounds, nozzle xyz against the cabin geometry, snapping within 0.5 m), matches it to the run "
                        "library (exists = reuse a finished run / new FDS run, filled by the server) and returns the KPI pass / fail "
                        "for library matches.",
@@ -524,7 +524,7 @@ def propose_tool(C: dict | None = None) -> dict:
                             "hrr_vs_baseline_pct": {"type": "number", "description": "heat release LEFT <= this % of the no-discharge baseline ('cut by half' = 50)"},
                             "crew_co2_pct": {"type": "number", "description": "crew CO2 at the core hatch below this %"},
                             "crew_min_o2_pct": {"type": "number", "description": "crew minimum O2 at the core hatch above this %"}}},
-            "cards": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "object", "additionalProperties": False,
+            "cards": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": False,
                 "required": ["name", "edits", "why"], "properties": {
                     "name": {"type": "string", "description": "Short run name, e.g. 'N2 at P5'"},
                     "edits": {"type": "object", "additionalProperties": False, "properties": {
@@ -557,7 +557,7 @@ def run_tool(name: str, args: dict, ctx: dict):
     if name == "propose_setup_runs":
         cards = []
         targets = targets_of(args.get("targets") if isinstance(args.get("targets"), dict) else ctx.get("targets")) or None
-        for c in (args.get("cards") or [])[:4]:
+        for c in (args.get("cards") or [])[:6]:
             if not isinstance(c, dict):
                 continue
             v = validate(c.get("edits") or {}, ctx["lib"], ctx["presets"], targets, ctx.get("check_point"),
