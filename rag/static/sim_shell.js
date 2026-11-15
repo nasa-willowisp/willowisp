@@ -19,7 +19,9 @@
 // Options. onMain() / onOpen(entry): called on a plain click of the pinned ⌂ Main entry / an EXPn
 // entry; return true when the page handled it without a reload (the click's default is prevented).
 // Without a handler the entry is an ordinary link carrying the setup in ?s=, so it works from any sim page.
-// onRun(): the Run button in "current setup" mode ("recommended" opens MirSweep.openRecommended). extra(): more list entries [{label, href, on, mark}].
+// onRun(): the Run button in "current setup" mode. onRecommend(): the Run button in "recommended" mode (Main checks the
+// run name and opens the sweep popup itself); without it "recommended" opens MirSweep.openRecommended directly.
+// extra(): more list entries [{label, href, on, mark}].
 // title: the screen name in the top bar (default from the path: Main, Sweep, Dashboard).
 // getSettings(): what the chat sends with a question (see mir_qa.js). mock: show the badge at once.
 // getContextLabel(): text of the context chip, which MirQA draws above the chat input (mir_qa.js).
@@ -89,7 +91,10 @@
     }
     // "recommended" opens the sweep popup over this page; "current setup" is the page's own Run
     runBtn.addEventListener("click", () => {
-      if (mode === "recommended" && window.MirSweep) { window.MirSweep.openRecommended(SimState.get()); return; }
+      if (mode === "recommended" && window.MirSweep) {
+        if (typeof opts.onRecommend === "function") opts.onRecommend(); else window.MirSweep.openRecommended(SimState.get());
+        return;
+      }
       if (typeof opts.onRun === "function") opts.onRun();
     });
 
