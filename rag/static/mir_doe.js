@@ -350,9 +350,11 @@
     } catch (e) { /* no line */ }
 
     rows = (data.rows || []).map((r) => Object.assign({}, r, { d: {} }));
-    // columns: the swept factors plus any factor that differs between the returned runs
+    // columns: the swept factors plus any setup factor that differs between the returned runs (the agent, flow and
+    // burst start differ only because the control has no extinguisher: they are not columns)
     const differs = (k) => new Set(rows.map((r) => JSON.stringify(runValue(r, k)))).size > 1;
-    cols = FACTOR_ORDER.filter((k) => (factors[k] && factors[k].length > 1) || differs(k));
+    const ofExt = ["ext_agent", "ext_flow_l_s", "discharge_start_s"];
+    cols = FACTOR_ORDER.filter((k) => (factors[k] && factors[k].length > 1) || (!ofExt.includes(k) && differs(k)));
     if (!cols.length) cols = ["ext_position"];
     for (const r of rows) r.d = derive(r);
     for (const c of data.missing || []) rows.push({ combo: c, d: {} });
