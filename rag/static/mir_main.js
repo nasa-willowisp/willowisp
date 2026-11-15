@@ -44,7 +44,7 @@
     // drawn as summary, candidates, graph, DAG, answer, citations (mir_goal_a.js draws the middle three)
     pipeline: !!window.MirGoalA,
     welcome: "Ask anything about fire safety in this module. I search NASA's PSI flight-test data and can place an extinguisher for you.",
-    examples: ["How should I design my fire extinguisher?"],   // the first example is a committed demo answer (rag/demo_answers/)
+    examples: ["How should I design my fire extinguisher?", "How much flow does a CO2 nozzle need to put out the candle fire?"],   // both are committed demo answers (rag/demo_answers/)
     renderFinal: window.MirGoalA ? (host, f) => window.MirGoalA.drawFinal(host, f) : undefined,
     // History drawer: this browser's runs (the jobs), each opening as a kept tab
     historyRuns: () => SimJobs.list().map((j) => ({ id: j.id, name: j.name, detail: ptxt(j.devices, j), at: j.created,
