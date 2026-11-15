@@ -158,13 +158,13 @@ select.sel { background: var(--sunk); border: 1px solid var(--line-2); color: va
 /* model next to measurement */
 .plot-svg .fx { stroke-width: 1.3; }
 .plot-svg .fx.co2 { color: var(--accent); } .plot-svg .fx.n2 { color: #58b4e6; } .plot-svg .fx.he { color: #4cc79a; }
-.plot-svg .sim { stroke: var(--ink); stroke-width: 1.4; }
-.plot-svg .sim.hi { stroke: var(--accent); stroke-width: 2; }
+.plot-svg .sim line { stroke: #e5484d; stroke-width: 2.2; stroke-linecap: round; }
+.plot-svg .sim.hi line { stroke: #ff5a5f; stroke-width: 3; }
 .plot-svg .simlab { font: 600 10.5px var(--mono); fill: var(--ink); }
 .plot-svg .region { fill: var(--accent); opacity: .07; }
 .legend .sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; margin-right: 5px; border: 1.5px solid currentColor; }
 .legend .sw.f { background: currentColor; } .legend .sw.h { background: none; } .legend .sw.d { background: none; border-style: dotted; }
-.legend .sw.dia { border-radius: 1px; transform: rotate(45deg) scale(.9); border-color: var(--ink); background: var(--ink); }
+.legend .sw.x { border: 0; border-radius: 0; width: 10px; height: 10px; background: linear-gradient(45deg, transparent 42%, #e5484d 42%, #e5484d 58%, transparent 58%), linear-gradient(135deg, transparent 42%, #e5484d 42%, #e5484d 58%, transparent 58%); }
 
 /* run card and result panes */
 .run-card { margin: 10px 12px 0; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--accent-line); background: var(--accent-soft); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; flex: none; }

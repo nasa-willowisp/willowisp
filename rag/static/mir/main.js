@@ -348,12 +348,13 @@
     const lim = flexLimit(agent, fuel);
     if (lim) add(`<line class="disc" x1="${X(lim.added)}" y1="${T}" x2="${X(lim.added)}" y2="${H - B}"/><text x="${X(lim.added) + 4}" y="${T + 10}" style="fill:var(--accent)">FLEX: first flame that died at once · ${lim.agent} ${lim.added.toFixed(2)} (${esc(lim.fuel)})</text>`);
     sims.forEach((p) => { const hi = opts.highlight && opts.highlight.includes(p.r.id), x = X(p.x), y = Y(p.y), s = hi ? 7 : 5.5;
-      add(`<rect class="sim${hi ? " hi" : ""}" x="${x - s}" y="${y - s}" width="${2 * s}" height="${2 * s}" transform="rotate(45 ${x} ${y})" fill="${/^out/.test(p.m.outcome) ? "var(--ok)" : "var(--panel)"}" style="cursor:pointer"><title>${esc(p.r.name)} · ${esc(describe(p.r.setup, true))} · flame base: O₂ min ${fmt3(p.y)}, agent peak ${fmt3(p.x)} · ${esc(p.m.outcome)}</title></rect><text class="simlab" x="${x + s + 3}" y="${y + 4}">${esc(p.r.setup.spot || p.r.name)}</text>`); });
-    $$("rect.sim", svg).forEach((el, i) => { el.onclick = () => openRun(sims[i].r.id); });
+      add(`<g class="sim${hi ? " hi" : ""}" style="cursor:pointer"><title>${esc(p.r.name)} · ${esc(describe(p.r.setup, true))} · flame base: O₂ min ${fmt3(p.y)}, agent peak ${fmt3(p.x)} · ${esc(p.m.outcome)}</title>
+        <line x1="${x - s}" y1="${y - s}" x2="${x + s}" y2="${y + s}"/><line x1="${x - s}" y1="${y + s}" x2="${x + s}" y2="${y - s}"/><circle cx="${x}" cy="${y}" r="${s + 4}" fill="transparent" stroke="none"/></g><text class="simlab" x="${x + s + 3}" y="${y + 4}">${esc(p.r.setup.spot || p.r.name)}</text>`); });
+    $$("g.sim", svg).forEach((el, i) => { el.onclick = () => openRun(sims[i].r.id); });
     const counts = { "died at once": 0, "burned, then went out": 0, "burned out": 0 }; pts.forEach((p) => { if (p.what in counts) counts[p.what]++; });
     legendEl.innerHTML = `<span class="c1"><span class="sw f"></span>CO₂</span><span class="c2"><span class="sw f"></span>N₂</span><span class="c3"><span class="sw f"></span>He</span><span>·</span>
       <span><span class="sw f"></span>flame died at once (${counts["died at once"]})</span><span><span class="sw h"></span>burned, then went out (${counts["burned, then went out"]})</span><span><span class="sw d"></span>burned out (${counts["burned out"]})</span>
-      <span>·</span><span><span class="sw dia"></span>simulation run: flame-base O₂ min and agent peak at discharge, filled green when out</span>`;
+      <span>·</span><span><span class="sw x"></span>simulation run: flame-base O₂ min and agent peak at discharge</span>`;
     const stage1 = sims.some((p) => /stage 1/.test(p.lr.stage || ""));
     noteEl.textContent = `${pts.length} FLEX tests${sims.length ? ` · ${sims.length} simulation runs` : " · no simulation run has a flame-base value yet"} · ${F.note || ""}` +
       (stage1 ? " · stage-1 probe sat inside the fuel jet (jet_core), so its O₂ is fuel-side; the post-fix library reads the flame base where air meets the jet" : "");
