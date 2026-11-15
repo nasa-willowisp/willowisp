@@ -38,7 +38,8 @@ Routes
   GET  /mir/viewer                 307 -> /mir/viewer/ (query string kept)
   GET  /mir/viewer/                the viewer, from the first dir holding index.html:
                                    <dir>/viewer/, simulation/mir/geometry_v41/viewer/dist/ (v4.1,
-                                   make_viewer.py --out), simulation/mir/viewer/dist/ (v2); else 404
+                                   make_viewer.py --out), simulation/mir/viewer/dist/ (v2); else the v4.1
+                                   page assembled from the committed template (404 only without it)
                                    (URL params: embed=1, scenario=<id>, q=temp|smoke|both)
   GET  /mir/viewer/flow/{name}     a flow file in that viewer's flow/; name must match
                                    ^[A-Za-z0-9_.+-]+\\.(b64\\.txt|json)$. A missing index.json
@@ -68,7 +69,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 log = logging.getLogger("willowisp.sim")
 
@@ -79,6 +80,7 @@ MOCK_INDEX = MIR / "library" / "mock" / "index.json"
 DIST_VIEWER = MIR / "viewer" / "dist"                       # v2 viewer build
 V41_DIST = MIR / "geometry_v41" / "viewer" / "dist"         # v4.1 viewer build (make_viewer.py --out)
 V41_DETAIL = MIR / "geometry_v41" / "viewer" / "detail"     # committed Soyuz detail mesh
+V41_BUILDER = MIR / "geometry_v41" / "make_viewer.py"       # assembles the page when nothing is built
 DETAIL_MEDIA = {"soyuz_dm.json": "application/json",
                 "soyuz_dm.b64.txt": "text/plain; charset=utf-8",
                 "soyuz_dm.bin": "application/octet-stream"}
@@ -649,6 +651,37 @@ def _viewer_dir() -> Path | None:
     return None
 
 
+_page_cache: dict = {}    # "page" -> (key, bytes)
+
+
+def _assembled_page() -> bytes | None:
+    """The v4.1 viewer assembled from the committed template and inputs (no build needed), cached
+    until the builder or the template changes; None when they are missing or assembly fails."""
+    template = V41_BUILDER.parent / "viewer_template.html"
+    try:
+        key = (V41_BUILDER.stat().st_mtime_ns, template.stat().st_mtime_ns)
+    except OSError:
+        return None
+    with _lock:
+        hit = _page_cache.get("page")
+        if hit and hit[0] == key:
+            return hit[1]
+        try:
+            spec = importlib.util.spec_from_file_location("willowisp_mir_make_viewer", V41_BUILDER)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            body = mod.page(mod.assemble()).encode("utf-8")
+        except Exception:  # noqa: BLE001  a broken build input must not take the server down
+            log.exception("could not assemble the v4.1 viewer")
+            return None
+        _page_cache["page"] = (key, body)
+        return body
+
+
+def _viewer_available() -> bool:
+    return _viewer_dir() is not None or (V41_BUILDER.is_file() and (V41_BUILDER.parent / "viewer_template.html").is_file())
+
+
 def _not_found(msg: str):
     return PlainTextResponse(msg, status_code=404, headers=NO_CACHE)
 
@@ -666,12 +699,15 @@ def mir_viewer_redirect(request: Request):
 @router.get("/mir/viewer/")
 def mir_viewer():
     d = _viewer_dir()
-    if d is None:
+    if d is not None:
+        return _html(d / "index.html")
+    body = _assembled_page()
+    if body is None:
         return _not_found(
-            "The Mir viewer has not been built yet. Build it from the repo root with "
+            "The Mir viewer is not available. Build it from the repo root with "
             f"`{V41_BUILD_CMD}` or export a bundle with simulation/mir/library/export.py into the sim bundle "
             "directory (WILLOWISP_SIM_DIR, default data/sim).")
-    return _html(d / "index.html")
+    return Response(body, media_type="text/html; charset=utf-8", headers=NO_CACHE)
 
 
 @router.get("/mir/viewer/flow/{name}")
@@ -680,7 +716,9 @@ def mir_viewer_flow(name: str):
         return _not_found("not a flow file name")
     d = _viewer_dir()
     if d is None:
-        return _not_found("no viewer is built, so there are no flow files")
+        if name == "index.json" and _viewer_available():
+            return JSONResponse({}, headers=NO_CACHE)  # assembled viewer: no 3-D results
+        return _not_found(f"no flow file {name}")
     path = _inside(d / "flow", name)
     if path is None:
         if name == "index.json" and not (d / "flow" / name).exists():
@@ -702,9 +740,7 @@ def mir_viewer_detail(name: str):
     if name not in DETAIL_MEDIA:
         return _not_found("not a detail file name")
     d = _viewer_dir()
-    if d is None:
-        return _not_found("no viewer is built, so there are no detail files")
-    for folder in (d / "detail", V41_DETAIL):
+    for folder in ((d / "detail", V41_DETAIL) if d is not None else (V41_DETAIL,)):
         path = _inside(folder, name)
         if path is not None:
             return FileResponse(path, media_type=DETAIL_MEDIA[name], headers=FLOW_CACHE)
@@ -722,7 +758,7 @@ def sim_viewer():
             idx = None
         if isinstance(idx, dict):
             scenarios = sorted(k for k, v in idx.items() if v and RUN_ID.match(k))
-    return SimJSON({"built": d is not None, "scenarios": scenarios}, headers=NO_CACHE)
+    return SimJSON({"built": _viewer_available(), "scenarios": scenarios}, headers=NO_CACHE)
 
 
 @router.get("/mir/flyin")

@@ -9,7 +9,7 @@ H = os.path.dirname(os.path.abspath(__file__))
 def j(p):
     if not os.path.exists(os.path.join(H, p)):
         return "{}"
-    return json.dumps(json.load(open(os.path.join(H, p))), separators=(",", ":")).replace("</", "<\\/")
+    return json.dumps(json.load(open(os.path.join(H, p), encoding="utf-8")), separators=(",", ":")).replace("</", "<\\/")
 
 def npy(zf, name):
     """Parse one .npy member of an npz with the stdlib: returns (shape, descr, fortran_order, raw bytes)."""
@@ -46,21 +46,38 @@ PAGE_HEAD = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
              '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
              '<style>body{margin:0}[hidden]{display:none!important}</style></head><body>')
 PAGE_TAIL = "</body></html>"
-ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-ap.add_argument("--out", metavar="DIR", help="write a full page to DIR/index.html instead of the fragment")
-args = ap.parse_args()
-html = open(os.path.join(H, "viewer_template.html")).read()
-for key, path in (("__SCENE__", "3_assembly/scene.json"), ("__PARAMS__", "1_parts/parameters.json"),
-                  ("__COND__", "4_conditions/conditions.json"), ("__REPORT__", "3_assembly/report.json"),
-                  ("__RESULTS__", "4_conditions/results.json")):
-    html = html.replace(key, j(path))
-html = html.replace("__GRID__", grid_json())
-if args.out:
-    os.makedirs(args.out, exist_ok=True)
-    out = os.path.join(args.out, "index.html")
-    html = PAGE_HEAD + html + PAGE_TAIL
-else:
-    os.makedirs(os.path.join(H, "viewer"), exist_ok=True)
-    out = os.path.join(H, "viewer", "kvant1_viewer.html")
-open(out, "w", encoding="utf-8").write(html)
-print(out, len(html) // 1024, "KB")
+def assemble() -> str:
+    """The viewer as an artifact fragment: the template with the committed inputs pasted in."""
+    with open(os.path.join(H, "viewer_template.html"), encoding="utf-8") as f:
+        html = f.read()
+    for key, path in (("__SCENE__", "3_assembly/scene.json"), ("__PARAMS__", "1_parts/parameters.json"),
+                      ("__COND__", "4_conditions/conditions.json"), ("__REPORT__", "3_assembly/report.json"),
+                      ("__RESULTS__", "4_conditions/results.json")):
+        html = html.replace(key, j(path))
+    return html.replace("__GRID__", grid_json())
+
+
+def page(html: str) -> str:
+    """A fragment wrapped as a full page (the sim server serves this when no build exists)."""
+    return PAGE_HEAD + html + PAGE_TAIL
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", metavar="DIR", help="write a full page to DIR/index.html instead of the fragment")
+    args = ap.parse_args()
+    html = assemble()
+    if args.out:
+        os.makedirs(args.out, exist_ok=True)
+        out = os.path.join(args.out, "index.html")
+        html = page(html)
+    else:
+        os.makedirs(os.path.join(H, "viewer"), exist_ok=True)
+        out = os.path.join(H, "viewer", "kvant1_viewer.html")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(html)
+    print(out, len(html) // 1024, "KB")
+
+
+if __name__ == "__main__":
+    main()

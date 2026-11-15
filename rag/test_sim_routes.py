@@ -295,10 +295,24 @@ def test_viewer_falls_back_to_dist(tmp_path, monkeypatch):
     assert c.get("/mir/viewer/flow/index.json").status_code == 200
 
 
-def test_viewer_missing(empty_env):
+def test_viewer_assembled_without_build(empty_env):
+    """No bundle and no build: the v4.1 page is assembled from the committed template, and its
+    flow index is an empty answer, so the viewer shows its empty state with no 404."""
+    r = empty_env.get("/mir/viewer/?embed=1")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    assert r.text.startswith("<!doctype html>") and "[hidden]{display:none!important}" in r.text
+    assert "__SCENE__" not in r.text and "__GRID__" not in r.text and "mir:ready" in r.text
+    i = empty_env.get("/mir/viewer/flow/index.json")
+    assert i.status_code == 200 and i.json() == {}
+    assert empty_env.get("/mir/viewer/flow/flow_baseline.b64.txt").status_code == 404
+
+
+def test_viewer_missing(empty_env, tmp_path, monkeypatch):
+    monkeypatch.setattr(sim_routes, "V41_BUILDER", tmp_path / "no_builder.py")
     r = empty_env.get("/mir/viewer/")
-    assert r.status_code == 404 and "not been built" in r.text
+    assert r.status_code == 404 and "not available" in r.text
     assert empty_env.get("/mir/viewer/flow/index.json").status_code == 404
+    assert empty_env.get("/api/sim/viewer").json() == {"built": False, "scenarios": []}
 
 
 @pytest.mark.parametrize("path", [
@@ -377,7 +391,8 @@ def test_viewer_dir_order(tmp_path, monkeypatch):
     assert "v2 viewer" in c.get("/mir/viewer/").text
 
 
-def test_not_built_names_v41_command(empty_env):
+def test_not_built_names_v41_command(empty_env, tmp_path, monkeypatch):
+    monkeypatch.setattr(sim_routes, "V41_BUILDER", tmp_path / "no_builder.py")
     r = empty_env.get("/mir/viewer/")
     assert r.status_code == 404
     assert ("python3 simulation/mir/geometry_v41/make_viewer.py --out "
@@ -414,11 +429,13 @@ def test_detail_unknown_name(v41):
 
 
 def test_detail_no_viewer(empty_env, tmp_path, monkeypatch):
+    """The assembled page (no build) gets its detail files from the committed folder."""
     detail = tmp_path / "d"
     detail.mkdir()
     (detail / "soyuz_dm.json").write_text("{}")
     monkeypatch.setattr(sim_routes, "V41_DETAIL", detail)
-    assert empty_env.get("/mir/viewer/detail/soyuz_dm.json").status_code == 404
+    assert empty_env.get("/mir/viewer/detail/soyuz_dm.json").status_code == 200
+    assert empty_env.get("/mir/viewer/detail/soyuz_dm.bin").status_code == 404
 
 
 def test_detail_symlink_escape_refused(v41, tmp_path):
@@ -499,7 +516,7 @@ def test_api_viewer_bad_or_missing_index(v41, index):
 
 def test_api_viewer_not_built(empty_env, tmp_path):
     r = empty_env.get("/api/sim/viewer")
-    assert r.status_code == 200 and r.json() == {"built": False, "scenarios": []}
+    assert r.status_code == 200 and r.json() == {"built": True, "scenarios": []}   # assembled page
     assert r.headers["cache-control"] == "no-cache"
     assert str(tmp_path) not in r.text and str(ROOT) not in r.text
 
