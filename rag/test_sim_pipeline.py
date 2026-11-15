@@ -222,3 +222,46 @@ def test_second_press_removes_and_empty_chat_greets():
     qa = (STATIC / "mir_qa.js").read_text()
     assert 'hi.className = "mqa-hi"' in qa and "opts.examples" in qa and 'thread.querySelector(".mqa-hi")' in qa
     assert "welcome: opts.welcome, examples: opts.examples" in (STATIC / "sim_shell.js").read_text()
+
+
+# ------------------------------------------------------------------ the router (first step)
+
+def test_small_talk_gets_a_natural_reply_and_no_agents(agents, monkeypatch):
+    monkeypatch.setattr(P, "route", lambda c, m, q: {"kind": "chat", "reply": "Hello! How can I help? I can answer from NASA's PSI fire data."})
+    ev = _run("Hello")
+    f = ev[-1][1]
+    assert agents == [] and ev[-1][0] == "final" and f["chat"] and not f["on_topic"]
+    assert f["summary"].startswith("Hello!") and f["answer"] == "" and f["candidates"] == [] and f["graph"] is None and f["sources"] == []
+
+
+class _Use:
+    type = "tool_use"
+
+    def __init__(self, inp):
+        self.name, self.input = P.ROUTE_TOOL, inp
+
+
+@pytest.mark.parametrize("inp, kind", [({"kind": "chat", "reply": "Bananas are great!  I'm the sim assistant."}, "chat"),
+                                       ({"kind": "psi"}, "psi"), ({"kind": "chat", "reply": ""}, "psi"), ({}, "psi")])
+def test_route_reads_the_tool(monkeypatch, inp, kind):
+    monkeypatch.setattr(P, "_call", lambda *a, **k: type("M", (), {"content": [_Use(inp)]})())
+    r = P.route(None, "m", "I like banana")
+    assert r["kind"] == kind and (kind == "psi" or r["reply"] == "Bananas are great! I'm the sim assistant.")
+
+
+def test_route_failure_goes_to_the_agents(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("down")
+    monkeypatch.setattr(P, "_call", boom)
+    assert P.route(None, "m", "Hello") == {"kind": "psi"}
+
+
+def test_answer_agent_runs_without_the_goal_a_guide(monkeypatch):
+    seen = {}
+
+    def fake(client, con, question, hits, **kw):
+        seen.update(kw)
+        yield "delta", "ok [1]"
+    monkeypatch.setattr(P.chat, "stream_with_tools", fake)
+    out = P.answer_agent(None, "m", lambda: None, "How should I design my fire extinguisher?", [], {"text": "guide"}, None)
+    assert out["text"] == "ok [1]" and "goal" not in seen

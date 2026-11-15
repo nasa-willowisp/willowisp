@@ -46,15 +46,59 @@ def _excerpts(hits) -> str:
     return f"<excerpts>\n{format_context(hits)}\n</excerpts>" if hits else "(No document excerpts matched.)"
 
 
+# ---------------------------------------------------------------- the router (first step)
+
+ROUTE_TOOL = "route_question"
+ROUTE_SYSTEM = """You are the first step of the assistant on Willowisp's Mir simulation page: a 3D model of the 1997 Mir
+Kvant-1 oxygen-candle fire, with a chat that answers from NASA's PSI (Physical Sciences Informatics) combustion data:
+flame, droplet, soot and fire-suppression experiments flown in microgravity (FLEX, BASS, BASS-II, ACME, SAFFIRE ...).
+
+Decide what the user's message needs and call route_question exactly once.
+- kind "psi": anything about fire, flames, combustion, burning, extinguishers or suppression, the Mir fire, the cabin,
+  spacecraft safety, oxygen, the PSI experiments or their data, or where to put a nozzle. When unsure, choose "psi".
+- kind "chat": greetings, thanks, small talk, jokes, or anything unrelated (food, weather, other topics). Then write
+  reply: a natural, warm answer of one to three short sentences that responds to what they said first, then says what
+  you can do here. Examples: "Hello" -> "Hello! How can I help? I can answer questions about spacecraft fires from NASA's
+  PSI combustion data, or suggest where to put an extinguisher in the Mir cabin." "I like banana" -> "Bananas are great!
+  I'm the simulation assistant here, though: ask me about fires in space or how to put out the Mir candle fire."
+  Write your own words in that spirit; do not copy the examples. Reply in the user's language. No lists, no headings,
+  no citations."""
+
+
+def _route_tool():
+    return {"name": ROUTE_TOOL, "description": "Send the message to the PSI agents, or answer it naturally.",
+            "input_schema": {"type": "object", "required": ["kind"],
+                             "properties": {"kind": {"type": "string", "enum": ["psi", "chat"]},
+                                            "reply": {"type": "string", "description": "kind chat only: the natural reply"}}}}
+
+
+def route(client, model, question) -> dict:
+    """-> {"kind": "psi"} or {"kind": "chat", "reply": str}. Any failure sends the question on to the agents."""
+    try:
+        msg = _call(client, model, ROUTE_SYSTEM, [_route_tool()], [{"role": "user", "content": question}],
+                    max_tokens=1000, effort="low")
+        use = next((b for b in msg.content if getattr(b, "type", None) == "tool_use" and b.name == ROUTE_TOOL), None)
+        inp = use.input if use is not None and isinstance(use.input, dict) else {}
+        reply = " ".join(str(inp.get("reply") or "").split())[:600]
+        if inp.get("kind") == "chat" and reply:
+            return {"kind": "chat", "reply": reply}
+    except Exception as e:   # noqa: BLE001
+        log.warning("pipeline: router failed, using the agents: %s: %s", type(e).__name__, e)
+    return {"kind": "psi"}
+
+
 # ---------------------------------------------------------------- the three agents
 
 def answer_agent(client, model, connect, question, hits, goal, search, say=lambda m: None):
-    """-> {"text", "cards", "hits"}: the chat's full answer (not streamed to the page)."""
+    """-> {"text", "cards", "hits"}: the chat's full answer (not streamed to the page).
+
+    It is the plain PSI chat agent (rag.chat): the Goal A guide (rag.goal_a) is not used, so it never stops to ask for
+    goals and proposes no setup cards; the final agent picks the candidates from its answer. goal is accepted and ignored."""
     con = connect()
     text, cards, all_hits = [], [], list(hits)
     say("Answer: reading the PSI excerpts…")
     try:
-        for ev, data in chat.stream_with_tools(client, con, question, hits, model=model, search=search, goal=goal):
+        for ev, data in chat.stream_with_tools(client, con, question, hits, model=model, search=search):   # the PSI chat agent; no Goal A guide
             if ev == "delta":
                 text.append(data)
             elif ev == "setup_runs" and data:
@@ -292,7 +336,7 @@ def _final_system(index) -> str:
     return (
         "You are the fire-safety assistant on a NASA PSI combustion workbench (a 3D simulation of the 1997 Mir Kvant-1 "
         "oxygen-candle fire). You have read every PSI investigation. Three helpers worked on the user's question: a researcher "
-        "wrote a full answer with setup cards, an analyst chose the PSI studies behind it (a diagram), and a data analyst drew "
+        "wrote a full answer from the PSI data, an analyst chose the PSI studies behind it (a diagram), and a data analyst drew "
         f"one chart of PSI test data. Read their work and write the ONE response the user sees, by calling {FINAL_TOOL} once.\n\n"
         "Rules:\n"
         "- If the question is not about fire, combustion, suppression or spacecraft safety, set on_topic false, say in the summary "
@@ -307,8 +351,10 @@ def _final_system(index) -> str:
         "citation [n] exactly; **bold** the key numbers, gases, places and study names; at most two ==highlights== on the "
         "takeaways; break long paragraphs into short ones or bullets. Add no facts, numbers or citations. It is shown last, "
         "under the summary, candidates, chart and diagram.\n"
-        "- candidate_question: true when the user asks where to put an extinguisher or what to try, or the researcher proposed "
-        "setups. Then list up to 6 candidates, best first, from the researcher's cards and answer: a place name (never a preset "
+        "- candidate_question: true when the user asks how to design, place or aim an extinguisher or suppression system, which "
+        "agent or flow to use, or what to try. Never ask the user for goals first: answer and give candidates. Then list 3 to 6 "
+        "candidates, best first. The researcher usually gives no setup cards: choose them yourself from the PSI evidence in "
+        "the answer (agent and flow from FLEX / BASS-II, opposed vs co-flow, distance to the flame, crew at the core hatch), each a different point or agent. Use only CO2, N2 or He (the agents with FLEX data). Each candidate has a place name (never a preset "
         "id), the point (u, v, w) in metres from the candle face centre (u aft along x, v along the flame jet into the aisle, w "
         f"up; the candle face is at x {c[0]}, y {c[1]}, z {c[2]} m; open aisle about v 0..2.6, w -0.15..1.7), aim, agent, flow "
         "and a reason from PSI.\n"
@@ -351,7 +397,7 @@ def _summarise_specs(graph, path) -> str:
 
 def final_agent(client, model, question, ans, graph, path, sources, index):
     cards = sim_candidates._cards_in(ans["cards"], index)
-    cd = "\n".join(f"  - {x['name']}: u {x['u']}, v {x['v']}, w {x['w']}, aim {x['aim']}, {x['agent']} {x['flow_l_s']} L/s; {x['why']}" for x in cards) or "  (none)"
+    cd = "\n".join(f"  - {x['name']}: u {x['u']}, v {x['v']}, w {x['w']}, aim {x['aim']}, {x['agent']} {x['flow_l_s']} L/s; {x['why']}" for x in cards) or "  (none: choose the candidates yourself)"
     src = "\n".join(f"  [{s['n']}] {s['title']}" + (f", p. {s['page']}" if s.get("page") is not None else "") for s in sources)
     user = (f"Question: {question}\n\nResearcher's answer:\n{ans['text'] or '(no answer)'}\n\nResearcher's setup cards:\n{cd}\n\n"
             f"{_summarise_specs(graph, path)}\n\nNumbered sources:\n{src or '  (none)'}\n\nCall {FINAL_TOOL} once.")
@@ -411,6 +457,12 @@ def short_summary(text: str, words: int = 32) -> str:
 
 def run(client, model, question, hits, goal, search, connect, source_card):
     """Yields (event, data). hits: the retrieval for the question; connect(): a test-database connection or None."""
+    r = route(client, model, question)
+    if r["kind"] == "chat":   # not a PSI question: a natural reply, no agents, no extras
+        yield "status", "Answered directly (not a PSI question)"
+        yield "final", {"on_topic": False, "chat": True, "summary": r["reply"], "answer": "", "graph": None, "path": None,
+                        "candidates": [], "candidate_question": False, "sources": [], "note": "", "mock": False}
+        return
     yield "status", "Searching PSI datasets… " + (f"{len(hits)} excerpts found" if hits else "no excerpts matched")
     index, mock = SR.load_index()
     done = {}
