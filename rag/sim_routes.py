@@ -883,6 +883,12 @@ def mir_doe(request: Request):
     return _page_or_404(request, PAGES["doe"])
 
 
+@router.get("/mir/dashboard")
+def mir_dashboard(request: Request):
+    """Sim + Dashboard: the sweep's best runs beside the PSI tests behind them (same URL params as DoE)."""
+    return _page_or_404(request, "mir_dashboard.html")
+
+
 def _page_or_404(request: Request, name):
     path = STATIC_DIR / name
     if path.is_file():
@@ -918,6 +924,30 @@ def make_app():
     @app.get("/api/investigations", include_in_schema=False)
     def investigations_stub():
         return {"investigations": [], "corpus": {"investigations": 0, "documents": 0, "pages": 0, "all_tests": 0}}
+
+    # Read-only copies of rag/server.py's Lab files, Lab page and Tower pages, so the Dashboard's evidence
+    # (/graph/data/*.json) and its Lab and Tower links work without the RAG stack.
+    graph = ROOT / "graph"
+
+    @app.get("/lab", include_in_schema=False)
+    @app.get("/graph", include_in_schema=False)
+    def lab_page():
+        return FileResponse(graph / "index.html", media_type="text/html; charset=utf-8", headers=NO_CACHE)
+
+    @app.get("/graph/{path:path}", include_in_schema=False)
+    def graph_file(path: str):
+        p = (graph / path).resolve()
+        if not p.is_relative_to(graph.resolve()) or not p.is_file():
+            raise HTTPException(404, "not found")
+        return FileResponse(p, headers=NO_CACHE)
+
+    @app.get("/tower/{acc}", include_in_schema=False)
+    def tower_teardown(acc: str):
+        from . import tower
+        p = tower.teardown_file(acc)
+        if not p:
+            raise HTTPException(404, "no teardown for this study")
+        return FileResponse(p, media_type="text/html; charset=utf-8")
 
     return app
 

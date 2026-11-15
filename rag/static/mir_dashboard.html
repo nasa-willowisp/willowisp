@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willowisp · Sim + Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%232457d6' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%232457d6' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%232457d6'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/ww.css">
+<link rel="stylesheet" href="/static/mir.css">
+<style>
+.db-head { display: flex; flex-direction: column; gap: 8px; }
+.db-head .title { margin: 0; font-size: 24px; line-height: 1.25; }
+.db-head .row2 { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.db-run .panel-h { align-items: center; flex-wrap: wrap; }
+.db-run .panel-h .rank { font: 600 12px/1.4 var(--mono); color: var(--muted); }
+.db-run .panel-h a { margin-left: auto; color: var(--accent); font-size: 12.5px; text-decoration: none; }
+.db-run .panel-h a:hover { text-decoration: underline; }
+.db-pair { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .db-pair { grid-template-columns: 1fr; } }
+.db-ev { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.db-ev h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.db-ev h3 .psi { font: 600 11.5px/1.4 var(--mono); color: var(--accent); border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 5px; padding: 0 6px; text-decoration: none; }
+.db-ev h3 a.psi:hover { border-color: var(--accent); }
+.db-ev h3 .sub { color: var(--muted); font: 500 12px/1.4 var(--mono); }
+.db-ev tr.run td { color: var(--agent); font-weight: 600; }
+.db-ev a { color: var(--accent); text-decoration: none; }
+.db-ev a:hover { text-decoration: underline; }
+.db-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.db-chips a { font: 500 11.5px/1.5 var(--mono); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); text-decoration: none; }
+.db-chips a:hover { border-color: var(--accent-line); text-decoration: none; }
+.db-chips a.out { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.db-chips a.partial { color: #ffc65c; border-color: color-mix(in srgb, #ffc65c 45%, transparent); }
+.db-chips a.fan { color: var(--agent); border-color: var(--agent-line); }
+.db-count { color: var(--muted); font: 500 12px/1.4 var(--mono); margin-bottom: 6px; }
+.db-count b { font-weight: 600; }
+.db-count .out { color: var(--ok); } .db-count .partial { color: #ffc65c; } .db-count .fan { color: var(--agent); }
+</style>
+</head>
+<body>
+<header class="top" data-page="mir"></header>
+<main class="mir-wrap" id="db-root">
+  <div class="db-head" id="db-head"></div>
+  <div id="db-msg"></div>
+  <div id="db-runs" style="display:flex;flex-direction:column;gap:16px"></div>
+</main>
+<script src="/static/ww.js"></script>
+<script src="/static/rail.js" defer></script>
+<script src="/static/mir_dashboard.js"></script>
+</body>
+</html>
