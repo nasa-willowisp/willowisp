@@ -46,7 +46,6 @@
   <div class="bar">
     <a class="ww-mark" href="/" id="back" title="Willowisp · start">Willowisp</a>
     <div class="load" id="load"><div class="track"><i id="fill"></i></div><span id="load-t">loading the station model…</span></div>
-    <button type="button" id="skip">Skip fly-in ▸</button>
   </div>
   <div class="mid"><div class="kv-label" id="kv">Kvant-1 · fire module</div></div>
   <div class="foot">
@@ -63,7 +62,7 @@
   const dest = "/mir" + (q ? "?q=" + encodeURIComponent(q) : "");
   // going on to Main replaces this page in the browser history, so Back from Main returns to Start
   const go = () => location.replace(dest);
-  document.getElementById("enter").onclick = go; document.getElementById("skip").onclick = go;
+  document.getElementById("enter").onclick = go;
   const fill = document.getElementById("fill"), lt = document.getElementById("load-t"), load = document.getElementById("load");
   fill.style.width = "20%";
   // start loading Main's assets during the fly-in so Enter feels instant
