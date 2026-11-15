@@ -284,7 +284,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
       el.className = "gc-c"; el.dataset.cand = c.id; el.style.setProperty("--gc", `var(${PAL[n % PAL.length]})`);
       el.innerHTML = `<div class="gc-n"><span class="gc-id">${esc(c.id)}</span><b>${esc(c.name)}</b></div>
         <div class="gc-f"><span>${esc(AG[c.agent] || c.agent)} ${esc(String(c.flow_l_s))} L/s</span><span>${esc(ARROW[c.aim] || c.aim)}</span></div>
-        <div class="gc-f"><span class="mv" title="metres from the candle face: u aft, v along the jet, w up">u ${m1(c.u)} · v ${m1(c.v)} · w ${m1(c.w)} m</span>${c.moved_m ? `<span class="mv">moved ${c.moved_m} m to open air</span>` : ""}</div>
+        <div class="gc-f"><span class="mv" title="metres from the candle face: u aft, v along the jet, w up">u ${m1(c.u)} · v ${m1(c.v)} · w ${m1(c.w)} m</span>${c.mount_label ? `<span class="mv">${esc(c.mount_label)}</span>` : ""}${c.moved_m ? `<span class="mv">moved ${c.moved_m} m onto a surface</span>` : ""}</div>
         ${c.why ? `<div class="gc-w">${esc(c.why)}</div>` : ""}
         <button type="button" class="gc-go">Put in geometry</button>`;
       el.querySelector(".gc-go").onclick = () => applyId(c.id);

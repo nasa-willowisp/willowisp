@@ -13,7 +13,7 @@ no number or citation the original lacks (check_formatted).
   POST /api/sim/candidates  {"question": str, "answer": str, "cards"?: [Goal A cards], "setup"?: {...}}
   -> {"candidate_question": bool, "source": "claude"|"cards", "formatted": the answer made easy to read ("" = keep the original),
       "candidates": [{id, name, why, u, v, w, aim_asked, aim, xyz,
-      moved_m, agent, flow_l_s, preset, cached, at_flame, outcome}], "dropped": [{name, reason}], "note", "mock"}
+      moved_m, mount, mount_label, agent, flow_l_s, preset, cached, at_flame, outcome}], "dropped": [{name, reason}], "note", "mock"}
 
 Without a Claude key, over the per-visitor limit or on any error, the answer's Goal A cards are used as they are (a
 question with no cards is then not a candidate question).
@@ -55,28 +55,64 @@ def world_to_uvw(index: dict, xyz) -> tuple:
 
 
 # ---------------------------------------------------------------- placing a point
+MOUNT_LABEL = {"-z": "on the floor equipment", "+z": "on the ceiling", "-x": "on a fore panel", "+x": "on an aft panel",
+               "-y": "on a side wall", "+y": "on a side wall"}
+SEARCH_CELLS = 4          # how far place() looks for an open, mounted cell (cells of dx, each way)
+
+
+def mount_sides(g: dict, cell) -> list:
+    """Sides ("+x" ... "-z") on which the cell touches solid structure inside the grid (wall, panel, equipment).
+    The candle's own TGK box does not count: a head is not fixed to the burning candle. [] when there is no mask."""
+    is_open = SR._require_library()._fluid(g)
+    if is_open is None:
+        return []
+    cc = g.get("candle_cell")
+    out = []
+    for ax in range(3):
+        for sgn in (-1, 1):
+            n = list(cell)
+            n[ax] += sgn
+            if not 0 <= n[ax] < g["shape"][ax] or is_open(tuple(n)):
+                continue
+            if cc and max(abs(n[a] - cc[a]) for a in range(3)) <= 1:
+                continue
+            out.append(("+" if sgn > 0 else "-") + "xyz"[ax])
+    return out
+
+
 def place(index: dict, u: float, v: float, w: float, aim: str) -> dict:
-    """The point on its cell, or the nearest open cell within 0.6 m (same aim, else aimed at the candle).
-    -> {u, v, w, aim_asked, aim, xyz, cell, moved_m}; ValueError when nothing open is near."""
+    """A fixed head: the point's cell when it is open air AND touches structure (a wall, panel, the floor equipment or
+    the ceiling), else the nearest such cell within SEARCH_CELLS (same aim, else aimed at the candle). A point that
+    hovers in the open is moved onto the nearest surface.
+    -> {u, v, w, aim_asked, aim, xyz, cell, moved_m, mount, mount_label}; ValueError when nothing mounted is near."""
     lib = SR._require_library()
+    g = index.get("geometry") or {}
+    masked = bool(g.get("fluid_b64"))
     clamp = lambda x, lim: min(lim[1], max(lim[0], float(x)))   # noqa: E731
     u, v, w = clamp(u, U_LIM), clamp(v, V_LIM), clamp(w, W_LIM)
+
+    def at(p, a):
+        r = lib.resolve_position(index, {"u": p[0], "v": p[1], "w": p[2], "aim": a})
+        sides = mount_sides(g, r["cell"]) if masked else []
+        if masked and not sides:
+            raise ValueError("ext_position: the nozzle hovers in open air; a fixed head needs a wall, panel or equipment beside it")
+        side = sides[0] if sides else None
+        return {"u": p[0], "v": p[1], "w": p[2], "aim_asked": a, "aim": r["aim"], "xyz": r["xyz"], "cell": list(r["cell"]),
+                "moved_m": round(math.dist(p, (u, v, w)), 2), "mount": side, "mount_label": MOUNT_LABEL.get(side, "")}
     try:
-        r = lib.resolve_position(index, {"u": u, "v": v, "w": w, "aim": aim})
-        return {"u": u, "v": v, "w": w, "aim_asked": aim, "aim": r["aim"], "xyz": r["xyz"], "cell": list(r["cell"]), "moved_m": 0.0}
+        return at((u, v, w), aim)
     except ValueError as first:
-        dx = (index.get("geometry") or {}).get("dx") or 0.2
-        steps = sorted({(a, b, c) for a in range(-3, 4) for b in range(-3, 4) for c in range(-3, 4)} - {(0, 0, 0)},
+        dx = g.get("dx") or 0.2
+        r = range(-SEARCH_CELLS, SEARCH_CELLS + 1)
+        steps = sorted({(a, b, c) for a in r for b in r for c in r} - {(0, 0, 0)},
                        key=lambda d: (d[0] ** 2 + d[1] ** 2 + d[2] ** 2, d))
         for d in steps:
             p = (round(u + d[0] * dx, 4), round(v + d[1] * dx, 4), round(w + d[2] * dx, 4))
             for a in ((aim, "auto") if aim != "auto" else ("auto",)):
                 try:
-                    r = lib.resolve_position(index, {"u": p[0], "v": p[1], "w": p[2], "aim": a})
+                    return at(p, a)
                 except ValueError:
                     continue
-                return {"u": p[0], "v": p[1], "w": p[2], "aim_asked": a, "aim": r["aim"], "xyz": r["xyz"], "cell": list(r["cell"]),
-                        "moved_m": round(math.dist(p, (u, v, w)), 2)}
         raise first
 
 
@@ -160,6 +196,9 @@ def _system(index: dict, cards: list) -> str:
             f"hatch and the fan are at x = 0), v along the flame jet (out from the left wall across the aisle, toward -y), w up. The candle "
             f"face is at x = {c[0]}, y = {c[1]}, z = {c[2]} m. The open aisle is about v 0..2.6, w -0.15..1.7; the floor equipment top is at "
             "w = -0.17, side walls at v = -0.4 and v = 2.6. Each point is snapped to a 0.2 m cell in open air.\n"
+            "Every candidate is a FIXED head mounted on structure, never hovering in the open: put it right against a side wall, a "
+            "panel, the floor equipment or the ceiling (within 0.2 m of the surface), aimed away from it. The server moves a "
+            "hovering point onto the nearest surface.\n"
             "Name each candidate by where it is (e.g. 'aisle, upstream of the jet'), never by a preset id like P1-P7, and take its "
             "reason from the PSI evidence in the answer, not from any simulation result.\n\n"
             f"Run cards of this answer:\n{cd}")

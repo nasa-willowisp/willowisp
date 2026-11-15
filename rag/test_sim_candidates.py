@@ -161,3 +161,36 @@ def test_main_wires_the_second_pass():
     # Main now uses the full pipeline (rag/sim_pipeline.py); the second-pass hooks stay available to the chat
     ga = (STATIC / "mir_goal_a.js").read_text()
     assert '"/api/sim/candidates"' in ga and "Put in geometry" in ga and "applyId(c.id)" in ga
+
+
+# ------------------------------------------------------------------ fixed heads: on a surface, never hovering
+
+def test_a_hovering_point_is_moved_onto_a_surface():
+    index, _ = sim_routes.load_index()
+    g = index["geometry"]
+    p = SC.place(index, 0.0, 1.0, 0.8, "+y")   # mid-air above the aisle
+    assert p["moved_m"] > 0 and p["mount"] in SC.MOUNT_LABEL and p["mount_label"]
+    assert SC.mount_sides(g, p["cell"])   # the cell it lands on touches structure
+
+
+def test_a_point_on_the_floor_equipment_stays():
+    index, _ = sim_routes.load_index()
+    p = SC.place(index, 0.0, 1.5, 0.0, "+y")
+    assert p["moved_m"] == 0.0 and p["mount"] == "-z" and p["mount_label"] == "on the floor equipment"
+
+
+def test_the_candle_box_is_not_a_mount():
+    index, _ = sim_routes.load_index()
+    g = index["geometry"]
+    cc = g["candle_cell"]
+    for side in SC.mount_sides(g, [cc[0], cc[1] - 1, cc[2]]):   # the cell just in front of the candle
+        n = [cc[0], cc[1] - 1, cc[2]]
+        n["xyz".index(side[1])] += 1 if side[0] == "+" else -1
+        assert max(abs(n[a] - cc[a]) for a in range(3)) > 1
+
+
+def test_prompts_ask_for_mounted_heads():
+    from rag import sim_pipeline as P
+    assert "never hovering" in P._final_system({"geometry": {"candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y"}})
+    assert "never hovering" in SC._system({"geometry": {"candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y"}}, [])
+    assert "mount_label" in (STATIC / "mir_goal_a.js").read_text()
