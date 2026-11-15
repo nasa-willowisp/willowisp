@@ -24,8 +24,21 @@
   let lmon = null;           // the live FDS monitor on screen (SimJobs.liveMonitor), for a job with fdsJob
   let clock = null;          // run time (s) shared by the 3D playback and the Fields slider; null until one moves
 
+  // ---- the environment of this visit: the Mir cabin, or the Moon base (?env=moon from the start page's Moon Base card;
+  // ?env=mir switches back). The Moon base changes what the assistant answers for (30 % O2 at 70.3 kPa, NASA's planned
+  // lunar cabin); the 3D runs are still the Mir cabin library, which has no Moon runs yet, and the page says so.
+  const ENV_KEY = "sim-env";
+  let ENV = "mir";
+  try {
+    const q = new URLSearchParams(location.search).get("env");
+    if (q === "moon" || q === "mir") sessionStorage.setItem(ENV_KEY, q);
+    ENV = sessionStorage.getItem(ENV_KEY) === "moon" ? "moon" : "mir";
+    if (q) { const u = new URL(location.href); u.searchParams.delete("env"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
+  } catch (e) { /* the Mir cabin */ }
+
   // ---- frame and centre
   const sh = SimShell.mount(document.body, {
+    envLabel: ENV === "moon" ? "Moon base · 30 % O₂ · 70.3 kPa" : null,
     runInCentre: true,   // Run, the run name and Sweep run sit in the Setup panel's footer (below), not in the left column
     onRun: () => runCurrent(),
     onRecommend: () => runRecommended(),
@@ -35,7 +48,7 @@
     getSettings: () => {
       const s = SimState.get(), j = openJob(), d = j ? j.devices : s.devices, ext = d.ext;
       const nz = ext && window.MirGoalA ? window.MirGoalA.nozzle(ext, j && j.goalA && j.goalA.point) : null;
-      return { env: "mir", ext: ext ? { position: ext.position, xyz: nz ? nz.xyz : undefined, aim: nz ? nz.aim : undefined, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
+      return { env: ENV, ext: ext ? { position: ext.position, xyz: nz ? nz.xyz : undefined, aim: nz ? nz.aim : undefined, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
     },
     // Goal A (mir_goal_a.js): every question carries the setup as Goal A context; the answer's proposed runs show as cards
     extraBody: window.MirGoalA ? () => window.MirGoalA.extraBody() : undefined,
@@ -271,6 +284,14 @@
     labHost.hidden = false;
   }
   window.SimLabTabs = { open(key, acr) { const id = "lab:" + key; tabs.pin(id); goTab(id); } };
+
+  if (ENV === "moon") {   // what the Moon base mode covers, at the top of the chat
+    const n = document.createElement("div");
+    n.className = "sim-env-note";
+    n.innerHTML = `<b>Moon base</b> · answers are for 30 % O₂ at 70.3 kPa (10.2 psi), NASA's planned lunar cabin, from the PSI data.
+      The 3D runs are still the Mir cabin library (21 % O₂, 101 kPa): no Moon runs are simulated yet. <a href="/mir/main?env=mir">Switch to the Mir cabin</a>`;
+    (sh.chat || centre).prepend(n);   // the chat panel: the centre's layout shows only its own views
+  }
 
   // ---- Final report: every finished run compared with the PSI data, written by the AI (POST /api/sim/report), as a tab.
   // Every report is kept on the server (data/answer_cache/reports); the left list shows the latest ones (GET /api/sim/reports).

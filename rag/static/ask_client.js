@@ -47,7 +47,9 @@
   function withContext(question, settings) {
     if (!settings || typeof settings !== "object") return question;
     var d = settings.devices && typeof settings.devices === "object" ? settings.devices : settings;   // pre-SA-10: flat {fan_on, ext}
-    var x = d.ext, parts = ["Mir Kvant-1 oxygen-candle fire simulation"];
+    var x = d.ext, parts = [settings.env === "moon"
+      ? "Moon base habitat atmosphere: 30% O2 at 70.3 kPa (10.2 psi), NASA's planned lunar cabin; the fire scenario uses the Mir Kvant-1 oxygen-candle fire geometry"
+      : "Mir Kvant-1 oxygen-candle fire simulation"];
     // the nozzle as a point (no preset ids: the agent chooses points, rag/goal_a.py)
     var at = x && Array.isArray(x.xyz) ? "(" + x.xyz.map(function (v) { return (+v).toFixed(2); }).join(", ") + ") m" + (x.aim ? " aim " + x.aim : "")
       : x && window.SimState && SimState.nozzleText ? SimState.nozzleText(x) : null;

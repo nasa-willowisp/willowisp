@@ -156,13 +156,13 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
         <p class="meta">CFD scene + precomputed run library</p>
         <div class="foot"><a class="enter" id="enter" href="/mir/flyin">Enter <span aria-hidden="true">▸</span></a></div>
       </article>
-      <article class="card moon">
+      <article class="card moon" id="card-moon">
         <div class="ph" aria-hidden="true"></div>
-        <h3>Moon Base</h3>
-        <p class="sub">≥30 % O₂ · ≤70 kPa cabin</p>
+        <h3><a class="cover" href="/mir/main?env=moon">Moon Base</a></h3>
+        <p class="sub">30 % O₂ · 70.3 kPa cabin</p>
         <p class="meta">64 PSI test rows · 2 datasets</p>
-        <p class="meta"><span class="pill">sparse evidence</span> + 2 Moon runs</p>
-        <div class="foot"><span class="later">coming later</span></div>
+        <p class="meta"><span class="pill">sparse evidence</span> · ask the assistant; 3D runs are the Mir cabin library</p>
+        <div class="foot"><a class="enter" href="/mir/main?env=moon">Enter <span aria-hidden="true">▸</span></a></div>
       </article>
       <article class="card custom">
         <div class="ph" aria-hidden="true"></div>
@@ -175,6 +175,7 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
 </section>
 
 <script>
+try{sessionStorage.removeItem('sim-env')}catch(e){}   /* a card picks the environment again: Mir, or Moon (?env=moon) */
 (function(){
   var hero=document.getElementById('hero'),bg=document.getElementById('bg'),bgin=document.getElementById('bgin');
   var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;

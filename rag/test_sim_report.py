@@ -150,3 +150,12 @@ def test_the_page_and_main_show_the_best_place_and_saved_reports():
     assert '"/api/sim/reports?limit=8"' in m and "savedReports" in m
     assert '(j.created || 0) >= visitStart' in m and '"sim-visit-start"' in m   # only the runs of this visit go into a report
     assert "repBtn.hidden = !n" in m and "Ask the assistant first" in m and '"sim-ask-first"' in m   # ask first; the report button after a run
+
+
+def test_the_moon_base_card_opens_main_in_moon_mode():
+    start = (STATIC / "start.html").read_text()
+    assert 'href="/mir/main?env=moon"' in start and "coming later</span></div>\n      </article>\n      <article class=\"card custom\"" not in start
+    assert "sessionStorage.removeItem('sim-env')" in start
+    m = (STATIC / "mir_main.js").read_text()
+    assert 'q === "moon"' in m and "return { env: ENV" in m and "no Moon runs are simulated yet" in m
+    assert 'settings.env === "moon"' in (STATIC / "ask_client.js").read_text()
