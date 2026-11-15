@@ -754,3 +754,9 @@ def test_main_loads_the_shared_scripts_before_its_own():
     assert html.find('src="/static/rail.js"') < at[0]
     for n in SHARED_SCRIPTS:
         assert (sim_routes.STATIC_DIR / n).is_file()
+
+
+def test_start_tile_opens_main_and_tour_follows_it():
+    html = (sim_routes.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert '<a class="tile" href="/mir/main">' in html and 'href="/simulation"' not in html
+    assert html.count('.tile[href="/mir/main"]') == 1 and '.tile:not([href="/mir/main"])' in html
