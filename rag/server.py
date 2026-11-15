@@ -118,14 +118,30 @@ def _allow_live(ip: str) -> str | None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print(f"loading retriever ({config.EMBEDDER}, {config.RETRIEVAL_MODE}) ...", flush=True)
-    state["retriever"] = Retriever()
-    state["client"] = anthropic.Anthropic()
+    try:
+        state["retriever"] = Retriever()
+    except Exception as e:  # noqa: BLE001 - local prototyping without data/ (chroma, bm25, chunks)
+        print(f"retriever unavailable ({type(e).__name__}: {e}); answers get no excerpts", flush=True)
+        state["retriever"] = _NoRetriever()
+    if os.environ.get("WILLOWISP_LLM") == "cli" or not os.environ.get("ANTHROPIC_API_KEY"):
+        from .cli_llm import CLIClient
+        state["client"] = CLIClient()
+    else:
+        state["client"] = anthropic.Anthropic()
+    print(f"LLM client: {state['client']!r}", flush=True)
     state["db"] = testdb.DB_PATH.exists()  # connections are opened per request (sqlite + threads)
     state["cache_ver"] = _cache_version()
-    invs = json.load(open(config.INVESTIGATIONS))
+    invs = json.load(open(config.INVESTIGATIONS)) if config.INVESTIGATIONS.exists() else []
     state["investigations"], state["corpus"] = _corpus_stats(invs)
     print("ready", flush=True)
     yield
+
+
+class _NoRetriever:
+    """Stand-in when data/ is missing (local prototyping): every search finds nothing."""
+
+    def search(self, *a, **k):
+        return []
 
 
 app = FastAPI(title="PSI Combustion RAG", lifespan=lifespan)
@@ -139,7 +155,7 @@ def _corpus_stats(invs):
     """Per-investigation and total counts of documents, pages and indexed passages (for the UI)."""
     docs, pages, chunks = {}, {}, {}
     all_docs, all_pages, n_chunks = set(), set(), 0
-    for line in open(config.CHUNKS):
+    for line in (open(config.CHUNKS) if config.CHUNKS.exists() else []):
         m = json.loads(line)["meta"]
         n_chunks += 1
         if m["doc_type"] == "profile":
@@ -316,7 +332,7 @@ def _live_events(req, inv):
                     return state["retriever"].search(query, accession=inv or acc, k_docs=6,
                                                      k_tests=2 if req.include_tests else 0)
             gen = stream_with_tools(state["client"], con, _with_context(req), hits, model=req.model, search=search)
-        elif hits:
+        elif hits or isinstance(state["retriever"], _NoRetriever):
             gen = (("delta", t) for t in stream_answer(state["client"], _with_context(req), hits, model=req.model))
         else:
             yield ("error", "No matching excerpts found.")
@@ -337,6 +353,8 @@ def _live_events(req, inv):
             yield ("error", f"Anthropic API error {e.status_code}: {e.message}")
     except anthropic.APIConnectionError:
         yield ("error", "Could not reach the Anthropic API.")
+    except RuntimeError as e:  # rag.cli_llm: the local CLI failed
+        yield ("error", f"Local LLM CLI failed: {e}")
     finally:
         if con:
             con.close()
