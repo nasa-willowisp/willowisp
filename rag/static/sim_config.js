@@ -11,6 +11,7 @@
 //     hooks.glow(what)       a row hovered or focused: "fan" | "core_hatch" | "soyuz_hatch" | "fire" | "ext"; null when left
 //     hooks.placeMode(on)    "Place in 3D" pressed / done; returns false when the 3D view cannot take clicks
 //   bar.el                the panel element      bar.render()   redraw (it also redraws on SimState / library changes)
+//   bar.runbar            the run bar on top of the panel (kept across redraws): Main puts the run name, Run and Sweep run there
 //   bar.placePoint(xyz)   a click in the 3D view while placing (world metres): checked by POST /api/mir/check_nozzle,
 //                         then applied as the nozzle (MirGoalA.applyPoint), or the reason shown and place mode kept
 //   bar.cancelPlace()     leave place mode (Esc in the 3D view, Esc on the page, or the button pressed again)
@@ -157,10 +158,15 @@
     el.className = "cfg-bar";
     el.setAttribute("aria-label", "Setup");
     centre.appendChild(el);
-    // the panel's body is redrawn on every change; the footer (Main puts the run name, Run and Sweep run there) stays
-    const body = document.createElement("div"), foot = document.createElement("div");
-    body.className = "cfg-body"; foot.className = "cfg-foot";
-    el.append(body, foot);
+    // the panel's body is redrawn on every change; the run bar above it (Main puts the run name, Run and Sweep run there) stays
+    const runbar = document.createElement("div"), body = document.createElement("div");
+    runbar.className = "cfg-runbar"; body.className = "cfg-body";
+    // what Run will do with this setup ("cached ✓": the library's run replays; "not simulated yet": a new solve), at the run
+    // bar's right end so it reads next to Run
+    const cache = document.createElement("span");
+    cache.className = "cfg-status"; cache.setAttribute("role", "status");
+    runbar.appendChild(cache);
+    el.append(runbar, body);
     const isSetup = () => centre.dataset.view === "setup";
     let glowing = null, hoverRow = null;         // what glows in 3D, and the row that asked for it
     let placing = false, msg = null;             // place mode on; the Extinguisher card's message {text, kind}
@@ -208,9 +214,10 @@
       const a = document.activeElement, keep = a && el.contains(a) && a.dataset ? a.dataset.k : null;
       const status = c === null ? "" : c ? "cached ✓" : "not simulated yet";
       el.classList.toggle("placing", placing);
+      cache.textContent = status; cache.classList.toggle("ok", !!c);
+      runbar.appendChild(cache);   // keep it last, after what the page puts in the bar
       body.innerHTML = `<div class="cfg-head">
           <span class="cfg-title">Setup</span>
-          <span class="cfg-status${c ? " ok" : ""}" role="status">${esc(status)}</span>
         </div><div class="cfg-grid">` + SECTIONS.map((s) => `<div class="cfg-sec" data-sec="${s.id}">
           <div class="cfg-sh"${s.glow ? ` data-glow="${s.glow}"` : ""}><span class="cfg-ico">${ICON[s.id]}</span>${esc(s.title)}</div>
           ${s.rows.filter((r) => !r[3] || d.ext).map((r) => rowHtml(r, d)).join("")}${s.id === "ext" ? extNote(d) : ""}
@@ -302,7 +309,7 @@
     if (window.MirGoalA && window.MirGoalA.on) window.MirGoalA.on(render);
     render();
 
-    return { el, foot, render, placePoint, cancelPlace, placing: () => placing };
+    return { el, runbar, render, placePoint, cancelPlace, placing: () => placing };
   }
 
   window.SimConfig = { mount, levels, DECLARED, DEFAULT_POINT };

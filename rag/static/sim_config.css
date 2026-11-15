@@ -61,16 +61,20 @@
 
 /* the body is redrawn on every change; display: contents keeps the head sticky at the top of the scrolling panel */
 .cfg-bar .cfg-body { display: contents; }
-/* the footer (mir_main.js fills it): run name, ▶ Run, Sweep run and the status, pinned to the panel's bottom edge */
-.sim-shell .cfg-bar .cfg-foot { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
-.cfg-foot:empty { display: none; }
-.cfg-foot > div:has(> .sj-name) { flex: 0 1 200px; min-width: 120px; }
-.cfg-foot > div:has(> .sj-name) > :not(.sj-name) { display: none; }
-.cfg-foot .sj-name { height: 34px; }
-.sim-shell .cfg-foot #runBtn.mir-btn { flex: none; height: 34px; min-width: 120px; padding: 0 18px; justify-content: center; border-radius: var(--r-ctl, 6px); font-size: 13px; }
-.cfg-foot .cfg-sweep { flex: none; height: 34px; padding: 0 14px; border-radius: var(--r-ctl, 6px); }
-.cfg-foot .sim-status { flex: 1 1 160px; min-height: 0; }
+/* the run bar (mir_main.js fills it) on top of the panel: the setup below belongs to the run named here.
+   Run name, ▶ Run, Sweep run and the status; it stays pinned while the setup cards scroll */
+.sim-shell .cfg-bar .cfg-runbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 12px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 92%, var(--ink)); }
+.cfg-runbar:not(:has(> :not(.cfg-status))) { display: none; }   /* only the status: no page filled it */
+.cfg-runbar > .cfg-status { margin-left: auto; }
+.cfg-runbar > div:has(> .sj-name) { flex: 0 1 220px; min-width: 120px; }
+.cfg-runbar > div:has(> .sj-name) > :not(.sj-name) { display: none; }
+.cfg-runbar .sj-name { height: 34px; }
+.sim-shell .cfg-runbar #runBtn.mir-btn { flex: none; width: auto; height: 34px; min-width: 120px; padding: 0 18px; justify-content: center; border-radius: var(--r-ctl, 6px); font-size: 13px; }
+.cfg-runbar .cfg-sweep { flex: none; height: 34px; padding: 0 14px; border-radius: var(--r-ctl, 6px); }
+.cfg-runbar .sim-status { flex: 0 1 auto; min-height: 0; }
+/* the run bar is the sticky top now: the "Setup" title row scrolls with the cards under it */
+.sim-shell .cfg-bar .cfg-head { position: static; padding-block: 6px 0; border-bottom: 0; }
 /* Modify run on an agent card: the panel flashes once so the eye lands on it */
 @keyframes cfg-flash { 0% { box-shadow: 0 0 0 2px var(--accent); } 100% { box-shadow: 0 0 0 2px transparent; } }
 .cfg-bar.flash { animation: cfg-flash 1.4s ease-out 1; }

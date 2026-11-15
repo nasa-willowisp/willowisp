@@ -564,9 +564,9 @@
   });
   viewer.on("placePoint", (p) => { if (cfg && cfg.placePoint && p && Array.isArray(p.xyz)) cfg.placePoint(p.xyz); });
   viewer.on("placeCancel", () => { if (cfg && cfg.cancelPlace) cfg.cancelPlace(); });
-  // the panel's footer: the run name, ▶ Run (the page's only filled button), Sweep run (the recommended sweep popup,
-  // mir_sweep.js) and the status line; the left column keeps History and the run list
-  if (cfg.foot) {
+  // the panel's run bar, at its top (the setup belongs to the run): the run name, ▶ Run (the page's only filled button),
+  // Sweep run (the recommended sweep popup, mir_sweep.js) and the status line; the left column keeps History and the runs
+  if (cfg && cfg.runbar) {
     const parts = [formEl, sh.runBtn];
     if (window.MirSweep) {
       const sw = document.createElement("button");
@@ -576,7 +576,7 @@
       parts.push(sw);
     }
     parts.push(sh.status);
-    cfg.foot.append(...parts);
+    cfg.runbar.append(...parts);
   }
   SimLayout.attachSetup(centre);
 
