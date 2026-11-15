@@ -176,3 +176,13 @@ def test_candidates_on_the_air_speed_map_without_agent_values(agents, monkeypatc
     monkeypatch.setattr(P, "graph_agent", lambda *a: dict(GRAPH, type="flammability_map"))
     c = _run()[-1][1]["candidates"][0]
     assert c["graph"]["x"] == 60.0 and c["graph"]["y"] == 21.0 and "6 L/s" in c["graph"]["basis"]
+
+
+def test_summary_is_one_short_paragraph():
+    s = P.short_summary("**PSI has no test.** Try the aisle.\n\n- Aim into the jet.\n- Speed matters.")
+    assert "\n" not in s and not s.lstrip().startswith("-") and s == "**PSI has no test.** Try the aisle."
+
+
+def test_the_summary_box_is_not_an_answer_box():
+    qa = (STATIC / "mir_qa.js").read_text()
+    assert 'sum.className = "mqa-sum";' in qa and '"mqa-ans mqa-sum"' not in qa

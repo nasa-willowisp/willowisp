@@ -49,7 +49,7 @@
     ".mqa-logd{margin:0 0 10px;font:12px var(--mono,monospace);color:var(--muted)}",
     ".mqa-logd summary{cursor:pointer}.mqa-logd .mqa-log{margin-top:6px}",
     ".mqa-sum{font-size:14.5px;line-height:1.5;margin:0 0 10px;padding:9px 12px;border-left:3px solid var(--accent);background:var(--sunk);border-radius:0 8px 8px 0}",
-    ".mqa-sum p:last-child{margin-bottom:0}",
+    ".mqa-sum p{margin:0}.mqa-sum mark{background:var(--accent-soft);color:var(--ink);padding:0 2px;border-radius:3px}",
     ".mqa-extra{display:grid;gap:12px;margin:0 0 12px;min-width:0}",
     ".mqa-err{color:var(--warn);font-size:13.5px;margin-top:8px}",
     ".mqa-retry{margin-left:8px;font:inherit;font-size:12.5px;background:none;border:1px solid var(--line-2);border-radius:6px;color:var(--ink-2);padding:1px 8px;cursor:pointer}",
@@ -330,7 +330,7 @@
       function drawFinal(f) {   // summary, the page's extras (candidates, graph, DAG), the long answer, the citations
         sources = Array.isArray(f.sources) ? f.sources : [];
         text = String(f.answer || "");
-        var sum = document.createElement("div"); sum.className = "mqa-ans mqa-sum";
+        var sum = document.createElement("div"); sum.className = "mqa-sum";   // not .mqa-ans: drawAnswer writes into the first .mqa-ans
         sum.innerHTML = f.summary ? render(f.summary) : ""; linkCitations(sum, sources);
         var extra = document.createElement("div"); extra.className = "mqa-extra";
         var ans = t.querySelector(".mqa-ans");

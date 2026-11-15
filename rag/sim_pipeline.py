@@ -202,7 +202,7 @@ def _final_tool() -> dict:
                              "required": ["on_topic", "summary", "answer", "candidate_question", "candidates", "show_graph", "show_dag"],
                              "properties": {
                                  "on_topic": {"type": "boolean", "description": "False when the question is not about fire, combustion or spacecraft safety"},
-                                 "summary": {"type": "string", "description": "At most TWO short sentences, at most 35 words in all, e.g. 'PSI has no test of this exact case, but BASS and FLEX point to ...'; may **bold** one key fact"},
+                                 "summary": {"type": "string", "description": "At most TWO short sentences, at most 30 words in all, one line of plain text (no bullets), e.g. 'PSI has no test of this exact case, but BASS and FLEX point to ...'; may **bold** one key fact"},
                                  "answer": {"type": "string", "description": "The researcher's answer, formatted for reading (same content and citations)"},
                                  "candidate_question": {"type": "boolean"},
                                  "candidates": {"type": "array", "maxItems": sim_candidates.MAX_CANDS, "items": point},
@@ -222,7 +222,7 @@ def _final_system(index) -> str:
         "that this assistant answers from NASA's PSI combustion data, leave everything else empty and show nothing.\n"
         "- Answer from the PSI data only. Never quote simulation results, run ids (R08, ext360 ...), KPIs or preset ids (P1-P7). "
         "When PSI has no number for something, say so.\n"
-        "- summary: at most two SHORT sentences (35 words in all) that answer directly, e.g. \"PSI has no test of this exact case, "
+        "- summary: at most two SHORT sentences (30 words in all, no bullets, no line breaks) that answer directly, e.g. \"PSI has no test of this exact case, "
         "but BASS and FLEX point to a gentle CO2 flow beside the candle.\" Details go in the answer, not the summary.\n"
         "- answer: the RESEARCHER'S answer, made easy to read, not rewritten: keep every sentence's content, number, caveat and "
         "citation [n] exactly; **bold** the key numbers, gases, places and study names; at most two ==highlights== on the "
@@ -318,9 +318,11 @@ def _graph_points(raw: list) -> list:
     return out
 
 
-def short_summary(text: str, words: int = 40) -> str:
-    """At most two sentences and about `words` words."""
-    parts = re.split(r"(?<=[.!?])\s+", str(text or "").strip())
+def short_summary(text: str, words: int = 32) -> str:
+    """Two short lines at most: one paragraph (no bullets or line breaks), two sentences, about `words` words."""
+    flat = re.sub(r"^\s*(?:[-*+]|\d+\.)\s+", "", str(text or ""), flags=re.M)   # list markers
+    flat = re.sub(r"\s+", " ", flat).strip()
+    parts = re.split(r"(?<=[.!?])\s+", flat)
     out = " ".join(parts[:2])
     w = out.split()
     return out if len(w) <= words + 5 else " ".join(w[:words]).rstrip(",;:") + "…"
