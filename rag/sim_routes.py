@@ -24,6 +24,11 @@ Routes
                                    &ext_flow_l_s=<L/s> &discharge_start_s=<s>   (all optional)
                                    -> {"run", "match": "exact"|"nearest", "distance",
                                        "differences": [{"factor","asked","got"}], "mock"}
+  POST /api/sim/run                {"ext_position": "P3", "fan_on": true, ...} (same keys and values as
+                                   nearest; a key left out is free)
+                                   -> {"status": "done", "match": "exact", "run", "mock"} for a done run
+                                   with exactly that setting (nearest's tie rules), else
+                                   {"status": "not_simulated", "match": null, "run": null, "mock"}
   POST /api/sim/sweep              {"factors": {"ext_agent": ["CO2","N2"], "ext_flow_l_s": [2,20], ...}}
                                    -> {"rows", "missing" (first 200), "missing_count", "columns"};
                                    400 if the level counts multiply to more than 2048
@@ -322,6 +327,31 @@ def sim_nearest(request: Request):
         result = lib.nearest(index, query)
     except (ValueError, KeyError, TypeError) as e:
         _bad(f"query rejected by the library: {e}")
+    return SimJSON(result, headers=_mock_headers(mock))
+
+
+@router.post("/api/sim/run")
+def sim_exact_run(body=Body(...)):
+    """The done run whose setting equals the query on every factor given, else not_simulated.
+    Never returns a different run (Run on Main never falls back to the nearest one)."""
+    if not isinstance(body, dict):
+        _bad("body must be a JSON object of factors, e.g. {\"ext_position\": \"P3\"}")
+    unknown = sorted(set(body) - set(QUERY_KEYS))
+    if unknown:
+        _bad(f"unknown factor(s) {', '.join(unknown)}; allowed: {', '.join(QUERY_KEYS)}")
+    index, mock = load_index()
+    query = {k: _parse_level(k, v, index) for k, v in body.items()
+             if not (isinstance(v, str) and v.strip() == "")}   # empty value = unspecified
+    lib = _require_library()
+    try:
+        found = lib.nearest(index, query)
+    except (ValueError, KeyError, TypeError) as e:
+        _bad(f"query rejected by the library: {e}")
+    run = found.get("run")
+    if found.get("match") == "exact" and run and run.get("status") == "done":
+        result = {"status": "done", "match": "exact", "run": run, "mock": mock}
+    else:
+        result = {"status": "not_simulated", "match": None, "run": None, "mock": mock}
     return SimJSON(result, headers=_mock_headers(mock))
 
 
