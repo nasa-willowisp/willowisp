@@ -74,6 +74,7 @@
 .gc-c{position:relative;border:1px solid var(--line-2);border-radius:10px;padding:10px 11px 10px 14px;background:var(--panel);display:grid;gap:6px;overflow:hidden;transition:border-color .15s,box-shadow .15s}
 .gc-c::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--gc)}
 .gc-c:hover{border-color:var(--gc)}
+.gc-c{cursor:pointer}.gc-c:focus-visible{outline:2px solid var(--gc);outline-offset:2px}
 .gc-c.on{border-color:var(--gc);box-shadow:0 0 0 1px var(--gc)}
 .gc-n{display:flex;gap:7px;align-items:center}
 .gc-id{flex:none;min-width:24px;height:20px;padding:0 6px;border-radius:999px;background:var(--gc);color:var(--paper);font:700 11px/20px var(--mono);text-align:center}
@@ -389,13 +390,17 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     // a one-variable sweep (rag/sim_pipeline.py one_variable): C1 is the reference, every other candidate changes only `vary`
     const sw = data.sweep && SWEEP_LABEL[data.sweep.vary] ? data.sweep : null;
     const swTxt = sw ? `<div class="gc-sw"><b>Sweep of ${esc(SWEEP_LABEL[sw.vary])}</b> · only the ${esc(SWEEP_LABEL[sw.vary])} changes; everything else is as in ${esc(data.candidates[0].id)} (the reference)${sw.next ? ` · ${esc(sw.next)}` : ""}</div>` : "";
-    box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · ▶ Run starts one now · Modify run puts it in Setup to change first</span></div>${swTxt}<div class="gc-row"></div>`;
+    box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · click a card to place it in the geometry · ▶ Run starts one now · Modify run puts it in Setup to change first</span></div>${swTxt}<div class="gc-row"></div>`;
     const row = box.querySelector(".gc-row"), list = [];
     data.candidates.forEach((c, n) => {
       const el = document.createElement("div");
       el.className = "gc-c"; el.dataset.cand = c.id; el.style.setProperty("--gc", `var(${PAL[n % PAL.length]})`);
       const x = { id: c.id, cand: c, card: asCard(c), el, tag: sw ? (n === 0 ? "reference" : SWEEP_LABEL[sw.vary]) : "" };
       paintCand(x);
+      // a click anywhere else on the card places it in the geometry (a second click on the placed card takes it out)
+      el.tabIndex = 0; el.setAttribute("role", "button"); el.title = "Click to place this candidate in the geometry";
+      el.addEventListener("click", (e) => { if (!e.target.closest("button")) applyId(c.id); });
+      el.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); applyId(c.id); } });
       row.appendChild(el);
       list.push(x);
     });

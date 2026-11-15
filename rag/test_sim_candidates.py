@@ -169,6 +169,7 @@ def test_main_wires_the_second_pass():
     assert "const given = Array.isArray(opts.rows)" in sw and "hint: ownPos(x.r) ? x.r.hint : null" in sw
     # Modify run, Setup changed, pressed again: the Setup is saved into the card
     assert "Save edits ↻" in ga and "function saveEdits(x)" in ga and "if (keepEdits(id)) return;" in ga
+    assert 'if (!e.target.closest("button")) applyId(c.id)' in ga   # a click on the card itself places it in the geometry
 
 
 # ------------------------------------------------------------------ fixed heads: on a surface, never hovering
