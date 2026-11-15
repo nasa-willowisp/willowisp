@@ -325,16 +325,65 @@
   }
 
   // o: {title}. data comes from setData(run, solve); draw(f, label) paints the replay at fraction f (0..1) of the run.
+  // The settings a run was solved with, as a table beside the solve log: scenario, fire, ventilation, extinguisher,
+  // solver. From the run's params, the library index (case, positions, grid) and the parsed solve log.
+  function setupTable(run, solve) {
+    const P = (run && run.params) || {}, X = P.ext, IX = (window.SimLibrary && window.SimLibrary.index) || {}, G = IX.geometry || {};
+    const num = (v, d) => (fin(v) ? (+v).toFixed(d) : null);
+    const xyz = (a) => (Array.isArray(a) && a.length === 3 ? "(" + a.map((v) => num(v, 1)).join(", ") + ") m" : null);
+    const pos = X && IX.positions && IX.positions[X.position];
+    const atm = P.atmosphere && IX.atmospheres && IX.atmospheres[P.atmosphere];
+    const sections = [
+      ["Scenario", [
+        ["Case", IX.case === "mir_kvant1_1997" ? "Mir 1997 · Kvant-1" : IX.case],
+        ["Run", run && (run.label || run.id)],
+        ["Atmosphere", atm && atm.label ? atm.label : P.atmosphere],
+        ["O₂", fin(P.o2) ? num(P.o2 * 100, 0) + " %" : null],
+        ["Pressure", fin(P.p_kpa) ? num(P.p_kpa, 1) + " kPa" : null]]],
+      ["Fire", [
+        ["Heat release", fin(P.hrr_kw) ? num(P.hrr_kw, 0) + " kW" : null],
+        ["Burn time", fin(P.burn_s) ? num(P.burn_s, 0) + " s" : null]]],
+      ["Ventilation", [
+        ["Cabin fan", P.fan_on == null ? null : P.fan_on ? "On" : "Off"],
+        ["Fan flow", P.fan_on && fin(P.fan_flow_m3_s) ? num(P.fan_flow_m3_s, 3) + " m³/s" : null],
+        ["Soyuz hatch", P.dm_hatch ? P.dm_hatch.charAt(0).toUpperCase() + P.dm_hatch.slice(1) : null]]],
+      ["Extinguisher", X ? [
+        ["Position", X.position + (pos && pos.label ? " · " + pos.label : "")],
+        ["Agent", X.agent === "CO2" ? "CO₂" : X.agent === "N2" ? "N₂" : X.agent],
+        ["Flow", fin(X.flow_l_s) ? num(X.flow_l_s, 0) + " L/s" : null],
+        ["Discharge", fin(X.start_s) ? num(X.start_s, 0) + "–" + num(X.start_s + (X.duration_s || 0), 0) + " s" : null],
+        ["Nozzle", xyz(X.xyz)],
+        ["Aim", X.aim]] : [["Extinguisher", "None"]]],
+      ["Solver", [
+        ["Code", solve && solve.version ? solve.version.replace(/-0-g[0-9a-f]+-release$/, "") : null],
+        ["End time", fin((solve && solve.t_end_s) || P.t_end_s) ? num((solve && solve.t_end_s) || P.t_end_s, 0) + " s" : null],
+        ["Grid", fin(G.dx) ? num(G.dx, 2) + " m" + (Array.isArray(G.shape) ? " · " + G.shape.join(" × ") : "") : null],
+        ["Cells", solve && fin(solve.cells) ? solve.cells.toLocaleString("en-US") + (solve.meshes ? " in " + solve.meshes.length + " meshes" : "") : null],
+        ["Processes", solve && fin(solve.processes) ? String(solve.processes) : null],
+        ["Wall time", solve && fin(solve.wall_total_s) ? num(solve.wall_total_s, 0) + " s" : null]]],
+    ];
+    const body = sections.map(([h, rows]) => {
+      const r = rows.filter(([, v]) => v != null && v !== "");
+      return r.length ? `<tr class="sec"><th colspan="2">${esc(h)}</th></tr>` + r.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : "";
+    }).join("");
+    return `<h4>Run settings</h4><table class="sj-set">${body}</table>`;
+  }
+
   function monitor(host, o) {
     host.innerHTML = `<div class="sj-mon">
       <div class="sj-mhead"><h3>${esc((o && o.title) || "")}</h3><span class="sj-mstat"></span><button type="button" class="mir-btn sj-replay" hidden>&#9654; Replay</button></div>
       <div class="sj-prog"><b></b></div>
-      <div class="mir-kv sj-tiles"></div>
-      <div class="sj-charts"></div>
-      <div class="sj-mesh"></div>
+      <div class="sj-mbody">
+        <div class="sj-mmain">
+          <div class="mir-kv sj-tiles"></div>
+          <div class="sj-charts"></div>
+          <div class="sj-mesh"></div>
+        </div>
+        <aside class="sj-setup" aria-label="Run settings"></aside>
+      </div>
     </div>`;
     const q = (c) => host.querySelector(c);
-    const stat = q(".sj-mstat"), bar = q(".sj-prog b"), tiles = q(".sj-tiles"), charts = q(".sj-charts"), mesh = q(".sj-mesh"), replayBtn = q(".sj-replay");
+    const stat = q(".sj-mstat"), bar = q(".sj-prog b"), tiles = q(".sj-tiles"), charts = q(".sj-charts"), mesh = q(".sj-mesh"), replayBtn = q(".sj-replay"), setup = q(".sj-setup");
     let run = null, solve = null, f = 0, label = "", anim = null, alive = true;
     const tile = (k, v) => `<div><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
 
@@ -386,7 +435,7 @@
     }
     replayBtn.onclick = () => play();
     return {
-      setData(r, s) { run = r; solve = s; draw(f); },
+      setData(r, s) { run = r; solve = s; setup.innerHTML = r ? setupTable(r, s) : ""; draw(f); },
       draw, play, stop,
       showReplay(on) { replayBtn.hidden = !on; },
       destroy() { alive = false; stop(); host.innerHTML = ""; },

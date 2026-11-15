@@ -74,6 +74,30 @@
   .sim-shell .sw-top > .st-g-wb { display: block; grid-row: 1; grid-column: 2; justify-self: start; width: 8px; margin-left: -8px; }
 }
 
+/* ---- run tabs (Result, Solve log): no setup bar at the foot; the setup lives on Main, the run's own settings are in
+   the Solve log's table */
+.sim-shell .sim-centre[data-view="run"] > .cfg-bar, .sim-shell .sim-centre[data-view="solve"] > .cfg-bar { display: none; }
+
+/* ---- Solve log (sim_jobs.js monitor): the log on the left, the run settings table beside it (below on a narrow centre) */
+.sim-solve { container-type: inline-size; }
+.sj-mbody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 300px); gap: 16px; align-items: start; }
+.sj-mmain { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.sj-setup { min-width: 0; padding: 10px 12px 12px; background: var(--sunk); border: 1px solid var(--line); border-radius: 10px; }
+.sj-setup:empty { display: none; }
+.sj-setup h4 { margin: 0 0 6px; font: 600 10.5px/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.sj-set { width: 100%; border-collapse: collapse; font: 500 12px/1.45 var(--mono); font-variant-numeric: tabular-nums; }
+.sj-set td { padding: 3px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+.sj-set td:first-child { color: var(--muted); padding-right: 12px; white-space: nowrap; }
+.sj-set td:last-child { color: var(--ink); text-align: right; }
+.sj-set tr.sec th { padding: 10px 0 3px; text-align: left; font: 600 10.5px/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.sj-set tr.sec:first-child th { padding-top: 2px; }
+.sj-set tr:has(+ tr.sec) td, .sj-set tr:last-child td { border-bottom: 0; }
+@container (max-width: 720px) { .sj-mbody { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- one time control on the result: when the 3D view has its play bar (a run with 3D results), the field map's own
+   play button and slider are hidden; the field map still follows the shared clock (sim_workbench.js moved()) */
+.sw.has-3d-time .sw-fields .sf-time { display: none; }
+
 /* ---- workbench charts: a small chart opens enlarged in a popup (sim_chartzoom.js) */
 .sw-chart.zoomable { cursor: zoom-in; transition: border-color .12s, box-shadow .12s; }
 .sw-chart.zoomable:hover { border-color: var(--muted); }

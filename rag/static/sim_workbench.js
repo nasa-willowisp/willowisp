@@ -103,7 +103,8 @@
     let alive = true, clock = typeof opts.time === "number" ? opts.time : 0, viewer = null, fields = null, offField = null;
     const cursors = [];
 
-    const root = el("div", "sw");
+    // run.flow: the 3D view has its own play bar, so the field map's play / time row is not needed (sim_layout.css)
+    const root = el("div", "sw" + (run.flow ? " has-3d-time" : ""));
     root.innerHTML = `<section class="sw-head panel" aria-label="Run"></section>
       <div class="sw-top">
         <div class="sw-3d" role="region" aria-label="3D view"></div>
@@ -120,7 +121,11 @@
     function moved(t, from) {
       if (!alive || typeof t !== "number" || !isFinite(t)) return;
       clock = t;
-      if (from !== "fields" && fields) { fields.setTime(t); clock = fields.time; }   // the map snaps to a saved time
+      if (from !== "fields" && fields) {                       // the map snaps to a saved time (none before its data loads)
+        fields.setTime(t);
+        const ft = fields.time;
+        if (typeof ft === "number" && isFinite(ft)) clock = ft;
+      }
       if (from !== "viewer" && viewer) viewer.setTime(clock);
       cursors.forEach((c) => c.setCursor(clock));
     }
