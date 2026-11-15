@@ -6,6 +6,7 @@ Route tests use FastAPI's TestClient; the page logic (best runs, evidence per ru
 when node is on PATH, against the static Lab files in graph/data.
 """
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -34,12 +35,30 @@ def test_dashboard_route_serves_the_page():
     c = TestClient(sim_routes.make_app())
     r = c.get("/mir/dashboard")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-    assert '<script src="/static/mir_dashboard.js"></script>' in r.text
+    assert '<script src="/static/mir_dashboard.js"></script>' in r.text and '<script src="/static/sim_shell.js"></script>' in r.text
     assert "rail.js" not in r.text and '<header class="top"' not in r.text   # sim frame top bar, no site rail
-    assert 'id="db-back"' in r.text and "Sim + Dashboard" not in r.text
+    assert 'data-page="dashboard"' in r.text and "Sim + Dashboard" not in r.text
     assert '/static/ww.css' in r.text and '/static/mir.css' in r.text
     js = c.get("/static/mir_dashboard.js")
     assert js.status_code == 200 and "/graph/data/" in js.text
+
+
+def test_dashboard_with_no_params_returns_the_page_not_an_error():
+    c = TestClient(sim_routes.make_app())
+    r = c.get("/mir/dashboard")           # no f, s or d: the page falls back to the default sweep
+    assert r.status_code == 200
+    assert "not valid" not in r.text and "not valid" not in c.get("/static/mir_dashboard.js").text
+    assert c.get("/mir/dashboard?f=%21%21bad").status_code == 200   # an unreadable sweep link still returns the page
+
+
+def test_every_asset_the_page_requests_is_served_and_no_favicon_404():
+    c = TestClient(sim_routes.make_app())
+    html = c.get("/mir/dashboard").text
+    srcs = re.findall(r'(?:src|href)="(/[^"]+)"', html)
+    assert "/static/sim_shell.js" in srcs and "/graph/datasets.js" in srcs
+    for u in srcs:
+        assert c.get(u).status_code == 200, u
+    assert c.get("/favicon.ico").status_code in (200, 204)
 
 
 def test_standalone_server_serves_the_evidence_and_its_lab_and_tower_links():
@@ -86,12 +105,12 @@ process.stdout.write(JSON.stringify({expr}));
     return json.loads(out.stdout)
 
 
-def _row(rid, pos, outcome, knock, agent="CO2", status="done", fan=True):
+def _row(rid, pos, outcome, knock, agent="CO2", status="done", fan=True, at=0.4, co2=0.05):
     ext = None if pos is None else {"position": pos, "agent": agent, "flow_l_s": 20, "start_s": 60, "duration_s": 20}
-    return {"id": rid, "status": status,
+    return {"id": rid, "label": f"{pos} spot", "status": status,
             "params": {"fan_on": fan, "ext": ext},
-            "metrics": {"outcome": outcome, "knockdown_pct": knock,
-                        "flame_base_min_o2": 0.096, "flame_base_max_agent": 0.4}}
+            "metrics": {"outcome": outcome, "knockdown_pct": knock, "crew_co2_excess": co2,
+                        "flame_base_min_o2": 0.096, "flame_base_max_agent": at}}
 
 
 ROWS = [
@@ -101,55 +120,85 @@ ROWS = [
     _row("c", "P4", "out", 0.95),
     _row("d", "P6", "reduced", 0.3),
     _row("e", "P2", "out", 0.99, status="running"),
+    _row("f", "P5", "none", 0.0, at=0.30),
+    _row("g", "P7", "none", 0.0, at=0.10),
+    _row("h", "P2", "none", 0.0, at=0.30, co2=0.02),
 ]
 
 
-@need_node
-def test_best_runs_are_done_extinguisher_runs_best_first():
-    ids = _node(f"D.bestRuns({json.dumps(ROWS)}, 3).map(r => r.id)")
-    assert ids == ["c", "b", "a"]
+def _html(d="", sel=None, rows=ROWS, ev="{flex, bass, saffire}", combos="[]"):
+    return _node(f"D.rowsHtml({json.dumps(rows)}, {ev}, '{d}', {json.dumps(sel)}, {combos})")
 
 
 @need_node
-def test_one_block_per_dataset_best_runs_are_model_rows_in_flex():
-    h = _node(f"D.blocksHtml(D.bestRuns({json.dumps(ROWS)}, 3), {{flex, bass, saffire}}, '')")
-    assert h.count('class="panel db-block"') == 3          # FLEX, BASS, Saffire: each once
-    assert h.count("/lab?d=psi-26#") == 18 and h.count("/lab?d=saffire#I-S1") == 1
-    assert h.count('class="run"') == 3                      # the three best runs, on top of the FLEX table
-    assert h.index("P4 (model)") < h.index("P3 (model)") < h.index("P1 (model)") < h.index("C04H101_20110817")
-    assert "/tower/PSI-69" in h and "/lab?d=psi-69#C04H101_20110817" in h
+def test_runs_rank_best_first_then_not_done_then_the_control_last():
+    ids = _node(f"D.rankRuns({json.dumps(ROWS)}).map(r => r.id)")
+    # outcome, then knock-down, then agent at the jet, then least crew CO2
+    assert ids == ["c", "b", "a", "d", "h", "f", "g", "e", "ext_control"]
+
+
+@need_node
+def test_default_factors_are_none_plus_p1_to_p7_at_the_fixed_settings():
+    f = _node("D.defaultFactors()")
+    assert f["ext_position"] == ["none"] + [f"P{i}" for i in range(1, 8)]
+    assert f["ext_agent"] == ["CO2"] and f["ext_flow_l_s"] == [20] and f["fan_on"] == [True]
+    assert f["hrr_kw"] == [20] and f["discharge_start_s"] == [60] and f["atmosphere"] == ["cabin"]
+
+
+@need_node
+def test_each_run_sits_beside_its_evidence_with_links():
+    h = _html()
+    assert h.count('class="db-run') == 9 and h.count('class="rk">1<') == 1
+    assert h.index('id="run-c"') < h.index('id="run-b"') < h.index('id="run-a"')    # best first
+    assert h.count("/lab?d=saffire#I-S1") == 7                      # every extinguisher run shows the fan tests (7 done runs)
+    assert "/tower/PSI-69" in h and "/lab?d=psi-69#C04H101_20110817" in h and "/lab?d=psi-26#" in h
+    assert 'class="db-run ctl"' in h and "reference run, no extinguisher" in h
+
+
+@need_node
+def test_bass_only_beside_jet_style_nozzle_spots():
+    for rid, pos in [("b", "P3"), ("c", "P4"), ("f", "P5")]:
+        card = _html(rows=[r for r in ROWS if r["id"] == rid])
+        assert card.count("/lab?d=psi-26#") == 18, pos
+    for rid in ("a", "d", "g"):                                      # P1, P6, P7
+        assert "/lab?d=psi-26#" not in _html(rows=[r for r in ROWS if r["id"] == rid])
+
+
+@need_node
+def test_flex_limit_is_drawn_as_a_line_against_the_runs_agent_at_the_flame():
+    card = _html(rows=[r for r in ROWS if r["id"] == "f"])          # P5, 30 % agent at the flame
+    assert card.count('<line ') == 2 and 'class="bar"' in card  # a dashed line per fuel and the run's bar
+    assert "heptane 20 %" in card and "methanol 36 %" in card and "30.0 %" in card
 
 
 @need_node
 @pytest.mark.parametrize("d,keep,drop", [
-    ("psi-69", "/tower/PSI-69", ["/lab?d=psi-26#", "/lab?d=saffire#"]),
-    ("psi-26", "/lab?d=psi-26#", ["/tower/PSI-69", "/lab?d=saffire#"]),
-    ("saffire", "/lab?d=saffire#", ["/tower/PSI-69", "/lab?d=psi-26#"]),
+    ("psi-69", "/lab?d=psi-69#", ["/lab?d=psi-26#", "/lab?d=saffire#"]),
+    ("psi-26", "/lab?d=psi-26#", ["/lab?d=psi-69#", "/lab?d=saffire#"]),
+    ("saffire", "/lab?d=saffire#", ["/lab?d=psi-69#", "/lab?d=psi-26#"]),
 ])
-def test_d_shows_only_that_dataset(d, keep, drop):
-    h = _node(f"D.blocksHtml(D.bestRuns({json.dumps(ROWS)}, 3), {{flex, bass, saffire}}, '{d}')")
-    assert h.count('class="panel db-block"') == 1 and keep in h
-    assert not any(x in h for x in drop)
+def test_d_shows_only_that_evidence(d, keep, drop):
+    h = _html(d)
+    assert keep in h and not any(x in h for x in drop)
 
 
 @need_node
-def test_no_d_or_unknown_d_shows_all_three():
-    for d in ("", "psi-99"):
-        h = _node(f"D.blocksHtml([], {{flex, bass, saffire}}, '{d}')")
-        assert h.count('class="panel db-block"') == 3
+def test_selected_run_is_highlighted_and_unknown_d_shows_everything():
+    assert 'class="db-run sel" id="run-b"' in _html(sel="b")
+    h = _html("psi-99")
+    assert "/lab?d=psi-69#" in h and "/lab?d=psi-26#" in h and "/lab?d=saffire#" in h
 
 
 @need_node
-def test_block_without_evidence_files_says_so():
-    h = _node(f"D.blocksHtml(D.bestRuns({json.dumps(ROWS)}, 1), {{}}, '')")
+def test_missing_combinations_and_runs_not_done_say_not_simulated_yet():
+    h = _html(combos='[{ext_position: "P2"}]')
+    assert h.count("not simulated yet") == 2                         # run "e" (running) and the missing combo
+
+
+@need_node
+def test_missing_evidence_files_say_so_instead_of_failing():
+    h = _html(rows=[r for r in ROWS if r["id"] == "b"], ev="{}")
     assert "FLEX data not available" in h and "BASS data not available" in h and "Saffire data not available" in h
-
-
-@need_node
-def test_no_per_run_tiles():
-    h = _node(f"D.blocksHtml(D.bestRuns({json.dumps(ROWS)}, 3), {{flex, bass, saffire}}, '')")
-    for gone in ("Knock-down", "Flame O", "mir-kv", "Sweep results"):
-        assert gone not in h
 
 
 @need_node
