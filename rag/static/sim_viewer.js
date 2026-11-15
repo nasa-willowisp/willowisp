@@ -2,10 +2,11 @@
 // postMessage API. No dependency on other sim modules. Contract: simulation/mir/library/README.md §5.
 //
 //   const v = SimViewer.mount(host, {scenario, q});   // host sets the size
-//   v.highlight("P4" | null); v.setPosition({u, v, w, aim}); v.setScenario(id | null); v.setQuantity("temp"|"smoke"|"both");
+//   v.highlight(positionId | null); v.setPosition({u, v, w, aim}); v.setScenario(id | null); v.setQuantity("temp"|"smoke"|"both");
 //   v.setCandidates([{id, u, v, w, aim, label}] | null, activeId);   // the agent's proposed nozzles in the 3D view; on("pickCandidate", fn(id))
 //   v.setJet({agent, flow} | null);   // the jet arrow at the nozzle: length by flow, colour by agent (null: the default arrow)
 //   v.setCoreHatch("open" | "closed" | null);   // the core-module hatch: outline, filled disc, or not drawn
+//   v.setAnnot({fan, start_s, soyuz});   // the agent view's labels: fan on/off, discharge start (s), Soyuz descent hatch "open"|"closed"
 //   v.setTime(t);   // seconds; the 3D view shows the nearest snapshot, kept for the next run; does not call on("time")
 //   v.has3d(id); v.status;   // "checking" | "missing" | "loading" | "ready"
 //   const off = v.on("ready" | "loaded" | "pick" | "missing" | "time", fn); v.destroy();
@@ -25,7 +26,7 @@
   function mount(host, opts) {
     opts = opts || {};
     const subs = {}; EVENTS.forEach(k => { subs[k] = []; });
-    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, jet: undefined, hatch: undefined, cands: undefined };
+    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, jet: undefined, hatch: undefined, cands: undefined, annot: undefined };
     let ready = null, frame = null, alive = true, status = "checking";
     if (opts.scenario !== undefined && opts.scenario !== null) want.scenario = String(opts.scenario);
     if (opts.q) want.q = opts.q;
@@ -63,6 +64,7 @@
       if (want.jet === undefined || !ready) return;
       send(want.jet ? { type: "mir:setJet", agent: want.jet.agent, flow: want.jet.flow } : { type: "mir:setJet", agent: null });
     }
+    function sendAnnot() { if (want.annot && ready) send(Object.assign({ type: "mir:setAnnot" }, want.annot)); }
     function sendHatch() { if (want.hatch !== undefined && ready) send({ type: "mir:setCoreHatch", state: want.hatch }); }
     function sendCands() { if (want.cands !== undefined && ready) send({ type: "mir:setCandidates", list: want.cands ? want.cands.list : null, active: want.cands ? want.cands.active : null }); }
     function sendTime() { if (typeof want.time === "number" && ready) send({ type: "mir:setTime", t: want.time }); }
@@ -78,7 +80,7 @@
           positions: Array.isArray(d.positions) ? d.positions.filter(s => typeof s === "string") : [],
         };
         status = "ready";
-        sendExt(); sendJet(); sendHatch(); sendQ(); sendScenario(); sendTime(); sendCands();
+        sendExt(); sendJet(); sendHatch(); sendAnnot(); sendQ(); sendScenario(); sendTime(); sendCands();
         emit("ready", { scenarios: ready.scenarios.slice(), positions: ready.positions.slice() });
       } else if (d.type === "mir:time") {
         if (typeof d.t === "number" && isFinite(d.t)) { want.time = d.t; emit("time", d.t); }
@@ -100,14 +102,20 @@
         "color:var(--muted,#868a96);font:500 13px/1.4 var(--sans,system-ui,sans-serif)", "3D view not available"));
       emit("missing");
     }
+    function viewerBg() {   // the host's --viewer-bg as "rrggbb", or ""
+      const bg = getComputedStyle(host).getPropertyValue("--viewer-bg").trim();
+      return /^#[0-9a-f]{6}$/i.test(bg) ? bg.slice(1) : "";
+    }
+    // the sim screens' theme toggle (sim_shell.js fires "sim-theme"): the scene takes the new background without a reload
+    function onTheme() { const bg = viewerBg(); if (bg) send({ type: "mir:setBg", bg }); }
     function showViewer() {
       if (!alive) return;
       status = "loading";
       const p = new URLSearchParams({ embed: "1" });
       if (want.q) p.set("q", want.q);
-      // the host page's --viewer-bg (the light sim screens) becomes the scene background; without it the viewer keeps its dark
-      const bg = getComputedStyle(host).getPropertyValue("--viewer-bg").trim();
-      if (/^#[0-9a-f]{6}$/i.test(bg)) p.set("bg", bg.slice(1));
+      // the host page's --viewer-bg (black space, or the light theme's grey) becomes the scene background; without it the viewer keeps its dark
+      const bg = viewerBg();
+      if (bg) p.set("bg", bg);
       frame = el("iframe", "position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--bg,#0b0c10)");
       frame.title = "Kvant-1 3D view";
       frame.src = "/mir/viewer/?" + p.toString();
@@ -115,6 +123,7 @@
     }
 
     window.addEventListener("message", onMessage);
+    window.addEventListener("sim-theme", onTheme);
     fetch("/api/sim/viewer", { headers: { Accept: "application/json" } })
       .then(r => (r.ok ? r.json() : null))
       .then(j => { if (j && j.built) showViewer(); else showMissing(); })
@@ -142,6 +151,14 @@
         want.jet = j && typeof j.agent === "string" && typeof j.flow === "number" && isFinite(j.flow) ? { agent: j.agent, flow: j.flow } : null;
         sendJet();
       },
+      setAnnot(o) {
+        if (!o || typeof o !== "object") return;
+        const a = {};
+        if (typeof o.fan === "boolean") a.fan = o.fan;
+        if (o.start_s === null || (typeof o.start_s === "number" && isFinite(o.start_s))) a.start_s = o.start_s;
+        if (o.soyuz === "open" || o.soyuz === "closed") a.soyuz = o.soyuz;
+        want.annot = a; sendAnnot();
+      },
       setCoreHatch(state) { want.hatch = state === "open" || state === "closed" ? state : null; sendHatch(); },
       setQuantity(q) { if (q === "temp" || q === "smoke" || q === "both") { want.q = q; sendQ(); } },
       setTime(t) { if (typeof t !== "number" || !isFinite(t)) return; want.time = t; sendTime(); },
@@ -154,6 +171,7 @@
       destroy() {
         alive = false;
         window.removeEventListener("message", onMessage);
+        window.removeEventListener("sim-theme", onTheme);
         EVENTS.forEach(k => { subs[k] = []; });
         if (box.parentNode) box.parentNode.removeChild(box);
         frame = null;

@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -48,7 +49,11 @@ ctx.globalThis = ctx; ctx.window = ctx; vm.createContext(ctx);
 for (const f of ['sim_state.js', 'sim_runcard.js', 'sim_workbench.js']) vm.runInContext(fs.readFileSync({json.dumps(str(STATIC))} + '/' + f, 'utf8'), ctx);
 process.stdout.write(JSON.stringify(ctx.SimWorkbench.chartSpecs({json.dumps(o)})));
 """
-    out = subprocess.run([NODE, "-e", src], capture_output=True, text=True, timeout=30)
+    # the script carries a run's series: from a file, since Windows caps a command line at 32 767 characters
+    with tempfile.TemporaryDirectory() as tmp:
+        js = Path(tmp) / "chart_specs.js"
+        js.write_text(src, encoding="utf-8")
+        out = subprocess.run([NODE, str(js)], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 

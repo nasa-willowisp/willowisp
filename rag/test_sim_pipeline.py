@@ -211,4 +211,4 @@ def test_sim_pages_are_black():
     css = (STATIC / "mir.css").read_text()
     block = css[css.index("html:has(> body > .sim-shell) {"):]
     block = block[:block.index("}")]
-    assert "color-scheme: dark" in block and "--bg: #050608" in block and "--viewer-bg: #050608" in block
+    assert "color-scheme: dark" in block and "--bg: #0b0c10" in block and "--viewer-bg: #000000" in block

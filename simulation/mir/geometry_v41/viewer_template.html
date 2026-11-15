@@ -205,6 +205,7 @@ html.embed main:has(.playbar:not([hidden])) .legend { bottom: calc(max(12px, env
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script id="scene-data" type="application/json">__SCENE__</script>
 <script id="param-data" type="application/json">__PARAMS__</script>
 <script id="cond-data" type="application/json">__COND__</script>
@@ -412,15 +413,87 @@ const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 // fit the whole scene (x from -4.3 to 9.1 m) to the current aspect
 const HOME = { dir: new THREE.Vector3(0.08, 0.42, 0.9).normalize(), target: new THREE.Vector3(2.45, -0.2, 0), span: 13.8 };
+// Reset view must land exactly: the damping keeps the last drag's spin going for a moment, which turned the camera
+// again right after it was placed. stopSpin() applies and drops that leftover motion first.
+function stopSpin() { const d = controls.enableDamping; controls.enableDamping = false; controls.update(); controls.enableDamping = d; }
 function home() {
+  stopSpin();
   const vh = THREE.MathUtils.degToRad(camera.fov);
   const hh = 2 * Math.atan(Math.tan(vh / 2) * camera.aspect);
   const d = Math.max((HOME.span / 2) / Math.tan(hh / 2), 4.5 / Math.tan(vh / 2)) * 1.02;
   camera.position.copy(HOME.target).addScaledVector(HOME.dir, d);
   controls.target.copy(HOME.target); controls.update();
 }
-scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.85));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 0.85); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(4, 8, 6); scene.add(sun);
+/* ---------- space look (embed on a dark bg=, the sim screens' default) ----------
+   Black space with a faint static starfield, no grid plate, the hull and equipment in greys under a key and two rim
+   lights; colour stays only on the data (flame, smoke / temperature contours, jet arrow, nozzle, hatch, boundary
+   markers). On a light bg= (the light theme) the sim team's colours, grid and lights come back.
+   parent -> viewer: mir:setBg {bg: "rrggbb"} switches it live (the sim screens' theme toggle; sim_viewer.js). */
+const rimA = new THREE.DirectionalLight(0xb8ccff, 0); rimA.position.set(-6, 3, -9); scene.add(rimA);
+const rimB = new THREE.DirectionalLight(0xffffff, 0); rimB.position.set(9, -3, -6); scene.add(rimB);
+const stars = (() => {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // fixed seed: the same sky every load
+  const N = 1600, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = 70 + rnd() * 40, s = Math.sqrt(1 - u * u);
+    pos[3 * i] = 2.45 + r * s * Math.cos(a); pos[3 * i + 1] = r * u; pos[3 * i + 2] = r * s * Math.sin(a);
+    const b = 0.18 + 0.62 * Math.pow(rnd(), 3), t = rnd();                // mostly faint, a few bright; a slight warm / cool tint
+    col[3 * i] = b * (t > 0.85 ? 1 : 0.9); col[3 * i + 1] = b * 0.93; col[3 * i + 2] = b * (t < 0.3 ? 1 : 0.88);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.5, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false }));
+  p.visible = false; p.renderOrder = -1; scene.add(p); return p;
+})();
+const SPACE_ISO = { smoke_dense: '#b4aa9c', smoke_haze: '#d9d3c9', hot_200c: '#ff5a26', warm_60c: '#ffb347', tracers: '#6fd0ff' };
+let spaceOn = false, spaceISO0 = null;
+function greyOf(hex) {   // a part's colour as a cool grey of about the same lightness (the shapes keep their contrast)
+  const c = new THREE.Color(hex), l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, v = 0.17 + 0.4 * l;
+  return new THREE.Color(v * 0.97, v * 0.99, v * 1.03);
+}
+function paintPart(mesh) {
+  const m = mesh.material; if (!m || !m.color) return;
+  if (m.userData.base === undefined) m.userData.base = m.color.getHex();
+  m.color.copy(spaceOn ? greyOf(m.userData.base) : new THREE.Color(m.userData.base));
+  mesh.children.forEach(e => { if (e.isLineSegments && e.material) {   // the shell's edge lines: brighter on black, so the outline reads
+    if (e.material.userData.base === undefined) e.material.userData.base = [e.material.color.getHex(), e.material.opacity];
+    e.material.color.set(spaceOn ? '#9aa6b0' : e.material.userData.base[0]); e.material.opacity = spaceOn ? 0.5 : e.material.userData.base[1];
+  } });
+}
+function paintSpace() {
+  hemi.intensity = spaceOn ? 0.42 : 0.85; hemi.groundColor.set(spaceOn ? 0x07090c : 0x445566);
+  sun.intensity = spaceOn ? 1.05 : 0.7; rimA.intensity = spaceOn ? 0.75 : 0; rimB.intensity = spaceOn ? 0.45 : 0;
+  stars.visible = spaceOn;
+  if (typeof grid !== 'undefined') grid.visible = !spaceOn;
+  Object.values(meshes).forEach(paintPart);
+  detail.children.forEach(paintPart);
+  if (!spaceISO0) spaceISO0 = Object.fromEntries(Object.keys(SPACE_ISO).map(k => [k, ISO_STYLE[k] && ISO_STYLE[k].color]));
+  Object.keys(SPACE_ISO).forEach(k => {
+    if (!ISO_STYLE[k]) return;
+    ISO_STYLE[k].color = spaceOn ? SPACE_ISO[k] : spaceISO0[k];
+    const m = FLOW.meshes[k]; if (m) m.material.color.set(ISO_STYLE[k].color);
+  });
+}
+function setBg(hex) {   // the bg= logic as a function: CSS colours, light / dark ink, then the scene
+  const de = document.documentElement, [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+  de.style.setProperty('--bg', '#' + hex); de.style.setProperty('--canvas', '#' + hex);
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 150;
+  de.classList.toggle('light', light); de.dataset.theme = light ? 'light' : 'dark';
+  spaceOn = !light; paintSpace();
+}
+// after the whole script has run (grid, ISO_STYLE, FLOW exist), before the first frame
+queueMicrotask(() => {
+  const add = detail.add.bind(detail);   // the Soyuz detail mesh arrives later (fetch): paint it as it is added
+  detail.add = (...o) => { const r = add(...o); o.forEach(paintPart); return r; };
+  if (EMBED) setBg(BG ? BG[1] : '0b0c10');   // embed without bg= is the site dark: space too
+});
+if (EMBED) window.addEventListener('message', e => {
+  if (e.source !== window.parent || e.origin !== location.origin) return;
+  const d = e.data;
+  if (d && d.type === 'mir:setBg' && typeof d.bg === 'string' && /^[0-9a-f]{6}$/i.test(d.bg)) setBg(d.bg);
+});
 
 // world (x, y, z) with z up  ->  three (x, z, -y)
 const W = (x, y, z) => new THREE.Vector3(x, z, -y);
@@ -554,10 +627,11 @@ function label(text, pos, cls) {
   el.parentElement.appendChild(d); labels.push({ d, pos, grp: cls }); return d;
 }
 label('TGK candle', jetO.clone(), bc);
-// extinguisher preset positions (display markers)
+// extinguisher preset positions (display markers). Not in the embed: the parent page treats the nozzle as a free point
+// (mir:setPosition + mir:setJet), so there are no preset spheres, P tags or picking there.
 const extMarks = new THREE.Group(); scene.add(extMarks);
 const extSph = {}, extTag = {}, extHits = [];
-if (PAR.extinguisher && PAR.extinguisher.presets) {
+if (PAR.extinguisher && PAR.extinguisher.presets && !EMBED) {
   const actId = CON.extinguisher && CON.extinguisher.position;
   const C = [mm(P.tgk_x.value), sgn * mm(P.eq_side_d.value - P.tgk_box_out.value), mm(P.tgk_z.value)];
   Object.entries(PAR.extinguisher.presets).forEach(([id, d]) => {
@@ -706,8 +780,12 @@ const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5
   // 3D marker: group origin at the nozzle tip, local +Y = aim
   const red = new THREE.MeshStandardMaterial({ color: '#c92a2a', roughness: 0.6, metalness: 0.1 });
   const marker = new THREE.Group(); scene.add(marker);
-  const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.45, 28), red); bottle.position.y = -(0.12 + 0.225);
-  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 20), red); nozzle.position.y = -0.06;
+  // a fixed automatic outlet (Goal A), not a hand-held bottle: a pipe feeding a discharge head with a red valve
+  const pipeM = new THREE.MeshStandardMaterial({ color: '#9aa3ab', roughness: 0.35, metalness: 0.7 });
+  const headM = new THREE.MeshStandardMaterial({ color: '#2b2f33', roughness: 0.5, metalness: 0.4 });
+  const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.45, 12), pipeM); bottle.position.y = -(0.12 + 0.225);
+  const valve = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), red); valve.position.y = -0.2; marker.add(valve);
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.025, 0.12, 20), headM); nozzle.position.y = -0.06;
   // the jet arrow: 0.5 m orange by default; mir:setJet makes its length follow the flow and its colour the agent
   const jetArr = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0), 0.5, 0xe8590c, 0.1, 0.06);
   marker.add(bottle, nozzle, jetArr);
@@ -1242,4 +1320,224 @@ requestAnimationFrame(flowTick);
 fsl.addEventListener('input', () => showFrame(+fsl.value, true));
 fplay.addEventListener('click', () => { FLOW.playing = !FLOW.playing; setPlayIcon(FLOW.playing); });
 loadIndex();
+
+/* ---------- agent view (embed only): what the agent proposes, and where, at a glance ----------
+   - framing on the Kvant-1 / Soyuz stretch the agent changes (core hatch x = -0.1 m to the Soyuz descent hatch x = 9.2 m);
+     the "Whole stack" chip goes back to the old full view
+   - x-ray hulls by default (nothing sliced; the Cutaway chip brings the sim team's cut view back)
+   - a floor ruler in metres from the core hatch (the frame the agent, the cards and the field maps use)
+   - from the nozzle: a dashed leader to the fire with the distance, a drop line to the surface below with the height,
+     and a callout with the agent, flow, aim and start time
+   - both hatches as doors (open: ring + leaf swung aside; closed: leaf in the opening) with their state
+   - the fan: label with on / off, its marker greyed when off
+   parent -> viewer: mir:setAnnot {fan: bool, start_s: number|null, soyuz: "open"|"closed"} (sim_viewer.js setAnnot) */
+const AV = (() => {
+  if (!EMBED) return null;
+  const G = new THREE.Group(); scene.add(G);
+  const info = { fan: true, start_s: null, soyuz: 'open', core: null, agent: null, flow: null, nozzleOn: false };
+  const ink = () => (spaceOn ? '#e6e9ee' : '#18222b'), dim = () => (spaceOn ? '#7d8792' : '#8b98a2');
+  const lineMat = (dashed) => dashed ? new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.08, gapSize: 0.06, transparent: true, opacity: 0.9 })
+    : new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+  const seg = (dashed) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), lineMat(dashed)); G.add(l); return l; };
+  const setSeg = (l, a, b) => { l.geometry.setFromPoints([a, b]); if (l.computeLineDistances) l.computeLineDistances(); };
+  const lab = (text, pos, cls) => { const d = label(text, pos, G); if (cls) d.dataset.av = cls; return labels[labels.length - 1]; };
+
+  // ---- framing
+  // HOME stays the whole stack; the agent framing (Reset view) fits its span with a lower minimum height
+  const AGENT = { dir: new THREE.Vector3(0.12, 0.5, 0.86).normalize(), target: W(4.6, 0, -0.1), span: 10.4 };
+  const wide = false;   // the "Whole station" view was dropped from the HUD (Main and run tabs); the framing stays the agent's
+  function agentHome() {
+    stopSpin();
+    const vh = THREE.MathUtils.degToRad(camera.fov), hh = 2 * Math.atan(Math.tan(vh / 2) * camera.aspect);
+    const d = Math.max((AGENT.span / 2) / Math.tan(hh / 2), 2.6 / Math.tan(vh / 2)) * 1.02;
+    camera.position.copy(AGENT.target).addScaledVector(AGENT.dir, d);
+    controls.target.copy(AGENT.target); controls.update();
+  }
+  const frameView = () => { if (el.clientWidth <= 0) return; agentHome(); };
+  const homeBtn = document.getElementById('home');
+  homeBtn.addEventListener('click', frameView);   // Reset view: back to the framing chosen (runs after the sim team's home())
+  let framed = false;   // framed once the pane has a real size (a hidden pane starts at 0)
+  new ResizeObserver(() => { if (!framed && el.clientWidth > 0) { framed = homed = true; frameView(); } }).observe(el);
+
+  // ---- x-ray hulls instead of the cutaway
+  const ROLE = Object.fromEntries(SCENE.parts.map(p => [p.name, p.role]));
+  const KEEP = n => /^TGK_/.test(n) || n === 'EXTINGUISHER' || ROLE[n] === 'gas';
+  function xr(mesh, op, edgeOp) {
+    const m = mesh.material; if (!m) return;
+    if (!m.userData.xr0) m.userData.xr0 = { transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite };
+    const o = m.userData.xr0;
+    if (op === null) Object.assign(m, o); else { m.transparent = true; m.opacity = op; m.depthWrite = false; }
+    m.needsUpdate = true;
+    mesh.children.forEach(e => { if (e.isLineSegments && e.material) {
+      if (e.material.userData.xr0 === undefined) e.material.userData.xr0 = e.material.opacity;
+      e.material.opacity = edgeOp === undefined || op === null ? e.material.userData.xr0 : edgeOp;
+    } });
+  }
+  function setXray(on) {
+    Object.entries(meshes).forEach(([n, mesh]) => {
+      if (KEEP(n)) return;
+      if (!on) xr(mesh, null); else if (ROLE[n] === 'shell') xr(mesh, 0.16, 0.6); else xr(mesh, 0.34);
+    });
+    detail.children.forEach(m => xr(m, on ? 0.34 : null));
+  }
+  const cutBtn = document.getElementById('cut');
+  cutaway = false; clip.constant = 100; cutBtn.setAttribute('aria-pressed', 'false');
+  cutBtn.addEventListener('click', () => setXray(!cutaway));   // after the sim team's handler has flipped cutaway
+  const addD = detail.add.bind(detail);   // the Soyuz detail mesh arrives later: x-ray it too
+  detail.add = (...o) => { const r = addD(...o); if (!cutaway) o.forEach(m => xr(m, 0.34)); return r; };
+  setXray(true);
+  open.material.opacity = 0.1;   // the open boundary at the Mir core end: a model condition, kept quiet
+
+  // ---- the rest of Mir around Kvant-1: the fly-in's station model (CC BY-NC 4.0, tashtego / Sketchfab), already placed in
+  // this frame (metres, three coords). Display only, never in the FDS model. Grey, and its near half cut away like the
+  // Cutaway (camera side, three z > 0), so Kvant-1's interior shows and the far half is the backdrop.
+  const station = { root: null, box: null, mats: [] };
+  const stClip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+  if (THREE.GLTFLoader) fetch('/api/mir/exterior.glb').then(r => (r.ok ? r.arrayBuffer() : null)).then(buf => {
+    if (!buf) return;
+    new THREE.GLTFLoader().parse(buf, '', gltf => {
+      const root = gltf.scene; station.root = root;
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        const old = Array.isArray(o.material) ? o.material[0] : o.material;
+        const dark = /panel|solar|array|batt/i.test((old && old.name) + ' ' + o.name);
+        const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0.05, side: THREE.DoubleSide, clippingPlanes: [stClip] });
+        m.userData.dark = dark; o.material = m; station.mats.push(m);
+        o.raycast = () => {};   // not a surface for the height leader or the ruler
+      });
+      scene.add(root);
+      station.box = new THREE.Box3().setFromObject(root);
+      const credit = document.createElement('span'); credit.id = 'station-credit';
+      credit.innerHTML = '<br>Station model (display only): <a href="https://sketchfab.com/3d-models/mir-station-with-soyuz-and-progress-docked-bd6ac084ae5645848a67597b17665579" target="_blank" rel="noopener">tashtego, Sketchfab</a>, CC BY-NC 4.0, modified';
+      const leg = document.getElementById('detail-credit').parentElement; leg.appendChild(credit); leg.style.display = 'block';
+      update(); if (wide) frameView();
+    }, () => {});
+  }).catch(() => {});
+
+  // ---- the surface below a point (floor, equipment, hull): a ray straight down through the parts
+  const ray = new THREE.Raycaster(), DOWN = new THREE.Vector3(0, -1, 0);
+  const solids = Object.entries(meshes).filter(([n]) => ROLE[n] !== 'gas' && n !== 'EXTINGUISHER').map(([, m]) => m);
+  function below(p) {
+    ray.set(p, DOWN); ray.far = 4;
+    const h = ray.intersectObjects(solids, false)[0];
+    return h ? { point: h.point, name: Object.keys(meshes).find(k => meshes[k] === h.object) } : null;
+  }
+
+  // ---- floor ruler, 0 m at the core hatch
+  const ruler = new THREE.Group(); G.add(ruler);
+  const rulerPts = [];
+  for (let x = -0.1; x <= 9.21; x += 0.1) { const b = below(W(x, 0, 0)); if (b) rulerPts.push(b.point.clone().add(new THREE.Vector3(0, 0.012, 0))); }
+  const rulerLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(rulerPts), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+  ruler.add(rulerLine);
+  const ticks = [];
+  for (let x = 0; x <= 9; x++) {
+    const b = below(W(x, 0, 0)); if (!b) continue;
+    const y0 = b.point.y + 0.012, t = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y0, -0.14), new THREE.Vector3(x, y0, 0.14)]),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+    ruler.add(t); ticks.push(t);
+    lab(x + ' m', new THREE.Vector3(x, y0, 0.3), 'tick');
+  }
+
+  // ---- doors: a ring in the opening and a leaf, in it (closed) or swung aside on a hinge (open)
+  function door(x0, r, name, dx) {   // dx: the label's shift along x, inward from the frame's edge
+    const g = new THREE.Group(); G.add(g);
+    const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 64 }, (_, i) => { const a = i / 64 * Math.PI * 2; return W(x0, r * Math.cos(a), r * Math.sin(a)); })),
+      new THREE.LineBasicMaterial({ color: 0xffffff })); g.add(ring);
+    const hinge = new THREE.Group(); hinge.position.copy(W(x0, r, 0)); g.add(hinge);
+    const leaf = new THREE.Mesh(new THREE.CircleGeometry(r * 0.97, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+    leaf.rotation.y = Math.PI / 2; leaf.position.set(0, 0, r); hinge.add(leaf);
+    const l = lab(name, W(x0 + dx, 0, r + 0.6), 'door');
+    return (state) => {
+      const closed = state === 'closed', col = closed ? '#ff7a3d' : '#4cd08a';
+      ring.material.color.set(col); leaf.material.color.set(col); leaf.material.opacity = closed ? 0.85 : 0.35;
+      hinge.rotation.y = closed ? 0 : -1.25;
+      l.d.textContent = name + ' \u00b7 ' + (closed ? 'closed' : 'open');
+      l.d.style.borderLeft = '3px solid ' + col;
+    };
+  }
+  const coreDoor = door(-0.1, 0.4, 'Core hatch', 0.45);
+  const dmX = (CON.boundaries.soyuz_dm_hatch && CON.boundaries.soyuz_dm_hatch.closed_plate_x_m) || 9.2;
+  const soyuzDoor = door(dmX, 0.35, 'Soyuz hatch', -0.8);
+  ON_MSG['mir:setCoreHatch'] = d => { if (d.state === null || d.state === 'open' || d.state === 'closed') { info.core = d.state; update(); } };
+
+  // ---- fan
+  const fanArrows = bc.children.filter(o => o.type === 'ArrowHelper' && Math.abs(o.position.x - fan.position.x) < 0.05);
+  const fanCol0 = fan.material.color.getHex();
+  const fanLab = lab('Fan', fan.position.clone().add(new THREE.Vector3(0.55, -0.4, 0)), 'fan');
+
+  // ---- nozzle: leaders and callout
+  const toFire = seg(true), drop = seg(true);
+  const foot = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.08, 28), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+  foot.rotation.x = -Math.PI / 2; G.add(foot);
+  const distLab = lab('', new THREE.Vector3(), 'lead'), hLab = lab('', new THREE.Vector3(), 'lead'), callout = lab('', new THREE.Vector3(), 'callout');
+  callout.d.style.whiteSpace = 'pre'; callout.d.style.textAlign = 'center';
+  const fireLab = labels.find(l => l.d.textContent === 'TGK candle'); if (fireLab) fireLab.d.textContent = 'Fire (O\u2082 candle)';
+  const AG = { CO2: 'CO\u2082', N2: 'N\u2082', He: 'He', Ar: 'Ar', SF6: 'SF\u2086' };
+  const AIMW = { '+x': 'toward Soyuz', '-x': 'toward the core hatch', '+y': 'toward the left wall', '-y': 'toward the right wall', '+z': 'up', '-z': 'down' };
+  const nozzleEls = [toFire, drop, foot];
+  let narrow = false;   // a narrow pane (the run view's 3D beside the field maps): fewer labels, see below
+  const leadVis = { get visible() { return !narrow && !wide; } };   // wide: the whole-station view, too small for them
+  function update() {
+    coreDoor(info.core === 'closed' ? 'closed' : 'open'); soyuzDoor(info.soyuz === 'closed' ? 'closed' : 'open');
+    fan.material.color.set(info.fan ? fanCol0 : 0x5f6873); fanArrows.forEach(a => { a.visible = info.fan; });
+    fanLab.d.textContent = 'Fan \u00b7 ' + (info.fan ? 'on' : 'off');
+    [rulerLine, ...ticks].forEach(t => t.material.color.set(dim()));
+    station.mats.forEach(m => m.color.set(m.userData.dark ? (spaceOn ? 0x0f1114 : 0x7d858c) : (spaceOn ? 0x16191d : 0xc4cacf)));   // a backdrop: darker than Kvant-1
+    [toFire, drop, foot].forEach(o => o.material.color.set(ink()));
+    const X = window.__ext, on = info.nozzleOn && X;
+    nozzleEls.forEach(o => { o.visible = !!on; });
+    [distLab, hLab].forEach(l => { l.grp = on ? leadVis : { visible: false }; }); callout.grp = on ? G : { visible: false };
+    if (!on) return;
+    const r = X.evaluate(X.state.uvw, X.state.aim), p = W(...r.pos);
+    setSeg(toFire, p, jetO);
+    const dist = p.distanceTo(jetO);
+    distLab.pos.copy(p).lerp(jetO, 0.35); distLab.d.textContent = dist.toFixed(1) + ' m to fire';
+    const b = below(p);
+    if (b) {
+      setSeg(drop, p, b.point); foot.position.copy(b.point).add(new THREE.Vector3(0, 0.01, 0));
+      const onFloor = /FLOOR|HULL|INTERIOR/.test(b.name || '');
+      hLab.pos.copy(p).lerp(b.point, 0.5); hLab.d.textContent = (p.y - b.point.y).toFixed(1) + ' m above ' + (onFloor ? 'floor' : 'equipment');
+    } else { drop.visible = foot.visible = false; hLab.grp = { visible: false }; }
+    callout.pos.copy(p).add(new THREE.Vector3(0, 0.6, 0));
+    if (narrow || wide) { callout.d.textContent = 'Nozzle' + (info.agent ? ' \u00b7 ' + (AG[info.agent] || info.agent) + (info.flow ? ' ' + info.flow + ' L/s' : '') : ''); return; }
+    const aim = (r.ax[1] > 0 ? '+' : '-') + 'xyz'[r.ax[0]];
+    const bits = ['Nozzle'];
+    if (info.agent) bits.push((AG[info.agent] || info.agent) + (info.flow ? ' ' + info.flow + ' L/s' : ''));
+    if (typeof info.start_s === 'number') bits.push('from ' + info.start_s + ' s');
+    callout.d.textContent = bits.join(' \u00b7 ') + '\naim ' + aim.replace('-', '\u2212') + ', ' + AIMW[aim];
+  }
+  // follow the nozzle and the jet the parent sets (window.__ext is the extinguisher model above)
+  const X = window.__ext;
+  if (X) {
+    const wrap = (k, f) => { const o = X[k]; X[k] = (...a) => { const v = o(...a); f(a); update(); return v; }; };
+    wrap('set', () => {}); wrap('on', () => { info.nozzleOn = true; }); wrap('off', () => { info.nozzleOn = false; });
+    wrap('jet', ([j]) => { info.agent = j ? j.agent : null; info.flow = j ? j.flow : null; });
+  }
+  window.addEventListener('message', e => {
+    if (e.source !== window.parent || e.origin !== location.origin) return;
+    const d = e.data; if (!d || typeof d !== 'object') return;
+    if (d.type === 'mir:setAnnot') {
+      if (typeof d.fan === 'boolean') info.fan = d.fan;
+      if (d.start_s === null || (typeof d.start_s === 'number' && isFinite(d.start_s))) info.start_s = d.start_s;
+      if (d.soyuz === 'open' || d.soyuz === 'closed') info.soyuz = d.soyuz;
+      update();
+    } else if (d.type === 'mir:setBg') update();   // the overlay ink follows the theme
+  });
+  // labels: the parts' names step back so the agent's labels lead
+  // a narrow pane (the run view's 3D beside the field maps): only the agent's own labels and every other ruler mark
+  const unlessNarrow = (g0) => ({ get visible() { return !narrow && !wide && (!g0 || g0.visible); } });
+  new ResizeObserver(() => { const n = el.clientWidth > 0 && el.clientWidth < 560; if (n !== narrow) { narrow = n; update(); } }).observe(el);
+  labels.forEach(l => {
+    if (l.d.dataset.av !== 'tick' || l.d.textContent === '0 m') return;
+    l.grp = /^[2468] m$/.test(l.d.textContent) ? { get visible() { return !wide; } } : unlessNarrow(l.grp);
+  });
+  labels.forEach(l => {
+    if (l.d.dataset.av || l.grp === G) return;
+    // said again by the agent view (the fan, the Soyuz hatch door): hidden here
+    if (/^vent duct$|^descent module \(hatch/.test(l.d.textContent)) { l.grp = { visible: false }; return; }
+    l.d.style.opacity = '0.6'; l.grp = unlessNarrow(l.grp);
+  });
+  queueMicrotask(() => { if (!framed && el.clientWidth > 0) { framed = homed = true; frameView(); } update(); });   // homed: the sim team's observer then leaves the camera alone
+  return { update, info };
+})();
 </script>

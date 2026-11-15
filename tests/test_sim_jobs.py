@@ -83,7 +83,7 @@ def wait(client, jid, states, timeout=30):
 
 
 def test_exact_match_is_reused_without_fds(env):
-    r = env.post("/api/mir/jobs", json={"edits": {"nozzle": {"spot": "P5"}, "agent": "CO2", "flow_l_s": 20}})
+    r = env.post("/api/mir/jobs", json={"edits": {"nozzle": {"xyz": [3.3, 0.95, -0.95], "aim": "-x"}, "agent": "CO2", "flow_l_s": 20}})
     assert r.status_code == 200
     j = r.json()
     assert (j["status"], j["reused"], j["library_run"], j["progress"]) == ("done", True, "ga_P5_CO2_q20", 1.0)

@@ -9,22 +9,27 @@
   --reduced: #ffc65c;                                             /* outcome: reduced */
 }
 
-/* Sim screens (pages that mount SimShell): the plan artifact's light palette and type (design/visual-spec.md).
+/* Sim screens (pages that mount SimShell): dark "space" palette by default, the colours of the team's /mir Main
+   (ww.css dark tokens plus rag/static/mir/main.css: ember accent, O2 blue, amber for "nearest / not simulated"), with the
+   plan's type; the 3D scene is pure black (space). The plan artifact's light palette (design/visual-spec.md) stays behind
+   the top bar's theme toggle (html[data-sim-theme="light"], set by sim_shell.js, kept in localStorage "sim-theme").
    Scoped to the page, so dialogs and bars added inside or beside the shell inherit it; other pages keep ww.css.
-   Plan names: --bg, --paper (= --panel), --ink, --muted, --line, --soft, --ember (= --accent, --fire), --o2 (= --agent). */
+   Plan names: --bg, --paper (= --panel), --ink, --muted, --line, --soft, --ember (= --accent, --fire), --o2 (= --agent).
+   --ink-hover is the hover of an ink-filled control (Run, the chat's send); --edge outlines a section. */
 html:has(> body > .sim-shell) {   /* on the root, so scripts reading documentElement's tokens (Plotly in mir_doe.js) get them too */
-  color-scheme: dark;   /* the sim screens are black (owner's request, 2026-11-15): page, panels, chat and the 3D scene */
-  --bg: #050608; --paper: #101217; --panel: #101217; --soft: #1b1e25; --sunk: #0b0d11;
-  --ink: #eceef2; --ink-2: #c6cad3; --muted: #8b919e; --faint: #5e6470;
-  --line: #242832; --line-2: #2e333e; --grid: #1c2028;
-  --ember: #ff8a4c; --ember-soft: #351a0d;
-  --accent: #ff8a4c; --accent-soft: #351a0d; --accent-line: #6b3519;
+  color-scheme: dark;
+  --bg: #0b0c10; --paper: #13161d; --panel: #13161d; --soft: #1d2029; --sunk: #191c25;
+  --edge: #2e3340;                                                 /* the outline of a section (panel), a step above --line-2 */
+  --ink: #eceef2; --ink-2: #b9bcc6; --muted: #868a96; --faint: #5d616d; --ink-hover: #ffffff;
+  --line: #20232c; --line-2: #2c303b; --grid: #262932;
+  --ember: #ff9a4d; --ember-soft: #2a170c;
+  --accent: #ff9a4d; --accent-soft: #2a170c; --accent-line: #6b3a1c;
   --fire: #ff7a3d; --fire-soft: #3a1d10; --fire-line: #6b3218;
-  --o2: #5cb4ff; --o2-soft: #0f2639;
-  --agent: #5cc8ff; --agent-soft: #10283a; --agent-line: #1f4a66;
-  --ok: #4cd08a; --ok-soft: #0f2a1c; --warn: #ffc65c; --warn-soft: #33280f; --reduced: #ffc65c;
-  --series-1: #5cb4ff; --series-2: #ff7a3d; --series-3: #4cd08a; --neutral: #8b919e;
-  --viewer-bg: #050608;                                            /* the 3D scene (sim_viewer.js passes it as ?bg=) */
+  --o2: #58b4e6; --o2-soft: #234a63;
+  --agent: #58b4e6; --agent-soft: #10283a; --agent-line: #1f4a66;
+  --ok: #4cc79a; --ok-soft: #10261d; --warn: #e3b04f; --warn-soft: #2a2110; --reduced: #e3b04f;
+  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --neutral: #8f8e88;
+  --viewer-bg: #000000;                                            /* the 3D scene: space (sim_viewer.js passes it as ?bg=) */
   --shadow: none;
   --radius: 8px; --r-ctl: 6px;
   --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
@@ -32,15 +37,31 @@ html:has(> body > .sim-shell) {   /* on the root, so scripts reading documentEle
   --display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif;
   background: var(--bg);
 }
+html[data-sim-theme="light"]:has(> body > .sim-shell) {   /* the sim team's light plan palette (commit 4c9cdf8) */
+  color-scheme: light;
+  --bg: #f3f5f6; --paper: #ffffff; --panel: #ffffff; --soft: #e6ebee; --sunk: #f3f5f6;
+  --ink: #18222b; --ink-2: #3a4651; --muted: #5a6873; --faint: #8b98a2;
+  --line: #c9d2d8; --line-2: #c9d2d8; --grid: #e6ebee;
+  --edge: #b7c2ca;
+  --ink-hover: #2c3a46;
+  --ember: #c8501e; --ember-soft: #f6e1d6;
+  --accent: #c8501e; --accent-soft: #f6e1d6; --accent-line: #e2a98f;
+  --fire: #c8501e; --fire-soft: #f6e1d6; --fire-line: #e2a98f;
+  --o2: #2a64a0; --o2-soft: #dce8f4;
+  --agent: #2a64a0; --agent-soft: #dce8f4; --agent-line: #9fbcdc;
+  --ok: #2e7d5b; --ok-soft: #ddefe6; --warn: #a66a00; --warn-soft: #f5e9cf; --reduced: #a66a00;
+  --series-1: #2a64a0; --series-2: #c8501e; --series-3: #2e7d5b; --neutral: #5a6873;
+  --viewer-bg: #e6ebee;
+}
 body:has(> .sim-shell) { background: var(--bg); color: var(--ink); font-family: var(--sans); font-feature-settings: normal; }
-body:has(> .sim-shell) .panel { border-radius: var(--radius); border-color: var(--line); background: var(--panel); box-shadow: none; }
+body:has(> .sim-shell) .panel { border-radius: var(--radius); border-color: var(--edge); background: var(--panel); box-shadow: none; }
 body:has(> .sim-shell) .btn { font: 500 12px/1.4 var(--mono); border-radius: var(--r-ctl); background: transparent; }
 body:has(> .sim-shell) :focus-visible { outline: 2px solid var(--o2); outline-offset: 2px; }
-/* controls on the light frame: no glow, ink for the primary action, ink fill for a chosen chip */
+/* controls: no glow, ink for the primary action, ink fill for a chosen chip (as /mir's .run-btn and .lv.on) */
 body:has(> .sim-shell) .mir-btn { background: var(--paper); border-color: var(--line); }
 body:has(> .sim-shell) .mir-btn:hover:not([disabled]) { border-color: var(--muted); }
 body:has(> .sim-shell) .mir-btn.primary, body:has(> .sim-shell) .mir-btn.fire { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-body:has(> .sim-shell) .mir-btn.primary:hover:not([disabled]), body:has(> .sim-shell) .mir-btn.fire:hover:not([disabled]) { background: var(--ink-2); border-color: var(--ink-2); }
+body:has(> .sim-shell) .mir-btn.primary:hover:not([disabled]), body:has(> .sim-shell) .mir-btn.fire:hover:not([disabled]) { background: var(--ink-hover); border-color: var(--ink-hover); }
 body:has(> .sim-shell) .mir-chip { border-color: var(--line); color: var(--ink-2); }
 body:has(> .sim-shell) .mir-chip[aria-pressed="true"], body:has(> .sim-shell) .mir-chip.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 body:has(> .sim-shell) .mir-chip.agent[aria-pressed="true"] { background: var(--o2); border-color: var(--o2); color: var(--paper); }
@@ -173,12 +194,17 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-top .sim-title { font: 600 17px/1 var(--display, var(--sans)); letter-spacing: -.01em; color: var(--ink); padding-left: 2px; }
 .sim-top .env { font: 500 11.5px/1.4 var(--mono); color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 11px; background: var(--panel); }
 .sim-top .end { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+/* dark / light toggle (sim_shell.js) */
+.sim-top .sim-theme { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: 1px solid var(--line-2); border-radius: 999px; background: var(--panel); color: var(--ink-2); font: 15px/1 var(--sans); cursor: pointer;
+  transition: border-color .15s, color .15s; }
+.sim-top .sim-theme:hover { border-color: var(--muted); color: var(--ink); }
 
 .sim-left { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .sim-runbox { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .sim-runbox .mir-btn.fire { height: 34px; padding: 0 12px; justify-content: center; width: 100%; border-radius: var(--r-ctl, 6px);
   background: var(--ink); border-color: var(--ink); color: var(--paper); font: 600 13px/1 var(--mono); letter-spacing: .02em; }
-.sim-runbox .mir-btn.fire:hover:not([disabled]) { background: var(--ink-2); border-color: var(--ink-2); }
+.sim-runbox .mir-btn.fire:hover:not([disabled]) { background: var(--ink-hover); border-color: var(--ink-hover); }
 .sim-runbox .mir-btn.fire:active:not([disabled]) { transform: translateY(1px); }
 .sim-mode { display: flex; flex-direction: column; gap: 4px; font: 500 11.5px/1.4 var(--mono); color: var(--ink-2); }
 .sim-mode label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
@@ -201,24 +227,53 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-sep::after { content: "saved runs"; order: -1; font: 500 11px/1 var(--mono); letter-spacing: .02em; color: var(--muted); }
 .sim-sep::before { content: ""; flex: 1; height: 1px; background: var(--line); }
 
-/* « folds the left column to a rail (sim_shell.js): ▶ Run, ⌂ Main, a dot per run still going, » at the foot */
+/* the Run box's top row, as on /mir: ◷ History (opens the drawer) and « (folds the left column to a rail: » at the top,
+   ▶ Run, ⌂ Main, ◷ History, a dot per run still going) */
 .sim-runbox { position: relative; }
-.sim-fold { position: absolute; top: 7px; right: 7px; z-index: 1; width: 22px; height: 22px; padding: 0; display: grid; place-items: center;
-  border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); font: 600 14px/1 var(--mono); cursor: pointer;
-  transition: background-color .15s, color .15s; }
-.sim-fold:hover { background: var(--sunk); color: var(--ink); }
+.sim-rowtop { display: flex; gap: 6px; align-items: center; }
+.sim-hist, .sim-fold { height: 28px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); color: var(--ink-2);
+  font: 400 12.5px/1 var(--mono); cursor: pointer; transition: border-color .15s, color .15s; }
+.sim-hist { flex: 1; min-width: 0; padding: 0 8px; text-align: left; }
+.sim-fold { flex: none; width: 28px; padding: 0; display: grid; place-items: center; font-weight: 600; font-size: 14px; }
+.sim-hist:hover, .sim-fold:hover { color: var(--ink); border-color: var(--faint); }
+.sim-hist:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* History drawer (sim_shell.js), as /mir's: over the left column, a scrim over the rest */
+.sim-scrim { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, .45); }
+.sim-scrim[hidden], .sim-drawer[hidden] { display: none; }
+.sim-drawer { position: fixed; z-index: 31; left: 0; top: 48px; bottom: 0; width: 300px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; background: var(--panel); border-right: 1px solid var(--line-2); box-shadow: 10px 0 30px rgba(0, 0, 0, .35); }
+.sim-drawer .dh { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.sim-drawer .dh .x { margin-left: auto; width: 26px; height: 24px; border: 1px solid var(--line-2); border-radius: 5px; background: none; color: var(--ink-2); cursor: pointer; }
+.sim-drawer .dh .x:hover { color: var(--ink); border-color: var(--faint); }
+.sim-drawer .new { padding: 6px; border: 1px solid var(--ink); border-radius: 6px; background: var(--ink); color: var(--bg); font-weight: 600; font-size: 12.5px; text-align: center; text-decoration: none; }
+.sim-drawer .new:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
+.sim-drawer .filters { display: flex; gap: 4px; }
+.sim-drawer .filters button { padding: 2px 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--sunk); color: var(--muted); font: 11.5px var(--mono); cursor: pointer; }
+.sim-drawer .filters button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.sim-drawer .hlist { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; scrollbar-width: thin; }
+.sim-drawer .day { margin: 8px 0 2px; font: 500 10.5px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.sim-drawer .empty { padding: 10px 2px; font: 12px var(--mono); color: var(--muted); }
+.sim-drawer .hitem { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 4px 6px; align-items: center; padding: 5px 7px; border: 1px solid transparent; border-radius: 6px;
+  background: none; color: var(--ink-2); font: 12.5px var(--mono); text-align: left; text-decoration: none; cursor: pointer; }
+.sim-drawer .hitem:hover { background: var(--sunk); border-color: var(--line); color: var(--ink); }
+.sim-drawer .hitem .ic { color: var(--muted); } .sim-drawer .hitem .ic.r { color: var(--accent); }
+.sim-drawer .hitem .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sim-drawer .hitem .bar { grid-column: 2; height: 3px; border-radius: 2px; background: var(--sunk); }
+.sim-drawer .hitem .bar i { display: block; height: 100%; background: var(--accent); }
+.sim-drawer .dfoot { padding-top: 8px; border-top: 1px solid var(--line); font: 11px var(--mono); color: var(--muted); }
 .sim-fold:focus-visible, .sim-rail-btn:focus-visible, .sim-rail-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sim-rail { display: none; }
 .sim-shell.left-folded { --sim-left: 44px; }
 .sim-shell.left-folded .sim-left > :not(.sim-rail) { display: none; }
-.sim-shell.left-folded .sim-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; flex: 1; padding: 7px 0 8px; }
+.sim-shell.left-folded .sim-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; flex: 1; padding: 12px 0 8px; }
 .sim-rail-btn { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-ctl, 6px);
   background: var(--paper); color: var(--ink-2); font: 500 14px/1 var(--mono); cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
 .sim-rail-btn:hover { border-color: var(--muted); color: var(--ink); }
 .sim-rail-btn.run { background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 11px; }
-.sim-rail-btn.run:hover { background: var(--ink-2); border-color: var(--ink-2); color: var(--paper); }
+.sim-rail-btn.run:hover { background: var(--ink-hover); border-color: var(--ink-hover); color: var(--paper); }
 .sim-rail-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
-.sim-rail-btn.sim-unfold { height: 22px; margin-bottom: 2px; border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
+.sim-rail-btn.sim-unfold { height: 28px; margin-bottom: 2px; border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
 .sim-rail-btn.sim-unfold:hover { background: var(--sunk); color: var(--ink); }
 .sim-rail-dots { display: flex; flex-direction: column; align-items: center; gap: 7px; padding-top: 4px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .sim-rail-dot { flex: none; width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); cursor: pointer; }
@@ -343,7 +398,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-chat .mqa-ans strong { font-weight: 600; }
 .sim-chat .mqa-cite { border-radius: 999px; padding: 0 6px; }
 .sim-chat .mqa-explore { border-radius: var(--r-ctl, 6px); border-color: var(--ink); background: var(--ink); color: var(--paper); font: 600 12px/1.5 var(--mono); padding: 5px 12px; }
-.sim-chat .mqa-explore:hover { background: var(--ink-2); border-color: var(--ink-2); }
+.sim-chat .mqa-explore:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
 .sim-chat .mqa-err { border-left: 2px solid var(--warn); padding: 2px 0 2px 10px; font-size: 13px; }
 .sim-chat .mqa-foot { padding: 10px 14px 14px; gap: 8px; }
 .sim-chat .mqa-ctx { font-size: 11px; color: var(--ink-2); }
@@ -353,7 +408,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-chat .mqa-form textarea { font: 400 13px/1.45 var(--mono); }
 .sim-chat .mqa-form textarea::placeholder { color: var(--faint); }
 .sim-chat .mqa-btn { background: var(--ink); border-color: var(--ink); color: var(--paper); width: 30px; height: 30px; }
-.sim-chat .mqa-btn:hover { background: var(--ink-2); border-color: var(--ink-2); }
+.sim-chat .mqa-btn:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
 .sim-chat .mqa-btn:disabled { opacity: .4; }
 
 @media (max-width: 960px) {   /* chat drops under the centre; the page scrolls */

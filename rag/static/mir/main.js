@@ -19,33 +19,52 @@
   const COLORS = ["var(--accent)", "#58b4e6", "#4cc79a", "#d7b4ff"];
 
   // Goal A (rag/goal_a.py): discharge is continuous from ignition; the KPI targets are the user's, pass / fail is the server's.
-  const S = { lib: null, store: null, setup: { spot: "P2", agent: "CO2", flow: 20, fan: true, hatch: "open", fire: 20, discharge: "continuous", nozzle: null }, cands: [], candSrc: "", candNote: "",
+  const START_POINT = { xyz: [2.1, 0.95, -0.95], aim: "+x", label: "start point", source: "default" };   // the nozzle when the page loads: a free point, not a preset
+  const S = { lib: null, store: null, legacy: {}, setup: { nozzle: { ...START_POINT, xyz: [...START_POINT.xyz] }, agent: "CO2", flow: 20, fan: true, hatch: "open", fire: 20, discharge: "continuous" },
     jobs: {}, kpiTable: null, check: null,
     view: { kind: "main", id: null }, scene: null, res: null, map: null, loading: {}, series: [], plot: { y: 0 }, swMode: "charts", sweepMetric: "agent_at_jet",
     cmpPick: null, lastBest: {}, busy: false, flex: null, plotX: "time" };
 
   // ---------------------------------------------------------------- library helpers (mirror of rag/mir_routes.py)
-  const distance = (a, b) => {
-    let d = 0;
-    if ((a.spot || null) !== (b.spot || null)) d += 10;
-    if (a.spot && b.spot) { if (a.agent !== b.agent) d += 3; d += Math.abs(Math.log2((a.flow || 20) / (b.flow || 20))); if ((a.discharge || "standard") !== (b.discharge || "standard")) d += 1; }
+  // The nozzle is a point {xyz, aim}. A library run matches a setup when its `point` (new field on each library run; null = no discharge)
+  // is within NEAR_M of the nozzle with the same aim and agent / flow / fan / hatch / fire / discharge are equal.
+  const NEAR_M = 0.35;
+  const xyzTxt = (xyz) => `(${xyz.map((v) => (+v).toFixed(2)).join(", ")})`;
+  const aimOf = (n) => (n && n.aim && n.aim !== "auto" ? n.aim : null);
+  const nozTxt = (n) => `${xyzTxt(n.xyz)}${aimOf(n) ? " " + aimOf(n) : ""}`;
+  const pointOf = (s) => (s && s.nozzle && s.nozzle.xyz ? { xyz: s.nozzle.xyz, aim: aimOf(s.nozzle) } : null);
+  const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const samePoint = (a, b) => (!a && !b) || (!!a && !!b && a.aim === b.aim && dist3(a.xyz, b.xyz) <= NEAR_M + 1e-9);
+  // a library run in the page's setup shape: its point becomes the nozzle
+  const lsetup = (r) => { const { spot, ...rest } = r.setup || {}; return { ...rest, nozzle: r.point && r.point.xyz ? { xyz: r.point.xyz, aim: r.point.aim } : null }; };
+  const distance = (a, b) => {   // 0 = the library run matches the setup; larger = further away
+    let d = 0; const pa = pointOf(a), pb = pointOf(b);
+    if (!pa !== !pb) d += 10;
+    else if (pa) { const m = dist3(pa.xyz, pb.xyz); if (pa.aim !== pb.aim) d += 1.5; if (m > NEAR_M + 1e-9) d += 1 + m;
+      if (a.agent !== b.agent) d += 3; d += Math.abs(Math.log2((a.flow || 20) / (b.flow || 20))); if ((a.discharge || "standard") !== (b.discharge || "standard")) d += 1; }
     if (!!(a.fan ?? true) !== !!(b.fan ?? true)) d += 2;
     if ((a.hatch || "open") !== (b.hatch || "open")) d += 2;
     if ((a.fire || 20) !== (b.fire || 20)) d += 1;
     return d;
   };
-  const nearest = (setup) => { let best = null, bd = Infinity; for (const r of S.lib.runs) { const d = distance(setup, r.setup); if (d < bd) { best = r; bd = d; } } return { run: best, d: bd }; };
+  const nearest = (setup) => { let best = null, bd = Infinity; for (const r of S.lib.runs) { const d = distance(setup, lsetup(r)); if (d < bd) { best = r; bd = d; } } return { run: best, d: bd }; };
   const libRun = (id) => S.lib.runs.find((r) => r.id === id);
-  const xyzTxt = (xyz) => `(${xyz.map((v) => (+v).toFixed(2)).join(", ")})`;
-  // Goal A runs (FDS jobs) carry the normalised setup {nozzle, agent, flow_l_s, start_s, mode, ...}: map it to the page's shape
-  const pageSetup = (s) => !s || !s.mode || "spot" in s ? s : { spot: s.nozzle ? (s.nozzle.spot || "xyz") : null, agent: s.agent, flow: s.flow_l_s, start_s: s.start_s,
-    fan: s.fan_on, hatch: s.hatch, fire: 20, discharge: "continuous", nozzle: s.nozzle && s.nozzle.xyz ? { xyz: s.nozzle.xyz, aim: s.nozzle.aim } : null };
+  // runs saved before the presets went away may carry only `spot`: place them with scene.json's old coordinates
+  const legacyNozzle = (spot) => { const n = S.legacy && S.legacy[spot]; return n ? { xyz: n.p, aim: n.dir, label: "earlier run", source: "earlier run" } : null; };
+  // Goal A runs (FDS jobs) carry the normalised setup {nozzle, agent, flow_l_s, start_s, mode, fan_on, ...}: map it to the page's shape
+  const pageSetup = (s) => { if (!s) return s;
+    if ("fan_on" in s) return { agent: s.agent, flow: s.flow_l_s, start_s: s.start_s, fan: s.fan_on, hatch: s.hatch, fire: 20, discharge: "continuous", nozzle: s.nozzle && s.nozzle.xyz ? { xyz: s.nozzle.xyz, aim: s.nozzle.aim, label: s.nozzle.label, source: s.nozzle.source } : null };
+    if (!s.nozzle && s.spot) return { ...s, nozzle: legacyNozzle(s.spot) };
+    return s; };
+  const kn = (k) => pageSetup(k.setup).nozzle;   // a stored run's nozzle point, or null
   const describe = (s0, short) => { const s = pageSetup(s0); return describe0(s, short); };
-  const describe0 = (s, short) => !s.spot ? (short ? "no discharge" : `no extinguisher · fan ${s.fan ? "on" : "off"} · ${s.fire} kW`)
-    : `${s.nozzle ? `${xyzTxt(s.nozzle.xyz)} ${s.nozzle.aim && s.nozzle.aim !== "auto" ? s.nozzle.aim + " " : ""}→ ${s.spot}` : s.spot} · ${AG[s.agent] || s.agent} · ${s.flow} L/s` + (short ? "" : ` · fan ${s.fan ? "on" : "off"}${s.hatch === "closed" ? " · hatch closed" : ""}${s.fire !== 20 ? ` · ${s.fire} kW` : ""}${s.discharge === "late" ? " · late" : ""}`);
-  const diffs = (a, b) => { const out = []; if ((a.spot || null) !== (b.spot || null)) out.push(`spot ${a.spot || "none"} → ${b.spot || "none"}`); if (a.spot && b.spot && a.agent !== b.agent) out.push(`agent ${AG[a.agent]} → ${AG[b.agent]}`);
-    if (a.spot && b.spot && a.flow !== b.flow) out.push(`flow ${a.flow} → ${b.flow}`); if (!!a.fan !== !!b.fan) out.push(`fan ${a.fan ? "on" : "off"} → ${b.fan ? "on" : "off"}`); if ((a.hatch || "open") !== (b.hatch || "open")) out.push(`hatch ${a.hatch || "open"} → ${b.hatch || "open"}`); if ((a.fire || 20) !== (b.fire || 20)) out.push(`fire ${a.fire} → ${b.fire} kW`);
-    if (a.spot && b.spot && (a.discharge || "standard") !== (b.discharge || "standard")) out.push(`discharge ${a.discharge} → ${b.discharge}`); return out; };
+  const describe0 = (s, short) => !s.nozzle ? (short ? "no discharge" : `no extinguisher · fan ${s.fan ? "on" : "off"} · ${s.fire} kW`)
+    : `${nozTxt(s.nozzle)} · ${AG[s.agent] || s.agent} · ${s.flow} L/s` + (short ? "" : ` · fan ${s.fan ? "on" : "off"}${s.hatch === "closed" ? " · hatch closed" : ""}${s.fire !== 20 ? ` · ${s.fire} kW` : ""}${s.discharge === "late" ? " · late" : ""}`);
+  const diffs = (a, b) => { const out = [], pa = pointOf(a), pb = pointOf(b);
+    if (!pa !== !pb || (pa && !samePoint(pa, pb))) out.push(`nozzle ${a.nozzle ? nozTxt(a.nozzle) : "none"} → ${b.nozzle ? nozTxt(b.nozzle) : "none"}`);
+    if (pa && pb && a.agent !== b.agent) out.push(`agent ${AG[a.agent]} → ${AG[b.agent]}`);
+    if (pa && pb && a.flow !== b.flow) out.push(`flow ${a.flow} → ${b.flow}`); if (!!a.fan !== !!b.fan) out.push(`fan ${a.fan ? "on" : "off"} → ${b.fan ? "on" : "off"}`); if ((a.hatch || "open") !== (b.hatch || "open")) out.push(`hatch ${a.hatch || "open"} → ${b.hatch || "open"}`); if ((a.fire || 20) !== (b.fire || 20)) out.push(`fire ${a.fire} → ${b.fire} kW`);
+    if (pa && pb && (a.discharge || "standard") !== (b.discharge || "standard")) out.push(`discharge ${a.discharge} → ${b.discharge}`); return out; };
   const runOf = (id) => (S.store.runs || []).find((r) => r.id === id);
   // a run computed by an FDS job reads its own result once the job is done; until then the nearest library run stands in
   const jobOf = (run) => run && run.job && S.jobs[run.job];
@@ -73,7 +92,7 @@
   async function pollJobs() {
     try { const r = await api("GET", "/api/mir/jobs"); const before = Object.values(S.jobs).filter((j) => j.status === "done").length; S.fds = { available: r.fds_available, hint: r.fds_hint };
       for (const j of r.jobs) S.jobs[j.id] = j;
-      if (Object.values(S.jobs).filter((j) => j.status === "done").length !== before) { S.lib = await api("GET", "/api/mir/library"); loadKpi(); }
+      if (Object.values(S.jobs).filter((j) => j.status === "done").length !== before) { S.lib = await api("GET", "/api/mir/library"); syncLibDots(); loadKpi(); }
       renderRuns(); renderRail(); } catch { /* keep the last state */ }
     const active = Object.values(S.jobs).some((j) => j.status === "queued" || j.status === "running");
     setTimeout(pollJobs, active ? 3000 : 20000); }
@@ -125,7 +144,7 @@
     if (!name) { $("#run-name").focus(); return; }
     const mode = $("input[name=mode]:checked").value;
     if (mode === "recommended") return openSweepPopup(name);
-    const setup = { ...S.setup }; if (!setup.spot) { setup.agent = null; setup.flow = null; setup.nozzle = null; }
+    const setup = { ...S.setup }; delete setup.spot; delete setup.mode; if (!setup.nozzle) { setup.agent = null; setup.flow = null; }
     $("#run-btn").disabled = true;
     try {
       // the library is a cache: an exact match is reused, anything else becomes an FDS job (rag/sim_jobs.py)
@@ -156,8 +175,7 @@
     if (mode === "recommended") { hint.textContent = "the LLM proposes a sweep from library levels; you edit and tick"; return; }
     const { run: nr, d } = nearest(S.setup);
     if (!nr) { hint.textContent = "no library runs on this server"; return; }
-    const pre = S.setup.nozzle ? `coordinate ${xyzTxt(S.setup.nozzle.xyz)} is kept on the run · library match via ${S.setup.spot} · ` : "";
-    if (d === 0) { hint.textContent = pre + "exact library run ✓"; hint.classList.add(S.setup.nozzle ? "near" : "ok"); } else { hint.textContent = pre + "nearest: " + diffs(S.setup, nr.setup).join(", "); hint.classList.add("near"); }
+    if (d === 0) { hint.textContent = "exact library run ✓ (nozzle within 0.35 m, same aim)"; hint.classList.add("ok"); } else { hint.textContent = "nearest: " + diffs(S.setup, lsetup(nr)).join(", "); hint.classList.add("near"); }
   }
   $("#run-name").addEventListener("input", syncRunButton);
   $("#run-name").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } });
@@ -179,14 +197,14 @@
 
   // ---------------------------------------------------------------- devices (one state with the 3D view)
   // the controls come from conditions.json agent_inputs (GET /api/mir/inputs); LV is the fallback before it loads
-  const LV = { spot: ["P1", "P2", "P3", "P4", "P5", "P6"], agent: ["CO2", "N2", "He"], flow: [2, 6, 20, 60] };
+  const LV = { agent: ["CO2", "N2", "He"], flow: [2, 6, 20, 60] };
   const inp = (k) => S.inputs && S.inputs.inputs.find((i) => i.key === k);
   const numIn = (key, val, onSet) => { const i = inp(key) || {}, w = document.createElement("span"); w.className = "num";
     w.innerHTML = `<input type="number" min="${i.min ?? ""}" max="${i.max ?? ""}" step="any" value="${val ?? i.default ?? ""}" aria-label="${esc(i.label || key)}"><small>${esc(i.unit || "")}${i.min != null ? ` · ${i.min}–${i.max}` : ""}</small>`;
     const box = $("input", w); box.onchange = () => { const v = parseFloat(box.value); if (!isFinite(v) || v < i.min || v > i.max) { toast(`${i.label || key} must be ${i.min}–${i.max} ${i.unit || ""}`); box.value = val ?? i.default; return; } onSet(v); }; return w; };
   function renderDevices() {
     const d = $("#dev"); d.innerHTML = ""; const s = S.setup;
-    const exact = (patch) => { const t = { ...s, ...patch }; if (!t.spot) { t.agent = null; t.flow = null; } return S.lib.runs.some((r) => distance(t, r.setup) === 0); };
+    const exact = (patch) => { const t = { ...s, ...patch }; if (!t.nozzle) { t.agent = null; t.flow = null; } return S.lib.runs.some((r) => distance(t, lsetup(r)) === 0); };
     const row = (k, sub, btns, noteTxt) => { const kk = document.createElement("div"); kk.className = "k"; kk.innerHTML = esc(k) + (sub ? `<small>${esc(sub)}</small>` : ""); const v = document.createElement("div"); v.className = "v"; btns.forEach((b) => v.append(b));
       if (noteTxt) { const n = document.createElement("span"); n.className = "note"; n.textContent = noteTxt; v.append(n); } d.append(kk, v); };
     const lv = (label, on, faded, fn, title) => { const b = document.createElement("button"); b.type = "button"; b.className = "lv" + (on ? " on" : "") + (faded ? " faded" : ""); b.textContent = label; b.onclick = fn; if (title) b.title = title; b.setAttribute("aria-pressed", String(on)); return b; };
@@ -194,31 +212,18 @@
     row("Core hatch", "to the Mir core module", [lv("Open", s.hatch !== "closed", !exact({ hatch: "open" }), () => set({ hatch: "open" })), lv("Closed", s.hatch === "closed", !exact({ hatch: "closed", fan: false }), () => set({ hatch: "closed", fan: false }), "closing the hatch also stops the fan: its duct runs through the hatchway")],
       s.hatch === "closed" ? "fan off with it: the duct runs through the hatchway" : "");
     row("Fire", "TGK unit, fixed", [20, 40].map((kw) => lv(`${kw} kW`, s.fire === kw, !exact({ fire: kw }), () => set({ fire: kw }))));
-    row("Extinguisher", "nozzle spot", [lv("none", !s.spot, !exact({ spot: null }), () => set({ spot: null }), "no discharge"), ...LV.spot.map((p) => lv(p, s.spot === p, !exact({ spot: p, agent: s.agent || "CO2", flow: s.flow || 20 }), () => set({ spot: p, agent: s.agent || "CO2", flow: s.flow || 20 }), (S.lib.nozzles[p] || {}).label))],
-      s.spot ? `${(S.lib.nozzles[s.spot] || {}).label || ""} · blows ${(S.lib.nozzles[s.spot] || {}).dir || ""}` : "pick a spot in 3D or here");
-    if (s.spot) {
-      const pre = (S.lib.nozzles[s.spot] || {}), presetXyz = (S.sceneNoz && S.sceneNoz[s.spot] || {}).p;
-      const cwrap = document.createElement("div"); cwrap.className = "coord";
-      cwrap.innerHTML = s.nozzle ? `<b>✦ ${xyzTxt(s.nozzle.xyz)} m</b><span>blows ${esc(s.nozzle.aim || "auto")} · ${esc(s.nozzle.label || "")}</span><span class="frame">matched to ${esc(s.spot)} for the library</span>`
-        : `<span>${presetXyz ? xyzTxt(presetXyz) + " m" : ""} · preset ${esc(s.spot)}, blows ${esc(pre.dir || "")}</span>`;
-      const ask = document.createElement("button"); ask.type = "button"; ask.className = "ask-llm"; ask.textContent = S.cands.length ? "✦ Ask again" : "✦ Ask the LLM for a coordinate"; ask.onclick = () => placeCandidates(null, ask); cwrap.append(ask);
-      if (s.nozzle) { const cl = document.createElement("button"); cl.type = "button"; cl.className = "copy"; cl.textContent = "copy"; cl.onclick = () => copyText(coordLine(s)); cwrap.append(cl);
-        const x = document.createElement("button"); x.type = "button"; x.className = "copy"; x.textContent = "back to the preset"; x.onclick = () => { set({ nozzle: null }); S.scene && S.scene.setCustom(null); }; cwrap.append(x); }
-      row("coordinate", "x, y, z in metres", [cwrap]);
-      if (S.cands.length) {
-        const box = document.createElement("div"); box.className = "cands";
-        box.innerHTML = `<div class="src">${esc(S.candSrc)}${S.candNote ? " · " + esc(S.candNote) : ""} · frame: x along the module from the core hatch toward Soyuz, z up</div>`;
-        for (const c of S.cands) {
-          const bad = c.in_air === false, on = s.nozzle && s.nozzle.label === c.label && xyzTxt(s.nozzle.xyz) === xyzTxt(c.xyz);
-          const el = document.createElement("div"); el.className = "cand" + (bad ? " bad" : "") + (on ? " on" : "");
-          el.innerHTML = `<span class="cid">${esc(c.id)}</span><span class="ct"><b>${esc(c.label)}</b><span class="xyz">${xyzTxt(c.xyz)} m <small>blows ${esc(c.aim)} · ${c.nearest_spot ? `${(c.nearest_spot_m || 0).toFixed(2)} m from ${esc(c.nearest_spot)}` : ""}</small></span><span class="why">${esc(c.why || "")}</span>
-            <span class="flags">${!c.checked ? `<span class="warn">not checked against the grid</span>` : bad ? `<span class="bad">✕ not in open air · ${esc(c.reason || "")}</span>` : `<span class="ok">✓ open cabin air${c.wall_adjacent ? ", next to a wall" : ""}</span>`}${c.snapped_from ? `<span class="warn">moved from ${xyzTxt(c.snapped_from)} to the nearest open cell</span>` : ""}</span></span>
-            <button class="use" type="button" ${bad ? "disabled" : ""}>${on ? "in use" : "Use"}</button>`;
-          $(".use", el).onclick = () => useCandidate(c); el.onmouseenter = () => S.scene && S.scene.setSelected(c.id); el.onmouseleave = () => S.scene && S.scene.setSelected(s.nozzle ? null : s.spot);
-          box.append(el);
-        }
-        d.append(box);
-      }
+    // the nozzle is a free point set by the chat agent's cards (Apply in 3D): read-only here
+    const cwrap = document.createElement("div"); cwrap.className = "coord";
+    const btn = (label, fn) => { const x = document.createElement("button"); x.type = "button"; x.className = "copy"; x.textContent = label; x.onclick = fn; return x; };
+    if (s.nozzle) {
+      cwrap.innerHTML = `<b>✦ ${xyzTxt(s.nozzle.xyz)} m, aim ${esc(aimOf(s.nozzle) || "auto")}</b><span>${esc(s.nozzle.label || "nozzle")}${s.nozzle.source ? " · " + esc(s.nozzle.source) : ""}</span>`;
+      cwrap.append(btn("copy", () => copyText(coordLine(s))), btn("no discharge", () => set({ nozzle: null })));
+    } else {
+      cwrap.innerHTML = `<span>no discharge · no extinguisher in the cabin</span>`;
+      cwrap.append(btn("start point", () => set({ nozzle: { ...START_POINT, xyz: [...START_POINT.xyz] }, agent: s.agent || "CO2", flow: s.flow || 20 })));
+    }
+    row("Extinguisher", "nozzle point, x y z in metres · ask the agent to move it", [cwrap]);
+    if (s.nozzle) {
       const agents = S.inputs ? S.inputs.agents : Object.fromEntries(LV.agent.map((a) => [a, {}]));
       row("agent", "from the agent catalog", Object.entries(agents).map(([a, info]) => lv(AG[a] || a, s.agent === a, !exact({ agent: a }), () => set({ agent: a }),
         `${info.label || a}${info.crew_toxic ? " · crew-toxic" : ""}${info.psi ? " · PSI: " + info.psi : " · no PSI data"}${info.crew_note ? " · " + info.crew_note : ""}`)),
@@ -228,34 +233,17 @@
     }
     const add = document.createElement("div"); add.className = "add"; add.innerHTML = `<b>+ Add device</b><small>greyed: one extinguisher and a fixed fire in this build</small>`; d.append(add);
   }
-  function set(patch) { if ("spot" in patch && !("nozzle" in patch)) patch.nozzle = null; if ("nozzle" in patch && S.scene) S.scene.setCustom(patch.nozzle);
-    Object.assign(S.setup, patch); renderDevices(); syncRunButton(); syncScene(); if (S.view.kind === "main") syncContext(); }
-  const coordLine = (s) => `nozzle xyz ${s.nozzle ? s.nozzle.xyz.map((v) => (+v).toFixed(2)).join(" ") : ""} m, aim ${s.nozzle ? s.nozzle.aim : ""}, ${s.nozzle ? s.nozzle.label : ""} · library match ${s.spot} · ${AG[s.agent] || s.agent} ${s.flow} L/s · frame: x along Kvant-1 from the core hatch toward Soyuz, z up`;
+  function set(patch) { Object.assign(S.setup, patch); renderDevices(); syncRunButton(); syncScene(); if (S.view.kind === "main") syncContext(); }
+  const coordLine = (s) => { const n = s.nozzle;
+    return n ? `nozzle xyz ${n.xyz.map((v) => (+v).toFixed(2)).join(" ")} m, aim ${aimOf(n) || "auto"}, ${n.label || "nozzle"} · ${AG[s.agent] || s.agent} ${s.flow} L/s · frame: x along Kvant-1 from the core hatch toward Soyuz, z up` : "no discharge"; };
   const copyText = (t) => { navigator.clipboard?.writeText(t).then(() => toast("copied: " + t.slice(0, 60) + "…")).catch(() => prompt("copy", t)); };
-  // The LLM proposes explicit coordinates; the server checks each against the voxel grid and names the nearest preset.
-  async function placeCandidates(question, btn) {
-    if (btn) { btn.disabled = true; btn.textContent = "✦ Thinking…"; }
-    if (S.view.kind !== "main") showMain();
-    try {
-      const setup = { ...S.setup, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20, spot: S.setup.spot || "P2" };
-      const r = await api("POST", "/api/mir/place", { setup, question: question || lastQuestion || null });
-      S.cands = r.candidates; S.candSrc = r.source; S.candNote = r.note || "";
-      if (S.scene) S.scene.setCandidates(S.cands.map((c) => ({ id: c.id, xyz: c.xyz, aim: c.aim, ok: c.in_air !== false })));
-      renderDevices();
-      toast(`${S.cands.length} coordinate candidate${S.cands.length === 1 ? "" : "s"} in the 3D view · ${r.source.split(" · ")[0]}`);
-    } catch (e) { toast("Could not get coordinates: " + e.message); renderDevices(); }
-  }
-  function useCandidate(c) {
-    const nozzle = { xyz: c.xyz.map((v) => +(+v).toFixed(2)), aim: c.aim || "auto", label: c.label, source: "LLM candidate " + c.id };
-    const spot = c.nearest_spot || S.setup.spot || "P2";
-    Object.assign(S.setup, { spot, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20, nozzle });
-    if (S.scene) { S.scene.setCustom(nozzle); S.scene.setSelected(null); }
-    renderDevices(); syncRunButton(); syncScene(); syncContext();
-  }
-  function syncScene() { if (!S.scene) return; S.scene.setJet(S.setup.spot || S.setup.nozzle ? { agent: S.setup.agent, flow: S.setup.flow } : null); S.scene.setSelected(S.setup.nozzle ? null : S.setup.spot);
-    S.scene.setFan(S.setup.fan); S.scene.setHatch(S.setup.hatch === "closed"); S.scene.setFire(S.setup.fire);
-    const av = {}; for (const p of LV.spot) av[p] = S.lib.runs.some((r) => distance({ ...S.setup, spot: p, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }, r.setup) === 0); S.scene.setAvailable(av); tip(S.setup.spot); }
-  function tip(id) { const t = $("#spot-tip"); if (!id || !S.lib.nozzles[id]) { t.hidden = true; return; } const n = S.lib.nozzles[id]; t.hidden = false; t.innerHTML = `<b>${esc(id)} · ${esc(n.label)}</b><span class="d">${esc(n.about)}</span><span class="d">blows ${esc(n.dir)}</span>`; }
+  function syncScene() { if (!S.scene) return; S.scene.setCustom(S.setup.nozzle || null); S.scene.setJet(S.setup.nozzle ? { agent: S.setup.agent, flow: S.setup.flow } : null);
+    S.scene.setFan(S.setup.fan); S.scene.setHatch(S.setup.hatch === "closed"); S.scene.setFire(S.setup.fire); }
+  // existing library runs as small dots in the 3D view, with a hover title (several runs at one point share a dot)
+  function syncLibDots() { if (!S.scene || !S.lib) return; const g = {};
+    for (const r of S.lib.runs) { if (!r.point || !r.point.xyz) continue; const m = r.metrics || {}, key = r.point.xyz.join(",") + "|" + r.point.aim;
+      (g[key] = g[key] || { xyz: r.point.xyz, aim: r.point.aim, lines: [] }).lines.push(`${r.id} · ${m.outcome || "—"}${m.crew_co2 != null ? " · crew CO₂ " + fmt3(m.crew_co2) : ""}`); }
+    S.scene.setLibraryPoints(Object.values(g).map((o) => ({ xyz: o.xyz, aim: o.aim, title: `${xyzTxt(o.xyz)} ${o.aim || ""}\n` + o.lines.join("\n") }))); }
 
   // ---------------------------------------------------------------- the centre: main / run / sweep
   const show = (ids) => { for (const id of ["pane-3d", "pane-dev", "pane-res", "pane-plot", "pane-sweep"]) $("#" + id).classList.toggle("hid", !ids.includes(id)); $("#centre").classList.toggle("sweep-view", ids.includes("pane-sweep")); };
@@ -266,16 +254,16 @@
     const r = runOf(id); if (!r) return;
     S.view = { kind: "run", id }; show(["pane-res", "pane-plot"]); history.replaceState(null, "", `/mir?run=${id}`);
     $("#showing").textContent = `showing the result of ${r.name}`; renderRuns(); syncContext(); setBack();
-    const lr = runLib(r), m = metricsOf(r), jb = jobOf(r);
+    const lr = runLib(r), m = metricsOf(r), jb = jobOf(r), ps = pageSetup(r.setup);
     const card = $("#run-card");
-    card.innerHTML = `<div><div class="t">${esc(r.name)} · ${esc(describe(r.setup))}</div><div class="s">${lr ? (r.exact || (jb && jb.status === "done") ? `<span>${jb && jb.status === "done" && !jb.reused ? "computed for this run by FDS" : "exact library run · precomputed"}</span>` : `<span class="near">asked ${esc(describe(r.setup, true))} → showing ${esc(describe(lr.setup, true))}</span>`) + `<span>${esc(lr.stage)}</span>` : "<span>no library run</span>"}
+    card.innerHTML = `<div><div class="t">${esc(r.name)} · ${esc(describe(r.setup))}</div><div class="s">${lr ? (r.exact || (jb && jb.status === "done") ? `<span>${jb && jb.status === "done" && !jb.reused ? "computed for this run by FDS" : "exact library run · precomputed"}</span>` : `<span class="near">asked ${esc(describe(r.setup, true))} → showing ${esc(describe(lsetup(lr), true))}</span>`) + `<span>${esc(lr.stage)}</span>` : "<span>no library run</span>"}
       ${m.crew_co2 != null ? `<span>crew CO₂ ${fmt3(m.crew_co2)}</span>` : ""}${m.crew_min_o2 != null ? `<span>crew O₂ min ${fmt3(m.crew_min_o2)}</span>` : ""}${m.soyuz_ok != null ? `<span>Soyuz ${m.soyuz_ok ? "✓" : "✕"}</span>` : ""}${m.jet_speed_at_flame_cm_s != null ? `<span>jet at flame ${fmt3(m.jet_speed_at_flame_cm_s)} cm/s</span>` : ""}${m.agent_kg != null ? `<span>${fmt3(m.agent_kg)} kg agent</span>` : ""}</div>
-      ${r.setup.nozzle ? `<div class="s"><span>✦ nozzle asked at <b style="color:var(--accent)">${xyzTxt(r.setup.nozzle.xyz)} m</b>, blows ${esc(r.setup.nozzle.aim)} (${esc(r.setup.nozzle.label || "")}) · the library has no run there yet, so ${esc(lr ? lr.id : "none")} stands in</span><button class="copy" type="button" data-copy>copy coordinate</button></div>` : ""}</div>${badge(m)}`;
-    const cp = $("[data-copy]", card); if (cp) cp.onclick = () => copyText(coordLine(r.setup));
+      ${ps.nozzle ? `<div class="s"><span>✦ nozzle at <b style="color:var(--accent)">${xyzTxt(ps.nozzle.xyz)} m</b>, blows ${esc(aimOf(ps.nozzle) || "auto")}${r.exact || (jb && jb.status === "done") ? "" : ` · the library has no run within 0.35 m, so ${esc(lr ? lr.id : "none")} stands in`}</span><button class="copy" type="button" data-copy>copy coordinate</button></div>` : ""}</div>${badge(m)}`;
+    const cp = $("[data-copy]", card); if (cp) cp.onclick = () => copyText(coordLine(ps));
     const kv = lr && kpiOfRun(lr.id); if (kv) card.firstElementChild.insertAdjacentHTML("beforeend", `<div class="s kvals">${kpiChips(kv.kpi)}</div>`);
     if (jb) card.firstElementChild.insertAdjacentHTML("beforeend", `<div class="s"><span>${jb.reused ? `reused library run ${esc(jb.library_run)}` : jb.status === "done" ? `computed by FDS job ${esc(jb.id)}` : `FDS job ${esc(jb.status)}${jb.message ? " · " + esc(jb.message) : ""}`}</span></div>`);
     if (!S.res) { S.res = await MirScene.create($("#res-scene"), { labels: true, pickable: false }); $("#cutres").onclick = () => { S.res.setCut(!S.res.getCut()); $("#cutres").textContent = `Cutaway: ${S.res.getCut() ? "on" : "off"}`; }; $("#homeres").onclick = () => S.res.home(); }
-    S.res.setSelected(r.setup.nozzle ? null : r.setup.spot); S.res.setCustom(r.setup.nozzle || null); S.res.setFan(r.setup.fan); S.res.setHatch(r.setup.hatch === "closed"); S.res.setJet(r.setup.spot ? { agent: r.setup.agent, flow: r.setup.flow } : null); S.res.setFire(r.setup.fire); S.res.clearFlow(); stopPlay();
+    S.res.setCustom(ps.nozzle || null); S.res.setFan(ps.fan); S.res.setHatch(ps.hatch === "closed"); S.res.setJet(ps.nozzle ? { agent: ps.agent, flow: ps.flow } : null); S.res.setFire(ps.fire); S.res.clearFlow(); stopPlay();
     $("#res-msg").textContent = ""; $("#tslider").max = 0; $("#tlabel").textContent = "–"; $("#play").disabled = true;
     if (lr && lr.has_flow) {
       $("#res-msg").textContent = `Loading ${r.name} results…`;
@@ -308,7 +296,7 @@
   $("#add-series").onclick = () => $("#series-menu").classList.toggle("hid");
   $("#plot-y").onchange = (e) => { S.plot.y = +e.target.value; drawPlot(); };
   $("#sub-ctl").onchange = drawPlot;
-  const controlRun = () => S.lib.runs.find((r) => r.id === "ext_control") || S.lib.runs.find((r) => !r.setup.spot && r.setup.fan && r.setup.fire === 20);
+  const controlRun = () => S.lib.runs.find((r) => r.id === "ext_control") || S.lib.runs.find((r) => !r.point && r.setup.fan && r.setup.fire === 20);
   $("#plot-x").onchange = (e) => { S.plotX = e.target.value; drawPlot(); };
   function drawPlot() {
     const svg = $("#plot"); if ($("#pane-plot").classList.contains("hid")) return;
@@ -380,7 +368,7 @@
     const lim = flexLimit(agent, fuel);
     if (lim) add(`<line class="disc" x1="${X(lim.added)}" y1="${T}" x2="${X(lim.added)}" y2="${H - B}"/><text x="${X(lim.added) + 4}" y="${T + 10}" style="fill:var(--accent)">FLEX: first flame that died at once · ${lim.agent} ${lim.added.toFixed(2)} (${esc(lim.fuel)})</text>`);
     sims.forEach((p) => { const hi = opts.highlight && opts.highlight.includes(p.r.id), x = X(p.x), y = Y(p.y), s = hi ? 7 : 5.5;
-      add(`<rect class="sim${hi ? " hi" : ""}" x="${x - s}" y="${y - s}" width="${2 * s}" height="${2 * s}" transform="rotate(45 ${x} ${y})" fill="${/^out/.test(p.m.outcome) ? "var(--ok)" : "var(--panel)"}" style="cursor:pointer"><title>${esc(p.r.name)} · ${esc(describe(p.r.setup, true))} · flame base: O₂ min ${fmt3(p.y)}, agent peak ${fmt3(p.x)} · ${esc(p.m.outcome)}</title></rect><text class="simlab" x="${x + s + 3}" y="${y + 4}">${esc(p.r.setup.spot || p.r.name)}</text>`); });
+      add(`<rect class="sim${hi ? " hi" : ""}" x="${x - s}" y="${y - s}" width="${2 * s}" height="${2 * s}" transform="rotate(45 ${x} ${y})" fill="${/^out/.test(p.m.outcome) ? "var(--ok)" : "var(--panel)"}" style="cursor:pointer"><title>${esc(p.r.name)} · ${esc(describe(p.r.setup, true))} · flame base: O₂ min ${fmt3(p.y)}, agent peak ${fmt3(p.x)} · ${esc(p.m.outcome)}</title></rect><text class="simlab" x="${x + s + 3}" y="${y + 4}">${esc(p.r.name)}</text>`); });
     $$("rect.sim", svg).forEach((el, i) => { el.onclick = () => openRun(sims[i].r.id); });
     const counts = { "died at once": 0, "burned, then went out": 0, "burned out": 0 }; pts.forEach((p) => { if (p.what in counts) counts[p.what]++; });
     legendEl.innerHTML = `<span class="c1"><span class="sw f"></span>CO₂</span><span class="c2"><span class="sw f"></span>N₂</span><span class="c3"><span class="sw f"></span>He</span><span>·</span>
@@ -407,22 +395,22 @@
     $("#showing").textContent = `showing the results of ${sw.name}`; $("#sweep-title").textContent = `Sweep results · ${sw.name}`; renderRuns(); syncContext(); setBack();
     const ms = $("#sweep-metric"); if (!ms.children.length) { ms.innerHTML = METRICS.map((m) => `<option value="${m[0]}"${m[0] === S.sweepMetric ? " selected" : ""}>${esc(m[1])}</option>`).join(""); ms.onchange = () => { S.sweepMetric = ms.value; openSweep(S.view.id); }; }
     const metric = METRICS.find((m) => m[0] === S.sweepMetric), sign = metric[3];
-    const scored = done.filter((k) => k.setup.spot && metricsOf(k)[S.sweepMetric] != null).sort((a, b) => sign * (metricsOf(b)[S.sweepMetric] - metricsOf(a)[S.sweepMetric]));
+    const scored = done.filter((k) => kn(k) && metricsOf(k)[S.sweepMetric] != null).sort((a, b) => sign * (metricsOf(b)[S.sweepMetric] - metricsOf(a)[S.sweepMetric]));
     const best = scored[0], second = scored[1], bm = best ? metricsOf(best) : {};
     const close = best && second && Math.abs(metricsOf(second)[S.sweepMetric] - bm[S.sweepMetric]) <= Math.abs(bm[S.sweepMetric]) * .08;
     const changed = S.lastBest[id] && best && S.lastBest[id] !== best.id; if (best) S.lastBest[id] = best.id;
     const chips = [["FLEX PSI-69 · diluent limits", "/lab?d=psi-69"], ["BASS PSI-26 · N₂ jet, 2/18 out", "/lab?d=psi-26"]];
     $("#banner").innerHTML = !best ? `<div class="top-l"><span>${done.length} of ${kids.length} done</span></div><div class="best"><b>no result yet</b><span>${kids.length ? "the sweep's runs have no library value for this measure" : "this sweep has no runs"}</span></div>` :
-      `<div class="top-l"><span>${done.length < kids.length ? `best so far · ${done.length} of ${kids.length} done` : "best setting"} · by ${esc(metric[1])}</span>${second ? `<span>runner-up ${esc(second.setup.spot)}${close ? " · within noise at a 0.1 m grid" : ""}</span>` : ""}${changed ? `<span class="chg">the answer moved</span>` : ""}</div>
+      `<div class="top-l"><span>${done.length < kids.length ? `best so far · ${done.length} of ${kids.length} done` : "best setting"} · by ${esc(metric[1])}</span>${second ? `<span>runner-up ${esc(nozTxt(kn(second)))}${close ? " · within noise at a 0.1 m grid" : ""}</span>` : ""}${changed ? `<span class="chg">the answer moved</span>` : ""}</div>
        <div class="best"><b>${esc(describe(best.setup, true))}</b><span>${esc(metric[1])} ${fmt3(bm[S.sweepMetric])} · crew CO₂ ${fmt3(bm.crew_co2)} · Soyuz ${bm.soyuz_ok ? "✓" : "✕"}</span>${badge(bm)}</div>
        <div class="backed">backed by ${chips.map(([t, h]) => `<a class="chip" href="${h}" data-back>${esc(t)}</a>`).join("")}<span>chip → Lab, filtered to that dataset · <a href="/explore" data-back style="color:var(--accent)">Explore Data</a></span></div>`;
     if (sw.goal) $("#banner").insertAdjacentHTML("afterbegin", `<div class="top-l"><span>goal · ${esc(sw.goal)}</span></div>`);
     // table
-    const rows = [...scored, ...done.filter((k) => k.setup.spot && !scored.includes(k))], wait = kids.filter((k) => k.status !== "done"), ctl = done.find((k) => !k.setup.spot);
+    const rows = [...scored, ...done.filter((k) => kn(k) && !scored.includes(k))], wait = kids.filter((k) => k.status !== "done"), ctl = done.find((k) => !kn(k));
     const td = (v, num) => `<td${num ? ' class="num"' : ""}>${v == null || v === "" ? "—" : esc(v)}</td>`;
-    $("#sweep-table").innerHTML = `<thead><tr><th>run</th><th>spot</th><th>agent</th><th class="num">flow</th><th>outcome</th><th class="num">HRR after</th><th class="num">kg</th><th class="num">at jet</th><th class="num">crew CO₂</th><th class="num">crew O₂</th><th>Soyuz</th><th>library</th></tr></thead><tbody>` +
-      rows.map((k) => { const m = metricsOf(k); return `<tr class="row${k === best ? " best" : ""}" data-id="${k.id}"><td>${esc(k.name.replace(sw.name + " · ", ""))}</td>${td(k.setup.spot)}${td(AG[k.setup.agent])}${td(k.setup.flow, 1)}<td>${badge(m)}</td>${td(fmt3(m.hrr_after), 1)}${td(fmt3(m.agent_kg), 1)}${td(fmt3(m.agent_at_jet), 1)}${td(fmt3(m.crew_co2), 1)}${td(fmt3(m.crew_min_o2), 1)}<td>${m.soyuz_ok ? "✓" : "✕"}</td><td>${k.exact ? "exact" : "nearest"}</td></tr>`; }).join("") +
-      (wait.length ? `<tr class="wait"><td colspan="12">${wait.map((k) => `${esc(k.setup.spot || "control")} ${k.status}`).join(" · ")} · fills in when done</td></tr>` : "") +
+    $("#sweep-table").innerHTML = `<thead><tr><th>run</th><th>nozzle point</th><th>agent</th><th class="num">flow</th><th>outcome</th><th class="num">HRR after</th><th class="num">kg</th><th class="num">at jet</th><th class="num">crew CO₂</th><th class="num">crew O₂</th><th>Soyuz</th><th>library</th></tr></thead><tbody>` +
+      rows.map((k) => { const m = metricsOf(k); return `<tr class="row${k === best ? " best" : ""}" data-id="${k.id}"><td>${esc(k.name.replace(sw.name + " · ", ""))}</td>${td(kn(k) ? nozTxt(kn(k)) : null)}${td(AG[pageSetup(k.setup).agent])}${td(pageSetup(k.setup).flow, 1)}<td>${badge(m)}</td>${td(fmt3(m.hrr_after), 1)}${td(fmt3(m.agent_kg), 1)}${td(fmt3(m.agent_at_jet), 1)}${td(fmt3(m.crew_co2), 1)}${td(fmt3(m.crew_min_o2), 1)}<td>${m.soyuz_ok ? "✓" : "✕"}</td><td>${k.exact ? "exact" : "nearest"}</td></tr>`; }).join("") +
+      (wait.length ? `<tr class="wait"><td colspan="12">${wait.map((k) => `${esc(kn(k) ? nozTxt(kn(k)) : "control")} ${k.status}`).join(" · ")} · fills in when done</td></tr>` : "") +
       (ctl ? `<tr class="row ctl" data-id="${ctl.id}"><td>control</td><td>—</td><td>—</td><td class="num">—</td><td>no discharge</td>${td(fmt3(metricsOf(ctl).peak_hrr), 1)}<td class="num">—</td><td class="num">—</td>${td(fmt3(metricsOf(ctl).crew_co2), 1)}${td(fmt3(metricsOf(ctl).crew_min_o2), 1)}<td>${metricsOf(ctl).soyuz_ok ? "✓" : "✕"}</td><td>pinned reference</td></tr>` : "") + "</tbody>";
     $$("#sweep-table tr.row").forEach((tr) => { tr.onclick = () => openRun(tr.dataset.id); });
     S.sweepRows = { rows, ctl, best, metric }; drawScatter(); drawKnobs(kids.filter((k) => k.status === "done"));
@@ -445,16 +433,16 @@
     for (let k = 0; k <= 3; k++) { const v = y0 + (y1 - y0) * k / 3; add(`<text x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${fmt3(v)}</text>`); const u = x1 * k / 3; add(`<text x="${X(u)}" y="${H - 10}" text-anchor="middle">${fmt3(u)}</text>`); }
     if (S.sweepMetric === "agent_at_jet") { const lim = flexLimit("CO2", "all"), v = lim ? lim.added : 0.2; if (v <= y1) add(`<line x1="${L}" y1="${Y(v)}" x2="${W - R}" y2="${Y(v)}" stroke="var(--accent)" stroke-dasharray="5 4"/><text x="${W - R}" y="${Y(v) - 4}" text-anchor="end" style="fill:var(--accent)">context: FLEX, first CO₂ flame that died at once · ${v.toFixed(2)}${lim ? " (" + esc(lim.fuel) + ")" : ""}</text>`); }
     if (ctl) { const cm = metricsOf(ctl); add(`<circle cx="${X(cm.crew_co2 || 0)}" cy="${Y(y0)}" r="4.5" fill="var(--panel)" stroke="var(--muted)" stroke-width="1.5"/><text x="${X(cm.crew_co2 || 0) + 7}" y="${Y(y0) - 4}">ctl</text>`); }
-    pts.forEach((p) => { const b = p.k === best; add(`<circle cx="${X(p.m.crew_co2)}" cy="${Y(p.m[S.sweepMetric])}" r="${b ? 6 : 4.5}" fill="${b ? "var(--accent)" : "#58b4e6"}" style="cursor:pointer"><title>${esc(p.k.name)}</title></circle><text x="${X(p.m.crew_co2) + 8}" y="${Y(p.m[S.sweepMetric]) + 4}" style="fill:${b ? "var(--accent)" : "var(--ink-2)"}">${esc(p.k.setup.spot)}</text>`); });
+    pts.forEach((p) => { const b = p.k === best; add(`<circle cx="${X(p.m.crew_co2)}" cy="${Y(p.m[S.sweepMetric])}" r="${b ? 6 : 4.5}" fill="${b ? "var(--accent)" : "#58b4e6"}" style="cursor:pointer"><title>${esc(describe(p.k.setup, true))}</title></circle><text x="${X(p.m.crew_co2) + 8}" y="${Y(p.m[S.sweepMetric]) + 4}" style="fill:${b ? "var(--accent)" : "var(--ink-2)"}">${esc(xyzTxt(kn(p.k).xyz))}</text>`); });
     $$("circle", svg).forEach((c, i) => { if (ctl && i === 0) return; const p = pts[ctl ? i - 1 : i]; if (p) c.onclick = () => openRun(p.k.id); });
     
   }
   // one bar per knob: the spread of the metric where only that knob changes among the sweep's runs
   function drawKnobs(done) {
     const box = $("#knobs"); box.innerHTML = "";
-    const knobs = [["spot", "position"], ["agent", "agent"], ["flow", "flow"], ["fan", "fan"], ["fire", "fire"], ["discharge", "discharge"]];
-    const pts = done.filter((k) => k.setup.spot && metricsOf(k)[S.sweepMetric] != null);
-    const res = knobs.map(([key, label]) => { const groups = {}; for (const p of pts) { const o = { ...p.setup }; delete o[key]; const g = JSON.stringify(o); (groups[g] = groups[g] || []).push(metricsOf(p)[S.sweepMetric]); }
+    const knobs = [["nozzle", "nozzle point"], ["agent", "agent"], ["flow", "flow"], ["fan", "fan"], ["fire", "fire"], ["discharge", "discharge"]];
+    const pts = done.filter((k) => kn(k) && metricsOf(k)[S.sweepMetric] != null);
+    const res = knobs.map(([key, label]) => { const groups = {}; for (const p of pts) { const o = { ...pageSetup(p.setup) }; o.nozzle = o.nozzle ? nozTxt(o.nozzle) : null; delete o.start_s; delete o[key]; const g = JSON.stringify(o); (groups[g] = groups[g] || []).push(metricsOf(p)[S.sweepMetric]); }
       let spread = null; for (const g of Object.values(groups)) if (g.length > 1) spread = Math.max(spread ?? 0, Math.max(...g) - Math.min(...g)); return { key, label, spread }; });
     const max = Math.max(...res.map((r) => r.spread || 0)) || 1;
     res.sort((a, b) => (b.spread ?? -1) - (a.spread ?? -1));
@@ -465,18 +453,18 @@
   async function setSwMode(m) { S.swMode = m; $("#sw-charts").classList.toggle("on", m === "charts"); $("#sw-3d").classList.toggle("on", m === "3d"); $("#charts2").classList.toggle("hid", m !== "charts"); $("#charts3d").classList.toggle("hid", m !== "3d"); if (m === "3d") await drawSpotMap(); else drawScatter(); }
   async function drawSpotMap() {
     if (!S.sweepRows) return; const { rows, best, metric } = S.sweepRows;
-    if (!S.map) S.map = await MirScene.create($("#map-scene"), { labels: false, onPick: (id) => { S.cmpPick = id; drawCompare(); }, onScale: (sc) => { $("#map-msg").innerHTML = sc ? `<span class="scale"><u></u>${sc.lo} → ${sc.hi} ${esc(metric[1])}</span><span>click a spot to compare it with the best</span>` : "click a spot to compare it with the best"; } });
-    const vals = {}; for (const k of rows) { const m = metricsOf(k), v = m[S.sweepMetric]; if (k.setup.spot && v != null && (!vals[k.setup.spot] || metric[3] * (v - vals[k.setup.spot].value) > 0)) vals[k.setup.spot] = { value: v, label: fmt3(v), run: k }; }
-    S.mapVals = vals; S.map.setValues(vals); S.map.setSelected(best ? best.setup.spot : null); S.map.refresh(); $("#map-meta").textContent = `${metric[1]} · best run at each spot`; drawCompare();
+    if (!S.map) S.map = await MirScene.create($("#map-scene"), { labels: false, onPick: (id) => { S.cmpPick = id; drawCompare(); }, onScale: () => { $("#map-msg").textContent = "click a point to compare it with the best"; } });
+    const vals = {}, cands = []; for (const k of rows) { const n = kn(k), v = metricsOf(k)[S.sweepMetric]; if (!n || v == null) continue; vals[k.id] = { value: v, label: fmt3(v), run: k }; cands.push({ id: k.id, xyz: n.xyz, aim: aimOf(n), label: fmt3(v) }); }
+    S.mapVals = vals; S.map.setCandidates(cands); S.map.setSelected(best ? best.id : null); S.map.refresh(); $("#map-meta").textContent = `${metric[1]} · one point per run`; drawCompare();
   }
   function drawCompare() {
     const { best, metric } = S.sweepRows || {}; const box = $("#compare"); if (!best) { box.innerHTML = ""; return; }
-    const pick = S.cmpPick && S.mapVals && S.mapVals[S.cmpPick] ? S.mapVals[S.cmpPick].run : null;
-    const side = (k, cls, title) => { const m = metricsOf(k), lr = libRun(k.library_run); return `<div class="side ${cls}"><div class="h">${esc(k.setup.spot)} · ${title}</div><div>${esc(describe(k.setup, true))}</div>
+    const pick = S.cmpPick && S.mapVals && S.mapVals[S.cmpPick] ? S.mapVals[S.cmpPick].run : null, pt = (k) => (kn(k) ? nozTxt(kn(k)) : "no discharge");
+    const side = (k, cls, title) => { const m = metricsOf(k), lr = libRun(k.library_run); return `<div class="side ${cls}"><div class="h">${esc(pt(k))} · ${title}</div><div>${esc(describe(k.setup, true))}</div>
       ${METRICS.map((mm) => `<div class="m"><span>${esc(mm[1])}</span><b>${fmt3(m[mm[0]])}</b></div>`).join("")}<div class="m"><span>Soyuz hatch</span><b>${m.soyuz_ok ? "clear ✓" : "smoke ✕"}</b></div><div class="m"><span>3D surfaces</span><b>${lr && lr.has_flow ? "available" : "not on this server yet"}</b></div></div>`; };
-    box.innerHTML = `<div class="pane-f" style="border:0">${pick ? `${esc(best.setup.spot)} best · ${esc(pick.setup.spot)} picked · by ${esc(metric[1])}` : "the best run; click another spot on the map to compare"}</div><div class="two">${side(best, "best", "best")}${pick && pick !== best ? side(pick, "", "picked") : `<div class="side"><div class="h">pick a spot</div><div style="color:var(--muted)">each spot shows the best run the sweep has there</div></div>`}</div>
+    box.innerHTML = `<div class="pane-f" style="border:0">${pick ? `${esc(pt(best))} best · ${esc(pt(pick))} picked · by ${esc(metric[1])}` : "the best run; click another point on the map to compare"}</div><div class="two">${side(best, "best", "best")}${pick && pick !== best ? side(pick, "", "picked") : `<div class="side"><div class="h">pick a point</div><div style="color:var(--muted)">each dot is one run of the sweep, labelled with its value</div></div>`}</div>
       <div class="pane-f">one time slider would drive both views once the 3D files are on this server</div>`;
-    $("#cmp-meta").textContent = pick ? `${best.setup.spot} vs ${pick.setup.spot}` : "click a spot on the left";
+    $("#cmp-meta").textContent = pick ? `${pt(best)} vs ${pt(pick)}` : "click a point on the left";
   }
 
   // ---------------------------------------------------------------- 4b-1: the recommended sweep popup
@@ -491,11 +479,11 @@
     renderSweepRows();
   }
   function renderSweepRows() {
-    const t = $("#sweep-rows"); const cols = [["spot", LV.spot], ["agent", LV.agent], ["flow", LV.flow], ["fan", [true, false]], ["fire", [20, 40]], ["discharge", ["standard", "late"]]];
+    const t = $("#sweep-rows"); const cols = [["agent", LV.agent], ["flow", LV.flow], ["fan", [true, false]], ["fire", [20, 40]], ["discharge", ["standard", "late"]]];
     const lab = (k, v) => k === "agent" ? AG[v] || v : k === "fan" ? (v ? "on" : "off") : k === "fire" ? `${v} kW` : String(v);
-    t.innerHTML = `<thead><tr><th>✓</th><th>run</th>${cols.map((c) => `<th>${c[0]}${c[0] === "flow" ? " L/s" : ""} ▾</th>`).join("")}<th>in library</th></tr></thead><tbody>` + sweepRows.map((r, i) => { const { run: nr, d } = nearest(r); const miss = d > 0;
-      return `<tr class="${miss ? "missing" : ""}"><td><input type="checkbox" data-i="${i}" ${r.on && !miss ? "checked" : ""} ${miss ? "disabled" : ""} aria-label="run R${i + 1}"></td><td>R${i + 1}</td>${cols.map(([k, lv]) => `<td><select data-i="${i}" data-k="${k}" ${editing ? "" : "disabled"}>${lv.map((v) => `<option value="${v}"${String(r[k]) === String(v) ? " selected" : ""}>${lab(k, v)}</option>`).join("")}</select></td>`).join("")}
-      <td>${miss ? `<span class="miss">✕ not in library</span> <span style="color:var(--muted)">nearest: ${nr ? esc(describe(nr.setup, true)) : "—"}</span>` : `<span class="ok">✓</span>`}</td></tr>`; }).join("") + "</tbody>";
+    t.innerHTML = `<thead><tr><th>✓</th><th>run</th><th>nozzle point</th>${cols.map((c) => `<th>${c[0]}${c[0] === "flow" ? " L/s" : ""} ▾</th>`).join("")}<th>in library</th></tr></thead><tbody>` + sweepRows.map((r, i) => { const { run: nr, d } = nearest(r); const miss = d > 0;
+      return `<tr class="${miss ? "missing" : ""}"><td><input type="checkbox" data-i="${i}" ${r.on && !miss ? "checked" : ""} ${miss ? "disabled" : ""} aria-label="run R${i + 1}"></td><td>R${i + 1}</td><td class="mono">${r.nozzle ? esc(nozTxt(r.nozzle)) : "none"}</td>${cols.map(([k, lv]) => `<td><select data-i="${i}" data-k="${k}" ${editing ? "" : "disabled"}>${lv.map((v) => `<option value="${v}"${String(r[k]) === String(v) ? " selected" : ""}>${lab(k, v)}</option>`).join("")}</select></td>`).join("")}
+      <td>${miss ? `<span class="miss">✕ not in library</span> <span style="color:var(--muted)">nearest: ${nr ? esc(describe(lsetup(nr), true)) : "—"}</span>` : `<span class="ok">✓</span>`}</td></tr>`; }).join("") + "</tbody>";
     $$("select", t).forEach((s) => { s.onchange = () => { const r = sweepRows[+s.dataset.i], k = s.dataset.k; r[k] = k === "fan" ? s.value === "true" : k === "flow" || k === "fire" ? +s.value : s.value; dirty = true; renderSweepRows(); }; });
     $$("input[type=checkbox]", t).forEach((c) => { c.onchange = () => { sweepRows[+c.dataset.i].on = c.checked; countSel(); }; });
     countSel();
@@ -533,11 +521,12 @@
   }
 
   // ---------------------------------------------------------------- Goal A: KPI targets, the server's check of the setup, the agent's cards
-  const setupEdits = (s) => { const mode = !s.spot && !s.nozzle ? "none" : s.hatch === "closed" ? "hatch_closed" : !s.fan ? "fan_off" : "discharge";
+  const modeOf = (s) => (!s.nozzle ? "none" : s.hatch === "closed" ? "hatch_closed" : !s.fan ? "fan_off" : "discharge");
+  const setupEdits = (s) => { const mode = modeOf(s);
     if (mode === "none") return { mode };
-    const nozzle = s.nozzle ? (s.nozzle.preset ? { spot: s.nozzle.preset, aim: s.nozzle.aim } : { xyz: s.nozzle.xyz, aim: s.nozzle.aim && s.nozzle.aim !== "auto" ? s.nozzle.aim : (S.lib.nozzles[s.spot] || {}).dir })
-      : { spot: s.spot, aim: (S.lib.nozzles[s.spot] || {}).dir };
-    return { nozzle, agent: s.agent || "CO2", flow_l_s: s.flow || 20, start_s: s.start_s ?? (inp("start_s") || {}).default ?? 30, mode }; };
+    return { nozzle: { xyz: s.nozzle.xyz, aim: aimOf(s.nozzle) || "+x" }, agent: s.agent || "CO2", flow_l_s: s.flow || 20, start_s: s.start_s ?? (inp("start_s") || {}).default ?? 30, mode }; };
+  // the setup that goes with a chat question (rag/goal_a.py reads setup.nozzle {xyz, aim})
+  const goalSetup = () => { const s = S.setup; return { nozzle: s.nozzle ? { xyz: s.nozzle.xyz, aim: aimOf(s.nozzle) || "+x" } : null, agent: s.nozzle ? s.agent : null, flow: s.nozzle ? s.flow : null, start_s: s.start_s, fan: s.fan, hatch: s.hatch, mode: modeOf(s) }; };
   // measured values always; a ✓ / ✕ only when the user's goals gave a target (the server judges, the page never does)
   const passTxt = (k, label, extra) => { if (!k) return ""; const v = k.value_pct; const judged = k.target != null && k.pass != null;
     const cls = judged ? (k.pass ? "pass" : "fail") : "na";
@@ -554,16 +543,19 @@
     cards.forEach((c) => { const d = document.createElement("div"); d.className = "card" + (c.accepted ? "" : " refused");
       const g = c.geometry || {};
       const flags = !c.accepted ? `<span class="bad">✕ refused: ${esc(c.reason)}</span>`
-        : `<span class="${c.card_library === "exists" ? "ok" : "new"}">${c.card_library === "exists" ? `✓ in the library · ${esc(c.library.run)}` : `new FDS run · about ${c.fds_minutes} min`}</span>`
+        : `<span class="${c.card_library === "exists" ? "ok" : "new"}">${c.card_library === "exists" ? "✓ in the run library" : `new FDS run · about ${c.fds_minutes} min`}</span>`
           + (g.checked ? `<span class="${g.snapped_from ? "warn" : "ok"}">${g.snapped_from ? `moved from ${xyzTxt(g.snapped_from)} to ${xyzTxt(g.xyz)}` : "✓ open cabin air"}${g.wall_adjacent ? ", next to a wall" : ""}</span>` : "")
-          + (c.agent_kg_per_min != null ? `<span>${fmt3(c.agent_kg_per_min)} kg/min of agent</span>` : "");
+          + (c.agent_kg_per_min != null ? `<span>${fmt3(c.agent_kg_per_min)} kg/min of agent</span>` : "")
+          + (c.agent_info ? (c.agent_info.psi_backed ? `<span class="ok">PSI-backed agent</span>` : `<span class="bad">no PSI data for this agent</span>`)
+            + (c.agent_info.crew_toxic ? `<span class="bad">crew-toxic</span>` : "") : "");
       d.innerHTML = `<div class="cn"><b>${esc(c.name)}</b><span>${esc(c.describe || "")}</span></div><div class="cw">${esc(c.why || "")}</div><div class="cf">${flags}</div>${c.kpi ? `<div class="cf">${kpiChips(c.kpi)}</div>` : ""}
         <button type="button" class="apply" ${c.accepted ? "" : "disabled"}>Apply in 3D</button>`;
       $(".apply", d).onclick = () => applyCard(c, d); box.append(d); });
   }
   function applyCard(c, d) {
     if (S.view.kind !== "main") showMain();
-    set({ ...c.apply }); $$(".card.on").forEach((x) => x.classList.remove("on")); if (d) d.classList.add("on");
+    const a = { ...c.apply }; delete a.spot; delete a.mode; if (!a.nozzle) a.nozzle = null; else { a.agent = a.agent || S.setup.agent || "CO2"; a.flow = a.flow || S.setup.flow || 20; }
+    set(a); $$(".card.on").forEach((x) => x.classList.remove("on")); if (d) d.classList.add("on");
     if (!$("#run-name").value.trim()) { $("#run-name").value = c.name.slice(0, 60); syncRunButton(); }
     toast(`${c.name} applied in 3D · ${c.card_library === "exists" ? "in the library" : "a new FDS run"}`);
   }
@@ -572,48 +564,56 @@
   let lastQuestion = "";
   const context = () => { if (S.view.kind === "run") { const r = runOf(S.view.id), m = metricsOf(r); return `${r.name} · ${describe(r.setup, true)}${m.crew_co2 != null ? ` · crew CO₂ ${fmt3(m.crew_co2)}` : ""}${m.agent_at_jet != null ? ` · agent at jet ${fmt3(m.agent_at_jet)}` : ""} · ${PLOT_Y[S.plot.y][2]} on the plot`; }
     if (S.view.kind === "sweep") { const sw = runOf(S.view.id), kids = children(sw); return `${sw.name} · ${kids.filter((k) => k.status === "done").length} of ${kids.length} done · ${S.sweepRows?.best ? "best " + describe(S.sweepRows.best.setup, true) : ""}`; }
-    return `setup ${describe(S.setup)}${S.setup.nozzle ? ` · nozzle at ${xyzTxt(S.setup.nozzle.xyz)} m blowing ${S.setup.nozzle.aim}` : ""}`; };
+    return `setup ${describe(S.setup)}`; };
   const syncContext = () => { $("#ctx").textContent = context(); $("#chat-q").placeholder = S.view.kind === "sweep" ? "Ask about this sweep…" : S.view.kind === "run" ? "Ask about this run…" : "Ask about this setup…"; };
   const renderMd = (text) => { const mark = (h) => h.replace(/==(?=\S)([^=<>\n]{2,160}?)==/g, "<mark>$1</mark>"); const cites = (h) => h.replace(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, (m0, inner) => inner.split(/\s*,\s*/).flatMap((p) => { const r = p.split(/\s*[–-]\s*/).map(Number); return r.length === 2 && r[1] >= r[0] && r[1] - r[0] < 20 ? Array.from({ length: r[1] - r[0] + 1 }, (_, k) => r[0] + k) : r; }).map((n) => `<button class="cite" data-n="${n}" type="button">${n}</button>`).join(""));
     return window.marked && window.DOMPurify ? cites(mark(DOMPurify.sanitize(marked.parse(text)))) : cites(esc(text).replace(/\n/g, "<br>")); };
   function addMsg(role, html, ctx) { const m = document.createElement("div"); m.className = "msg " + (role === "user" ? "q" : "a"); m.innerHTML = role === "user" ? esc(html) + (ctx ? `<span class="ctxl">${esc(ctx)}</span>` : "") : html; $("#msgs").append(m); $("#msgs").scrollTop = 1e9; return m; }
   // New chat: empties the shared conversation only (runs and question history stay)
+  if (window.AnswerViz) { const hd = $(".chat-head"); if (hd) { const h = document.createElement("span"); hd.insertBefore(h, $("#new-chat")); try { window.AnswerViz.replayControl(h); } catch (e) { console.error(e); } } }
   $("#new-chat").onclick = async () => { if (S.busy) return; if (!confirm("Start a new chat? The conversation is cleared for everyone; runs and history stay.")) return;
     try { await api("DELETE", "/api/mir/conversation"); S.store.conversation = []; lastQuestion = ""; renderConversation(); } catch (e) { toast("Could not clear the chat: " + e.message); } };
+  // AnswerViz pieces of one answer (answer_viz.js): badge, path diagram, trace, pin button; one container per message
+  const avBox = (el) => { let b = $(".av", el); if (!b) { b = document.createElement("div"); b.className = "av"; b.innerHTML = '<div class="av-badge-host"></div><div class="av-path-host" hidden></div><div class="av-trace-host" hidden></div><div class="av-bar av-pinbar"></div>'; const c = $(".cards", el); c ? el.insertBefore(b, c) : el.append(b); } return b; };
+  const avDo = (el, fn) => { if (!window.AnswerViz) return; try { fn(window.AnswerViz, avBox(el)); } catch (e) { console.error(e); } };
   function renderConversation() { const box = $("#msgs"); box.innerHTML = ""; const conv = S.store.conversation || [];
     if (!conv.length) { box.innerHTML = `<div class="chat-empty"><b>Ask about what is on screen.</b> Each question goes out with the current setup (the chip below), and the answer cites the PSI tests. State your goals in your own words, e.g. <i>keep crew CO₂ under 2% and cut heat release by a third: where should the nozzle go?</i> The agent proposes runs as cards you can apply in 3D.</div>`; return; }
-    for (const m of conv) { if (m.role === "user") addMsg("user", m.text, m.context); else { const el = addMsg("assistant", `<div class="alab">A</div>${renderMd(m.text)}`); wireCites(el, m.sources || []); if (m.cards && m.cards.length) renderCards(el, m.cards); } } }
+    for (const m of conv) { if (m.role === "user") addMsg("user", m.text, m.context); else { const el = addMsg("assistant", `<div class="alab">A</div>${renderMd(m.text)}`); wireCites(el, m.sources || []); if (m.cards && m.cards.length) renderCards(el, m.cards); if (m.path) avDo(el, (A, b) => A.path($(".av-path-host", b), m.path, m.cards || [])); if (m.trace && m.trace.length) avDo(el, (A, b) => A.trace($(".av-trace-host", b), m.trace)); if (m.noPsi) avDo(el, (A, b) => A.badge($(".av-badge-host", b), "No PSI evidence")); } } }
   function wireCites(el, sources) { el.addEventListener("click", (e) => { const c = e.target.closest("button.cite, .srcs button"); if (!c) return; const s = sources.find((x) => x.n === +c.dataset.n); if (s) openSource(s); }); }
   async function ask(question) {
     if (!question || S.busy) return; S.busy = true; $("#chat-send").disabled = true; $("#chat-q").value = ""; autosize(); lastQuestion = question;
     const ctx = context(); $(".chat-empty")?.remove(); addMsg("user", question, ctx);
     api("POST", "/api/mir/conversation", { role: "user", text: question, context: ctx }).catch(() => {});
     const el = addMsg("assistant", `<div class="alab">A<span class="m" data-meta>searching…</span></div><div class="status"><span class="spin"></span>Thinking…</div>`);
-    const body = $(".status", el), meta = $("[data-meta]", el); let text = "", sources = [], pending = false, charts = 0, cards = [];
-    const paint = () => { pending = false; let b = $(".body", el); if (!b) { body.remove(); b = document.createElement("div"); b.className = "body"; el.insertBefore(b, $(".cards", el)); } b.innerHTML = renderMd(text); $("#msgs").scrollTop = 1e9; };
+    const body = $(".status", el), meta = $("[data-meta]", el); let text = "", sources = [], pending = false, charts = 0, cards = [], turn = null, pathSpec = null, steps = [], noPsi = false;
+    const paint = () => { pending = false; let b = $(".body", el); if (!b) { body.remove(); b = document.createElement("div"); b.className = "body"; el.insertBefore(b, $(".av", el) || $(".cards", el)); } b.innerHTML = renderMd(text); $("#msgs").scrollTop = 1e9; };
     try {
-      const res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, context: ctx, include_tests: true, goal: { goal: "A", setup: S.setup } }) });
+      const res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, context: ctx, include_tests: true, goal: { goal: "A", setup: goalSetup(), history: (S.store.conversation || []).slice(-12).map((m) => ({ role: m.role, text: String(m.text || "").slice(0, 1500) })) } }) });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
       const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
       for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i;
         while ((i = buf.indexOf("\n\n")) >= 0) { const raw = buf.slice(0, i); buf = buf.slice(i + 2); const ev = /^event: (.*)$/m.exec(raw)?.[1], data = JSON.parse(/^data: (.*)$/m.exec(raw)?.[1] ?? "null");
           if (ev === "sources" || ev === "more_sources") { sources = data; meta.textContent = `reading ${sources.length} excerpts`; }
-          else if (ev === "delta") { text += data; meta.textContent = "writing…"; if (!pending) { pending = true; requestAnimationFrame(paint); } }
-          else if (ev === "chart") charts++;
-          else if (ev === "setup_runs") { cards = data; renderCards(el, cards); meta.textContent = `${cards.length} proposed run${cards.length === 1 ? "" : "s"}`; }
+          else if (ev === "delta") { $("[data-sb]", el)?.remove(); text += data; meta.textContent = "writing…"; if (!pending) { pending = true; requestAnimationFrame(paint); } }
+          else if (ev === "chart") { if (data && data.type === "answer_path") { pathSpec = data; avDo(el, (A, b) => A.path($(".av-path-host", b), data, cards)); } else charts++; }
+          else if (ev === "turn") { if (data && data.id) turn = { id: data.id, key: data.key, pinned: !!data.pinned }; }
+          else if (ev === "trace") { if (data) { steps.push(data); avDo(el, (A, b) => A.trace($(".av-trace-host", b), steps)); } }
+          else if (ev === "sendback") { text = ""; const bd = $(".body", el); if (bd) bd.innerHTML = ""; body.remove(); if (!$("[data-sb]", el)) { const n = document.createElement("div"); n.className = "status"; n.dataset.sb = "1"; n.textContent = "checking PSI evidence…"; el.insertBefore(n, avBox(el)); } }
+          else if (ev === "no_psi") { noPsi = true; avDo(el, (A, b) => A.badge($(".av-badge-host", b), "No PSI evidence")); }
+          else if (ev === "setup_runs") { cards = data; renderCards(el, cards); if (pathSpec) avDo(el, (A, b) => A.path($(".av-path-host", b), pathSpec, cards)); meta.textContent = `${cards.length} proposed run${cards.length === 1 ? "" : "s"}`; }
           else if (ev === "error") { paint(); el.insertAdjacentHTML("beforeend", `<div class="error">${esc(data)} <button class="sbtn" type="button" data-retry>Retry</button></div>`); $("[data-retry]", el).onclick = () => { el.remove(); ask(question); }; } } }
       if (text) paint();
       const cited = [...new Set([...text.matchAll(/\[(\d+)/g)].map((m) => +m[1]))].filter((n) => sources.some((s) => s.n === n));
       const accs = [...new Set(sources.filter((s) => cited.includes(s.n)).flatMap((s) => s.accessions || []))];
       const chips = cited.slice(0, 8).map((n) => { const s = sources.find((x) => x.n === n); return `<button type="button" data-n="${n}" title="${esc(s.title)}">[${n}] ${esc((s.acronyms || [])[0] || (s.accessions || [])[0] || "source")}</button>`; }).join("");
       const labs = accs.map((a) => `<a class="chip" href="/lab?d=${encodeURIComponent(a.toLowerCase())}" data-back>${esc(a)} in Lab</a>`).join("");
-      el.insertAdjacentHTML("beforeend", `<div class="srcs">${chips}${labs}</div><button class="explore placebtn" type="button" data-place>✦ Coordinates in 3D</button><a class="explore" href="/explore" data-back>▸ Explore Data</a>`);
-      $("[data-place]", el).onclick = (ev) => placeCandidates(question, ev.target);
+      el.insertAdjacentHTML("beforeend", `<div class="srcs">${chips}${labs}</div><a class="explore" href="/explore" data-back>▸ Explore Data</a>`);
+      if (turn && text) avDo(el, (A, b) => A.pinButton($(".av-pinbar", b), turn));
       meta.textContent = `${cited.length}/${sources.length} sources cited${charts ? ` · ${charts} chart${charts > 1 ? "s" : ""} (open the Ask page to see them)` : ""}`;
       wireCites(el, sources);
       if (cards.length) el.append($(".cards", el));   // cards after the sources row
       api("POST", "/api/mir/conversation", { role: "assistant", text: text || "(proposed runs)", context: ctx, cards }).catch(() => {});
-      S.store.conversation = [...(S.store.conversation || []), { role: "user", text: question, context: ctx }, { role: "assistant", text, context: ctx, sources, cards }];
+      S.store.conversation = [...(S.store.conversation || []), { role: "user", text: question, context: ctx }, { role: "assistant", text, context: ctx, sources, cards, path: pathSpec, trace: steps, noPsi }];
     } catch (e) { body.remove(); el.insertAdjacentHTML("beforeend", `<div class="error">Request failed: ${esc(e.message)} <button class="sbtn" type="button" data-retry>Retry</button></div>`); $("[data-retry]", el).onclick = () => { el.remove(); ask(question); }; }
     finally { S.busy = false; $("#chat-send").disabled = false; $("#chat-q").focus(); }
   }
@@ -637,13 +637,13 @@
     try { [S.lib, S.store, S.inputs] = await Promise.all([api("GET", "/api/mir/library"), api("GET", "/api/mir/store"), api("GET", "/api/mir/inputs").catch(() => null)]);
       if (S.inputs && S.setup.start_s == null) S.setup.start_s = (inp("start_s") || {}).default ?? 30; }
     catch (e) { $("#dev").innerHTML = `<div class="empty-note">Could not load the run library: ${esc(e.message)}</div>`; return; }
+    try { S.legacy = (await MirScene.load()).nozzles || {}; } catch { S.legacy = {}; }
     renderDevices(); syncRunButton(); renderRuns(); renderRail(); renderConversation(); syncContext(); renderSeriesMenu(); loadKpi(); pollJobs();
     try {
-      S.scene = await MirScene.create($("#scene"), { onPick: (id) => { if (id && S.lib.nozzles[id]) set({ spot: id, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }); else { const c = S.cands.find((x) => x.id === id); if (c && c.in_air !== false) useCandidate(c); } } });
-      S.sceneNoz = S.scene.nozzles;
-      $("#scene-loading").remove(); syncScene();
+      S.scene = await MirScene.create($("#scene"), {});
+      $("#scene-loading").remove(); syncScene(); syncLibDots();
       $("#cut3d").onclick = () => { S.scene.setCut(!S.scene.getCut()); $("#cut3d").textContent = `Cutaway: ${S.scene.getCut() ? "on" : "off"}`; }; $("#home3d").onclick = () => S.scene.home();
-    } catch (e) { $("#scene-loading").textContent = `No 3D view (${e.message}). The device panel still sets the nozzle.`; }
+    } catch (e) { $("#scene-loading").textContent = `No 3D view (${e.message}). The device panel still shows the nozzle point.`; }
     const q = new URLSearchParams(location.search), runId = q.get("run"), first = q.get("q");
     if (runId && runOf(runId)) { const r = runOf(runId); r.kind === "sweep" ? openSweep(runId) : openRun(runId); } else showMain();
     if (first) { history.replaceState(null, "", location.pathname + (runId ? `?run=${runId}` : "")); ask(first); }

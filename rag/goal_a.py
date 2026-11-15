@@ -7,7 +7,7 @@ scenarios.normalise_inputs / input_schema read it; this module, the propose_setu
 controls are generated from it.
 
 Setup (one run, normalised):
-    {"nozzle": {"spot": "P5" | None, "xyz": [x, y, z] | None, "aim": "-x"} | None,
+    {"nozzle": {"xyz": [x, y, z], "aim": "-x"} | None,      (a free point: there are no preset spots)
      "agent": <a key of extinguisher.agents> | None, "flow_l_s": float | None, "start_s": float | None,
      "mode": "discharge" | "none" | "fan_off" | "hatch_closed",
      "fan_on": bool, "hatch": "open" | "closed", "timing": "continuous"}
@@ -31,9 +31,6 @@ from . import config
 SIMDIR = config.ROOT / "simulation" / "mir" / "simulation"
 AIMS = ("+x", "-x", "+y", "-y", "+z", "-z")
 MODES = ("discharge", "none", "fan_off", "hatch_closed")
-# The sim Main page's assistant answers from the PSI data only: it is not shown the run library (simulation results,
-# KPIs, pass / fail), and its cards carry no library match or KPI. False restores the run-library context.
-PSI_ONLY = True
 TIMING = "continuous"          # the Goal A timing rule; library runs under any other rule never match exactly
 # the KPI targets a user can state (all optional): heat release left <= X % of baseline, crew CO2 < Y %, crew min O2 > Z %
 TARGET_KEYS = ("hrr_vs_baseline_pct", "crew_co2_pct", "crew_min_o2_pct")
@@ -72,7 +69,7 @@ def schema(C: dict | None = None) -> dict:
     """The agent-editable inputs, resolved: {"inputs": [...], "agents": {key: info}, "positions": {key: {label, dir}}}."""
     items = scenarios().input_schema(C or conditions())
     by = {i["key"]: i for i in items}
-    return {"inputs": items, "agents": by["agent"].get("agents", {}), "positions": by["nozzle.spot"].get("positions", {})}
+    return {"inputs": items, "agents": by["agent"].get("agents", {})}
 
 
 def _inp(sch: dict, key: str) -> dict:
@@ -107,33 +104,28 @@ def normalise(edits: dict, presets: dict, check_point=None, C: dict | None = Non
         if geo.get("checked") and not geo.get("in_air"):
             raise Refused(f"nozzle at {geo['xyz']}: {geo.get('reason') or 'not in open cabin air'}")
         setup["nozzle"] = {**nz, "xyz": geo["xyz"]}
-    elif nz and nz.get("spot") and presets and nz["spot"] not in presets:
-        raise Refused(f"nozzle spot {nz['spot']} has no coordinate in the 3D scene")
     return setup, geo
 
 
-def page_patch(setup: dict, presets: dict, nearest_spot=None, label: str | None = None) -> dict:
-    """The patch for the Mir page's S.setup (the same set() the device panel calls)."""
+def page_patch(setup: dict, label: str | None = None) -> dict:
+    """The patch for the Mir page's S.setup (the same set() the device panel calls): the nozzle is a point."""
     base = {"agent": setup["agent"], "flow": setup["flow_l_s"], "start_s": setup.get("start_s"), "fan": setup["fan_on"],
             "hatch": setup["hatch"], "mode": setup["mode"], "fire": 20, "discharge": "continuous"}
     nz = setup["nozzle"]
     if not nz:
-        return {**base, "spot": None, "nozzle": None}
-    if nz["spot"]:
-        pre = presets[nz["spot"]]
-        if nz["aim"] == pre["dir"]:
-            return {**base, "spot": nz["spot"], "nozzle": None}
-        return {**base, "spot": nz["spot"], "nozzle": {"xyz": list(pre["p"]), "aim": nz["aim"], "label": label or f"{nz['spot']} aimed {nz['aim']}",
-                                                       "source": "agent card", "preset": nz["spot"]}}
-    spot = nearest_spot(nz["xyz"])[0] if nearest_spot else None
-    return {**base, "spot": spot, "nozzle": {"xyz": nz["xyz"], "aim": nz["aim"], "label": label or "agent xyz", "source": "agent card"}}
+        return {**base, "nozzle": None}
+    return {**base, "nozzle": {"xyz": list(nz["xyz"]), "aim": nz["aim"], "label": label or "agent point", "source": "agent card"}}
+
+
+def xyz_txt(xyz) -> str:
+    return "(" + ", ".join(f"{float(v):.2f}" for v in xyz) + ")"
 
 
 def describe(setup: dict) -> str:
     if setup["mode"] == "none":
         return "no discharge (baseline)"
     nz = setup["nozzle"]
-    where = nz["spot"] or "xyz (" + ", ".join(f"{v:.2f}" for v in nz["xyz"]) + ")"
+    where = xyz_txt(nz["xyz"])
     tail = {"discharge": "", "fan_off": " · fan off", "hatch_closed": " · hatch closed"}[setup["mode"]]
     start = f" · from +{setup['start_s']:g} s" if setup.get("start_s") is not None else ""
     return f"{where} {nz['aim']} · {setup['agent']} · {_num(setup['flow_l_s'])} L/s{start}{tail}"
@@ -149,7 +141,13 @@ def run_setup(run: dict, presets: dict) -> dict:
     """A library run's setup in the Goal A schema (old runs carry spot / agent / flow / fan / discharge)."""
     s = run.get("setup") or {}
     if s.get("mode") in MODES and "timing" in s:
-        return {"start_s": None, **s, **mode_conditions(s["mode"])}
+        out = {"start_s": None, **s, **mode_conditions(s["mode"])}
+        nz = out.get("nozzle")
+        if nz and nz.get("xyz") is None and nz.get("spot") in presets:   # a Goal A job from before the presets went
+            out["nozzle"] = {"xyz": list(presets[nz["spot"]]["p"]), "aim": nz.get("aim") or presets[nz["spot"]]["dir"]}
+        elif nz:
+            out["nozzle"] = {"xyz": nz.get("xyz"), "aim": nz.get("aim")}
+        return out
     hatch = s.get("hatch", "open")
     spot = s.get("spot")
     nz = s.get("nozzle") or {}
@@ -164,12 +162,11 @@ def run_setup(run: dict, presets: dict) -> dict:
     timing = run.get("timing") or s.get("timing") or (
         "none" if mode == "none" else f"burst {s.get('discharge', 'standard')} (60 s start, 20 s)")
     nozzle = None
-    if mode != "none":
-        aim = nz.get("aim") if nz.get("aim") not in (None, "auto") else (presets.get(spot) or {}).get("dir")
-        if nz.get("preset"):   # a preset spot aimed another way (rag/static/mir/main.js)
-            nozzle = {"spot": nz["preset"], "xyz": None, "aim": aim}
-        else:
-            nozzle = {"spot": spot if not nz.get("xyz") else None, "xyz": nz.get("xyz"), "aim": aim}
+    if mode != "none":   # old preset runs become points (the preset's coordinate and default aim)
+        pre = presets.get(nz.get("preset") or spot or "") or {}
+        aim = nz.get("aim") if nz.get("aim") not in (None, "auto") else pre.get("dir")
+        xyz = nz.get("xyz") or pre.get("p")
+        nozzle = {"xyz": [float(v) for v in xyz] if xyz else None, "aim": aim}
     flow = s.get("flow_l_s", s.get("flow"))
     start = s.get("start_s")
     if start is None and mode != "none":   # the stage-1 burst started at FDS t = 60 s, 30 s after ignition
@@ -194,6 +191,11 @@ def goal_a_runs(lib: dict, presets: dict) -> list[dict]:
     return out
 
 
+def run_alias(lib: dict, presets: dict) -> dict:
+    """Neutral ids for the agent (R01, R02, ...): library ids such as ext_P2_CO2_q20 carry the old preset names."""
+    return {r["id"]: f"R{i:02d}" for i, r in enumerate(goal_a_runs(lib, presets), 1)}
+
+
 def differences(a: dict, b: dict) -> list[str]:
     """What differs between two Goal A setups, in words (a = asked, b = the library run)."""
     out = []
@@ -203,11 +205,9 @@ def differences(a: dict, b: dict) -> list[str]:
         out.append(f"timing {a['timing']} vs {b['timing']}")   # a baseline from an older model run is evidence only
     if a["mode"] != "none" and b["mode"] != "none":
         na, nb = a["nozzle"], b["nozzle"]
-        if na["xyz"] is not None or nb["xyz"] is not None:
-            if na["xyz"] != nb["xyz"] or na["spot"] != nb["spot"]:
-                out.append(f"nozzle {na['spot'] or na['xyz']} vs {nb['spot'] or nb['xyz']}")
-        elif na["spot"] != nb["spot"]:
-            out.append(f"spot {na['spot']} vs {nb['spot']}")
+        d = nozzle_gap(na, nb)
+        if d > MATCH_M:
+            out.append(f"nozzle {d:.2f} m apart ({xyz_txt(na['xyz']) if na['xyz'] else '?'} vs {xyz_txt(nb['xyz']) if nb['xyz'] else '?'})")
         if na["aim"] != nb["aim"]:
             out.append(f"aim {na['aim']} vs {nb['aim']}")
         if a["agent"] != b["agent"]:
@@ -221,13 +221,25 @@ def differences(a: dict, b: dict) -> list[str]:
     return out
 
 
+MATCH_M = 0.35   # a finished run's nozzle this close (same aim, other inputs equal) is the same run
+
+
+def nozzle_gap(na: dict, nb: dict) -> float:
+    if not na or not nb or na.get("xyz") is None or nb.get("xyz") is None:
+        return math.inf
+    return math.dist(na["xyz"], nb["xyz"])
+
+
 def _distance(a: dict, b: dict) -> float:
     d = 0.0
     for txt in differences(a, b):
         k = txt.split()[0]
         if k == "mode":   # discharge vs no discharge is the largest difference; between discharge modes, a cabin change
             d += 20 if "none" in (a["mode"], b["mode"]) else 4
-        d += {"spot": 10, "nozzle": 5, "aim": 2, "agent": 3, "timing": 4, "start": 1}.get(k, 0)
+        if k == "nozzle":
+            g = nozzle_gap(a["nozzle"], b["nozzle"])
+            d += 10 if not math.isfinite(g) else 3 + 4 * g
+        d += {"aim": 2, "agent": 3, "timing": 4, "start": 1}.get(k, 0)
         if k == "flow":
             d += abs(math.log2((a["flow_l_s"] or 20) / (b["flow_l_s"] or 20)))
     if a["fan_on"] != b["fan_on"]:   # tie-break between cabin modes: hatch closed is nearer fan off than plain discharge
@@ -317,6 +329,78 @@ def library_table(lib: dict, presets: dict, targets: dict | None) -> dict:
             "note": "Runs under another timing rule (e.g. a 20 s burst) are evidence only; they never match a Goal A setup exactly."}
 
 
+# Fixed landmarks of the Kvant-1 scene (simulation frame, metres; simulation/mir/geometry/parts.json, conditions.json)
+FRAME_TXT = "x along Kvant-1 from the core-module hatch (x = 0) aft toward Soyuz (+x), y to the left looking aft, z up (floor is -z)"
+FIRE = [2.8, 1.0, -0.9]          # TGK candle jet origin; the flame blows -y across the aisle, about 1 m long
+FLAME_END = [2.8, 0.0, -0.9]
+CORE_HATCH = [0.0, 0.0, 0.0]     # the crew's hatch to the core module
+SITUATION = ("Cabin (m; " + FRAME_TXT + "):\n"
+             "  fire: jet from the TGK unit at (2.8, 1.0, -0.9), blowing -y across the aisle (flame about 1 m long)\n"
+             "  fan inlet: x = 0, z 0.5-0.7, blowing +x (0.1 m3/s); the cabin air moves +x past the fire\n"
+             "  crew: at the core hatch (0, 0, 0); the Soyuz hatch is at (5.8, 0, 0)\n"
+             "  open cabin: radius ~1.9 m in the lab compartment (x 1.5-4.5), ~1.3 m inside the equipment banks; "
+             "banks fill the floor (z < -1.3), ceiling (z > 1.2), left wall (y > 1.4) and right wall (y < -1.45)\n"
+             "  directions: toward the hatch = -x, toward Soyuz = +x, left = +y, right = -y, up = +z, down = -z")
+AIM_VEC = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
+
+
+def _flame_nearest(p):
+    """The nearest point of the flame axis (FIRE to FLAME_END) to p."""
+    a, b = FIRE, FLAME_END
+    ab = [q - r for q, r in zip(b, a)]
+    t = max(0.0, min(1.0, sum((pi - ai) * d for pi, ai, d in zip(p, a, ab)) / sum(d * d for d in ab)))
+    return [ai + t * d for ai, d in zip(a, ab)]
+
+
+def check_nozzle(args: dict, lib: dict, presets: dict, check_point=None) -> dict:
+    """check_nozzle_point: the grid check (in air / snapped / wall-adjacent), where the flame is from the point,
+    the distance to the core hatch and the nearest finished run within MATCH_M."""
+    xyz, aim = args.get("xyz"), args.get("aim")
+    if not isinstance(xyz, (list, tuple)) or len(xyz) != 3:
+        raise ValueError("xyz must be [x, y, z] in m")
+    if aim not in AIM_VEC:
+        raise ValueError(f"aim must be one of {', '.join(AIM_VEC)}")
+    asked = [round(float(v), 3) for v in xyz]
+    chk = check_point(asked) if check_point else {"xyz": [round(v, 2) for v in asked], "checked": False}
+    out = {"asked_xyz": asked, "aim": aim, **chk}
+    p = chk.get("xyz") or asked
+    if chk.get("checked") and not chk.get("in_air"):
+        out["status"] = "not usable: " + (chk.get("reason") or "not in open cabin air") + "; pick another point"
+    else:
+        out["status"] = ("snapped to the nearest open cell" if chk.get("snapped_from") else "in open air") + \
+                        (", next to a wall or panel" if chk.get("wall_adjacent") else "")
+    q = _flame_nearest(p)
+    v = [qi - pi for qi, pi in zip(q, p)]
+    d = math.hypot(*v)
+    u = [c / d for c in v] if d else [0.0, 0.0, 0.0]
+    axis = max(range(3), key=lambda i: abs(u[i]))
+    a = AIM_VEC[aim]
+    cos = sum(x * y for x, y in zip(a, u))
+    out["flame"] = {"distance_m": round(d, 2), "nearest_flame_point": [round(c, 2) for c in q],
+                    "direction_to_flame": [round(c, 2) for c in u],
+                    "main_axis_to_flame": ("+" if u[axis] >= 0 else "-") + "xyz"[axis],
+                    "aim_vs_flame": "points at the flame" if cos > 0.7 else "partly toward the flame" if cos > 0.2 else "points away from or past the flame",
+                    "aim_vs_fan": {"+x": "with the fan flow (co-flow)", "-x": "against the fan flow (opposed)"}.get(aim, "across the fan flow")}
+    out["core_hatch_distance_m"] = round(math.dist(p, CORE_HATCH), 2)
+    best = None
+    for r in goal_a_runs(lib, presets):
+        nz = r["goal_a_setup"].get("nozzle")
+        g = nozzle_gap({"xyz": p}, nz) if nz else math.inf
+        if g <= MATCH_M and (best is None or g < best[0]):
+            best = (g, r)
+    if best:
+        g, r = best
+        m = r.get("metrics") or {}
+        out["nearest_finished_run"] = {"run": run_alias(lib, presets).get(r["id"], r["id"]), "distance_m": round(g, 2), "setup": describe(r["goal_a_setup"]),
+                                       "timing": r["goal_a_setup"]["timing"], "same_aim": r["goal_a_setup"]["nozzle"]["aim"] == aim,
+                                       "metrics": {k: m.get(k) for k in KPI_FIELDS}}
+    else:
+        out["nearest_finished_run"] = None
+    out["note"] = (f"A card at this point reuses a finished run only within {MATCH_M} m, same aim and equal other inputs; "
+                   "the server checks the card again.")
+    return out
+
+
 def _pct(v):
     return "—" if v is None else f"{v:g}%"
 
@@ -331,46 +415,49 @@ def _pf(p):
     return "n/a" if p is None else "PASS" if p else "FAIL"
 
 
-def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | None) -> str:
-    """What the agent sees on every Goal A question: the targets, the current setup, every library run with every
-    KPI field and the server's pass / fail. With PSI_ONLY, the current setup and the rule to answer from PSI data only."""
-    if PSI_ONLY:
-        return ("\nMir Kvant-1 page. " + f"Current setup on the page: {describe(setup) if setup else 'not given'}.\n"
-                "Answer from the NASA PSI data only (the excerpts, the test database, psi_evidence_goal_a). You are not given any "
-                "simulation results: never quote or estimate run results, KPIs, heat-release or crew numbers from simulations, "
-                "and do not refer to simulated runs or preset ids (P1, P5 ...). When PSI has no number for something, say so.")
+def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | None, history: list | None = None) -> str:
+    """Layer 3 of the Goal A prompt (local_dev/agent_notes/goal-a-suppression/prompt_draft.md): the goals so far,
+    the current setup, the cabin geometry and every finished run by nozzle xyz + aim, with the server's values."""
     tb = library_table(lib, presets, targets)
+    al = run_alias(lib, presets)
     t = tb["targets"]
     stated = [f"heat release left <= {t['hrr_vs_baseline_pct']:g}% of the no-discharge baseline" if "hrr_vs_baseline_pct" in t else "",
               f"crew CO2 at the core hatch < {t['crew_co2_pct']:g}%" if "crew_co2_pct" in t else "",
               f"crew min O2 at the core hatch > {t['crew_min_o2_pct']:g}%" if "crew_min_o2_pct" in t else ""]
     stated = "; ".join(x for x in stated if x)
-    lines = [("Goal A (suppression). Targets given with this request: " + stated + "." if stated else
-              "Goal A (suppression). No KPI targets were given with this request: take the user's goals from the conversation "
-              "(pass them as numbers in propose_setup_runs 'targets' so the server judges pass / fail); when the user has stated "
-              "none, report the measured values only, without pass / fail."),
-             f"Current setup on the page: {describe(setup) if setup else 'not given'}.",
-             f"No-discharge baseline: {tb['baseline']['run'] or 'none in the library'}"
+    lines = [("Goals sent with this request: " + stated + "." if stated else
+              "Goals stated so far: none sent with this request; take them from the conversation below (pass them as numbers "
+              "in propose_setup_runs 'targets'). If the engineer has stated none, ask once and report values without pass / fail."),
+             f"Current setup: {describe(setup) if setup else 'not given'}.",
+             SITUATION,
+             f"Baseline (no discharge): {al.get(tb['baseline']['run'], 'none in the library')}"
              + (f", {tb['baseline']['hrr_kw']:g} kW." if tb["baseline"]["hrr_kw"] is not None else "."),
-             "Run library (values computed by the server; quote them, do not recompute):",
-             "id | setup | timing | agent at flame (vol frac) | crew CO2 | crew min O2 | HRR after (kW) | HRR vs baseline (remaining share, reduction) | jet speed at flame (cm/s) | agent kg | out"
-             + (" | pass/fail HRR vs baseline / CO2 / O2" if t else ""),
+             "Finished runs (by nozzle coordinates; values from the server, quote them, do not recompute):",
+             "id | nozzle xyz aim · agent · flow · start · mode | timing | agent at flame (vol frac) | crew CO2 | crew min O2 | HRR after (kW) | HRR vs baseline | jet speed at flame (cm/s) | agent kg | out"
+             + (" | pass/fail HRR / CO2 / O2" if t else ""),
              "HRR vs baseline is the heat release LEFT as a share of the baseline: 87% means only 13% less heat release."]
     for r in tb["runs"]:
         m, k = r["metrics"], r["kpi"]
         lines.append(" | ".join(str(x) for x in (
-            r["id"], r["setup"], r["timing"], "—" if m["agent_at_jet"] is None else m["agent_at_jet"],
+            al.get(r["id"], r["id"]), r["setup"], r["timing"], "—" if m["agent_at_jet"] is None else m["agent_at_jet"],
             _pct(k["crew_co2"]["value_pct"]), _pct(k["crew_min_o2"]["value_pct"]), "—" if m["hrr_after"] is None else m["hrr_after"],
             _hrr(k["hrr_vs_baseline"]), "—" if m["jet_speed_at_flame_cm_s"] is None else m["jet_speed_at_flame_cm_s"],
             "—" if m["agent_kg"] is None else m["agent_kg"], m.get("outcome") or "—")
             + ((f"{_pf(k['hrr_vs_baseline']['pass'])} / {_pf(k['crew_co2']['pass'])} / {_pf(k['crew_min_o2']['pass'])}",) if t else ())))
-    lines.append(tb["note"] + f" A new FDS run takes about {FDS_MINUTES_PER_RUN} min (estimate).")
+    lines.append(tb["note"] + f" A card reuses a run only when its nozzle is within {MATCH_M} m with the same aim and every other input equal;"
+                 f" a new FDS run takes about {FDS_MINUTES_PER_RUN} min (estimate).")
+    turns = [h for h in (history or []) if isinstance(h, dict) and h.get("text")][-12:]
+    if turns:   # goals stated earlier in the chat (the page sends the recent conversation)
+        lines.append("Conversation so far (oldest first; the engineer's goals, if stated, are in here):")
+        lines += [f"- {'engineer' if h.get('role') == 'user' else 'agent'}: {' '.join(str(h['text']).split())[:600]}" for h in turns]
+    else:
+        lines.append("Conversation so far: none (this is the first question).")
     return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- validation (the server call behind the cards)
 
-def validate(edits: dict, lib: dict, presets: dict, targets: dict | None = None, check_point=None, nearest_spot=None,
+def validate(edits: dict, lib: dict, presets: dict, targets: dict | None = None, check_point=None,
              name: str | None = None, C: dict | None = None) -> dict:
     """One card's edits -> {"accepted": True, setup, geometry, library, kpi, fds_minutes, apply} or {"accepted": False, reason}."""
     C = C or conditions()
@@ -383,13 +470,11 @@ def validate(edits: dict, lib: dict, presets: dict, targets: dict | None = None,
     out = {"accepted": True, "setup": setup, "describe": describe(setup), "geometry": geo, "library": m,
            "card_library": "exists" if m["kind"] == "exact" else "new FDS run",
            "fds_minutes": None if m["kind"] == "exact" else FDS_MINUTES_PER_RUN,
-           "apply": page_patch(setup, presets, nearest_spot, name)}
+           "apply": page_patch(setup, name)}
     nz = setup.get("nozzle")
-    if nz:   # the nozzle as a point, so a page with another preset table (/mir/main) can place it by coordinates
-        out["nozzle_xyz"] = list(nz["xyz"]) if nz.get("xyz") else list(presets[nz["spot"]]["p"])
+    if nz:   # the nozzle as a point: both Mir pages place it by coordinates
+        out["nozzle_xyz"] = list(nz["xyz"])
         out["nozzle_aim"] = nz["aim"]
-    if geo and nearest_spot:
-        out["geometry"] = {**geo, "nearest_spot": nearest_spot(geo["xyz"])}
     if m["kind"] == "exact":
         run = next(r for r in runs if r["id"] == m["run"])
         out["kpi"] = kpi(run.get("metrics") or {}, baseline_hrr(runs)[0], targets)
@@ -475,9 +560,7 @@ def evidence(flex_points: dict, flex_notes: dict | None = None, C: dict | None =
 # ---------------------------------------------------------------- the agent's tools on the Mir page
 
 def guide(C: dict | None = None) -> str:
-    """The setup guide for the model, with the inputs and their bounds from conditions.json."""
-    if PSI_ONLY:
-        return psi_guide(C)
+    """Layer 2 of the Goal A prompt (prompt_draft.md v2): role, conversation order, inputs and bounds from conditions.json."""
     sch = schema(C)
     flow, start = _inp(sch, "flow_l_s"), _inp(sch, "start_s")
     ag = sch["agents"]
@@ -485,32 +568,48 @@ def guide(C: dict | None = None) -> str:
                        for k, v in ag.items())
     return f"""
 
-You are also the experiment-setup agent on the Mir Kvant-1 3D page (Goal A: knock the fire down without harming the crew).
-The engineer states goals in their own words (e.g. "keep crew CO2 under 2%", "cut heat release by a third"). Turn the goals
-stated in the conversation into numbers and pass them as "targets" in propose_setup_runs: hrr_vs_baseline_pct (heat release
-left as % of the no-discharge baseline; "cut by a third" = 66.7), crew_co2_pct (max), crew_min_o2_pct (min). The server then
-judges pass / fail. When the user has stated no goal, report the measured values (HRR % of baseline, crew CO2, crew min O2,
-agent kg, jet speed at the flame) without pass / fail and do not invent targets. Never compute a KPI value yourself. Use PSI numbers (call psi_evidence_goal_a when the excerpts or the test database do
-not give them), cite the study and test ids (e.g. FLEX PSI-69 test C07M201, BASS-II), and say plainly when PSI or the
-library has no number for something.
-Inputs you may set per run (from the simulation's conditions file):
-- nozzle: a preset spot ({", ".join(sch["positions"])}) or an explicit xyz in metres when an idea falls between spots (e.g.
-  between P5 and P4); aim one of +x -x +y -y +z -z (FDS vents face an axis).
-- agent: {agents}. Only CO2, N2 and He have PSI (FLEX) data: when you propose another agent, say in the answer that its
-  effect is not backed by PSI and why you still suggest it; mention crew toxicity.
-- flow_l_s: any number from {flow["min"]:g} to {flow["max"]:g} L/s (the cabin fan is 100 L/s; nozzle exit speed in cm/s = flow x 10).
-- start_s: discharge start, {start["min"]:g}-{start["max"]:g} s after ignition (default {start["default"]:g} s, once the flame is steady);
-  discharge then runs continuously to the end of the run with unlimited supply (there is no duration).
-- mode: discharge, none (the no-discharge baseline), fan_off, hatch_closed (closing the core hatch also stops the fan).
-The run library is a cache: a card that matches a finished run exactly reuses it; any other card becomes a real FDS run
-(about {FDS_MINUTES_PER_RUN} min each), so prefer runs that exist and propose few new ones.
-Name the trade-off between runs when no single run passes every KPI. Keep stating the physics caveats once per answer:
-the candle's O2 is a tracer (best case) and the grid supports rankings, not seconds.
-Order of work: first gather what you need (psi_evidence_goal_a, other tools), writing no answer text yet. Then call
-propose_setup_runs with 3 to 6 cards, still writing at most one short line before the call. The server validates each card
-(geometry for xyz, bounds, library match) and tells you which were refused and why; fix a refused card and call again.
-Only after the cards are accepted, write the answer ONCE (about 200 words): the reader sees the text from every round, so
-never restate an answer you already wrote. You never start a run: the engineer applies a card in 3D and runs it.
+You help an engineer design a FIXED, AUTOMATIC fire-suppression system for Mir's Kvant-1 module: one or more
+discharge heads mounted on the structure (panels, brackets), fed from an agent tank, that fire on their own when a
+detector trips. The question behind it: could such a system have put out the 1997 oxygen-candle fire without the crew
+fighting it? It is not a hand-held extinguisher. You work before any CFD is run (Goal A on the Mir 3D page). PSI data
+is your main source; simulation runs only confirm what PSI suggests.
+
+Conversation:
+1. If the engineer has not said what matters (knock the fire down, crew CO2, crew O2, agent mass) or gave no limits,
+   the FIRST sentence of your answer is ONE short question, e.g. "What matters most: knocking the fire down, crew CO2,
+   or O2? Any limits?", and you stop there. Do not ask about anything else; never invent targets.
+   Once they have said it, turn it into numbers in propose_setup_runs "targets": hrr_vs_baseline_pct (heat release LEFT
+   as % of the no-discharge baseline; "halve it" = 50, "cut it by a third" = 66.7), crew_co2_pct (max), crew_min_o2_pct
+   (min). The server judges pass / fail.
+2. Built-in assumptions: everything else is fixed in the model. State it once, in one line, when it first matters:
+   20 kW TGK candle fire on the left wall, cabin air at 1 atm and 21% O2, cabin fan 0.1 m3/s from the core hatch,
+   0.2 m grid (0.1 m around the fire), and the no-discharge baseline run. The candle's O2 is a tracer (best case); read
+   rankings, not seconds. Do not ask the engineer about them.
+3. Every answer is grounded in PSI. Before answering anything (even the one-line goal question's follow-ups), fetch
+   evidence: search_documents / query_tests / psi_evidence_goal_a. Every claim carries a [n] excerpt number or a test
+   id (e.g. FLEX PSI-69 test C07M201, BASS-II). When PSI has nothing on a point, say so in one sentence; never fill the
+   gap with general combustion science. The server sends an answer with no source back to you.
+   Call show_answer_path once, as your last tool call before writing, in every answer that uses PSI material: the
+   page draws it under your answer (question -> investigations -> key tests -> your cards -> Apply in 3D).
+4. Choose nozzle points yourself. There are no preset spots and no named positions: a nozzle is an xyz point in metres
+   plus an aim. Reason from PSI about flow direction (co-flow vs opposed flow: BASS / BASS-II, SLICE / CLD), the
+   distance to the flame, and the crew at the core hatch. Compute points from the coordinates in the situation below
+   (e.g. "20 cm toward the hatch" = x - 0.2). Check each candidate with check_nozzle_point before proposing it; move it
+   if the point is in a wall or a panel. A fixed head is mounted on structure, so a point next to a panel ("wall
+   adjacent") is fine, often preferable. For a position question, propose 2-3 different points.
+5. Call propose_setup_runs with 2-4 cards, writing at most one short line before the call. Prefer a card that reuses a
+   finished run (within {MATCH_M} m, same aim, same other inputs); each new run costs about {FDS_MINUTES_PER_RUN} min.
+   The server validates each card and tells you which were refused and why; fix a refused card and call again.
+6. After the cards are accepted, write the answer ONCE (about 200 words): what PSI says, why these runs, the trade-off.
+   The reader sees the text from every round, so never restate it. Quote the server's values; never compute KPI
+   numbers yourself.
+You never start a run: the engineer applies a card in 3D and runs it.
+
+Inputs per run: nozzle xyz (m) + aim (+x -x +y -y +z -z; FDS vents face an axis), agent ({agents}; only CO2, N2 and He
+have FLEX data: for another agent say its effect is not backed by PSI, and flag crew toxicity), flow
+{flow["min"]:g}-{flow["max"]:g} L/s (nozzle exit speed in cm/s = flow x 10), discharge start {start["min"]:g}-{start["max"]:g} s after
+ignition = the detection + actuation delay of the automatic system (default {start["default"]:g} s; then continuous to the end of the run, unlimited supply, no duration), mode (discharge,
+none = the baseline, fan_off, hatch_closed = the core hatch closed, which also stops the fan).
 
 """
 
@@ -519,14 +618,14 @@ def propose_tool(C: dict | None = None) -> dict:
     """The propose_setup_runs tool, its edits schema generated from conditions.json agent_inputs."""
     sch = schema(C)
     mode, aim, agent = _inp(sch, "mode"), _inp(sch, "nozzle.aim"), _inp(sch, "agent")
-    spot, flow, start = _inp(sch, "nozzle.spot"), _inp(sch, "flow_l_s"), _inp(sch, "start_s")
+    flow, start = _inp(sch, "flow_l_s"), _inp(sch, "start_s")
     xyz = _inp(sch, "nozzle.xyz")
     return {
         "name": "propose_setup_runs",
-        "description": "Propose 3-6 runs as cards the engineer can apply to the 3D view with one click. The server validates each "
+        "description": "Propose 2-4 runs as cards the engineer can apply to the 3D view with one click. The server validates each "
                        "card's edits (bounds, nozzle xyz against the cabin geometry, snapping within 0.5 m), matches it to the run "
-                       "library (exists = reuse a finished run / new FDS run, filled by the server) and returns the KPI pass / fail "
-                       "for library matches.",
+                       f"library by coordinates (within {MATCH_M} m, same aim, other inputs equal: exists = reuse a finished run / "
+                       "new FDS run) and returns the KPI pass / fail for library matches.",
         "input_schema": {"type": "object", "additionalProperties": False, "required": ["cards"], "properties": {
             "targets": {"type": "object", "additionalProperties": False,
                         "description": "Only the goals the user stated in the conversation, as numbers; omit when none were stated",
@@ -536,12 +635,11 @@ def propose_tool(C: dict | None = None) -> dict:
                             "crew_min_o2_pct": {"type": "number", "description": "crew minimum O2 at the core hatch above this %"}}},
             "cards": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": False,
                 "required": ["name", "edits", "why"], "properties": {
-                    "name": {"type": "string", "description": "Short run name, e.g. 'N2 at P5'"},
+                    "name": {"type": "string", "description": "Short run name, e.g. 'N2 upstream, with the fan'"},
                     "edits": {"type": "object", "additionalProperties": False, "properties": {
-                        "nozzle": {"type": "object", "additionalProperties": False, "properties": {
-                            "spot": {"type": "string", "enum": list(spot["enum"]), "description": "Preset spot"},
+                        "nozzle": {"type": "object", "additionalProperties": False, "required": ["xyz", "aim"], "properties": {
                             "xyz": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
-                                    "description": f"Explicit position in {xyz.get('unit', 'm')} ({xyz.get('frame', '')})"},
+                                    "description": f"Nozzle position in {xyz.get('unit', 'm')} ({xyz.get('frame', '')})"},
                             "aim": {"type": "string", "enum": list(aim["enum"])}}},
                         "agent": {"type": "string", "enum": list(agent["enum"])},
                         "flow_l_s": {"type": "number", "minimum": flow["min"], "maximum": flow["max"], "description": f"{flow.get('unit')}; default {flow['default']:g}"},
@@ -549,6 +647,16 @@ def propose_tool(C: dict | None = None) -> dict:
                         "mode": {"type": "string", "enum": list(mode["enum"])}}},
                     "why": {"type": "string", "description": "The PSI reason, with the study and test ids, in one or two sentences; say when an agent has no PSI backing"}}}}}}}
 
+
+CHECK_TOOL = {
+    "name": "check_nozzle_point",
+    "description": "Check one candidate nozzle point before proposing it: whether it is in open cabin air on the FDS grid (or "
+                   "snapped to the nearest open cell within 0.5 m, or next to a wall / panel), the distance and direction from it "
+                   "to the flame and whether the aim points at it, with or against the fan flow, the distance to the core hatch "
+                   f"(crew), and the nearest finished run within {MATCH_M} m with its values.",
+    "input_schema": {"type": "object", "additionalProperties": False, "required": ["xyz", "aim"], "properties": {
+        "xyz": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "[x, y, z] in m"},
+        "aim": {"type": "string", "enum": list(AIMS)}}}}
 
 EVIDENCE_TOOL = {
     "name": "psi_evidence_goal_a",
@@ -559,40 +667,26 @@ EVIDENCE_TOOL = {
     "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}}
 
 
-def psi_guide(C: dict | None = None) -> str:
-    """The guide when the assistant answers from PSI data only: it proposes nozzle setups, reasoned from PSI tests."""
-    sch = schema(C)
-    flow, start = _inp(sch, "flow_l_s"), _inp(sch, "start_s")
-    agents = "; ".join(f"{k} ({v.get('label')}{', crew-toxic' if v.get('crew_toxic') else ''}{', PSI-backed' if v.get('psi') else ', NO PSI data'})"
-                       for k, v in sch["agents"].items())
-    return f"""
-
-You are the fire-safety assistant on the Mir Kvant-1 3D page. You have read the NASA PSI combustion investigations (FLEX
-droplets PSI-69, BASS and BASS-II solids PSI-26 / PSI-25, Saffire, ACME gas flames and the rest) and you answer from them:
-every claim comes from a PSI test or document, cited with the study and test ids (e.g. FLEX PSI-69 test C07M201). Call
-psi_evidence_goal_a and the test-database tools to get the numbers; say plainly when PSI has no data for something.
-You do not have simulation results: never quote run results, KPIs or preset ids.
-When the user asks where to put an extinguisher or what to try, propose setups with propose_setup_runs (3 to 6 cards):
-- nozzle: an explicit xyz in metres in the Kvant-1 frame (x along the module from the core hatch at 0 to the Soyuz hatch at
-  5.8, y to the left looking aft, z up; the TGK candle face is at x 2.8, y 1.1, z -0.7 and its flame jets toward -y; the open
-  aisle is about -1.5 < y < 1.5, -0.85 < z < 1.0), aim one of +x -x +y -y +z -z;
-- agent: {agents}. Only CO2, N2 and He have PSI (FLEX) data; mention crew toxicity;
-- flow_l_s: {flow["min"]:g} to {flow["max"]:g} L/s; start_s: {start["min"]:g}-{start["max"]:g} s after ignition.
-Give each card a plain name for the spot (e.g. "aisle, upstream of the jet"), not a preset id, and a reason from PSI.
-Order of work: gather the evidence first, writing no answer text; then call propose_setup_runs; then write the answer ONCE
-(about 200 words) that explains the reasoning from the PSI tests. The engineer puts a card in the 3D view and runs it.
-
-"""
+def tools() -> list[dict]:
+    """The Goal A tools added to the chat's own (search_documents, query_tests, ...)."""
+    return [propose_tool(), CHECK_TOOL, EVIDENCE_TOOL]
 
 
 def run_tool(name: str, args: dict, ctx: dict):
     """-> (result text for the model, [(event, data)] for the browser). ctx: lib, presets, targets, check_point,
-    nearest_spot, flex_points, flex_notes."""
+    flex_points, flex_notes."""
+    if name == "check_nozzle_point":
+        try:
+            out = check_nozzle(args, ctx["lib"], ctx["presets"], ctx.get("check_point"))
+        except (ValueError, TypeError) as e:
+            out = {"error": str(e)}
+        return json.dumps(out, ensure_ascii=False), []
     if name == "psi_evidence_goal_a":
         return json.dumps(evidence(ctx["flex_points"], ctx.get("flex_notes")), ensure_ascii=False), []
     if name == "propose_setup_runs":
         cards = []
         targets = targets_of(args.get("targets") if isinstance(args.get("targets"), dict) else ctx.get("targets")) or None
+        al = run_alias(ctx["lib"], ctx["presets"])
         raw = args.get("cards") or []
         if isinstance(raw, str):   # the model sometimes sends the list as JSON text
             try:
@@ -608,30 +702,21 @@ def run_tool(name: str, args: dict, ctx: dict):
             if not isinstance(c, dict):
                 continue
             v = validate(c.get("edits") or {}, ctx["lib"], ctx["presets"], targets, ctx.get("check_point"),
-                         ctx.get("nearest_spot"), str(c.get("name") or "")[:60] or None)
+                         str(c.get("name") or "")[:60] or None)
             cards.append({"name": str(c.get("name") or "run")[:60], "why": str(c.get("why") or "")[:500], "edits": c.get("edits"),
                           "targets": targets, **v})
         if not cards:   # nothing readable: say so, so the model calls again instead of telling the user there are cards
             return json.dumps({"cards": [], "error": "No card could be read. Call propose_setup_runs again with 'cards' as a JSON array "
                                                      "of objects {name, edits, why}."}), []
-        if PSI_ONLY:   # no simulation results anywhere: the cards carry the setup and its geometry check only
-            for c in cards:
-                for k in ("kpi", "library", "card_library", "fds_minutes"):
-                    c.pop(k, None)
-            for_model = [{"name": c["name"], "accepted": c["accepted"], **({"reason": c["reason"]} if not c["accepted"] else {
-                "setup": c["describe"], "geometry": c.get("geometry")})} for c in cards]
-            return json.dumps({"cards": for_model, "note": "The engineer now sees these cards and can put one in the 3D view. "
-                                                           "Refused cards show their reason; propose a corrected card if one was refused."},
-                              ensure_ascii=False, default=str), [("setup_runs", cards)]
         for_model = [{"name": c["name"], "accepted": c["accepted"], **({"reason": c["reason"]} if not c["accepted"] else {
-            "setup": c["describe"], "library": c["card_library"], "match": c["library"], "geometry": c.get("geometry"),
-            "kpi": c.get("kpi"), "fds_minutes": c.get("fds_minutes")})} for c in cards]
+            "setup": c["describe"], "library": c["card_library"], "match": {**c["library"], "run": al.get(c["library"].get("run"), c["library"].get("run"))},
+            "geometry": c.get("geometry"), "kpi": c.get("kpi"), "fds_minutes": c.get("fds_minutes")})} for c in cards]
         note = ("The engineer now sees these cards with 'Apply in 3D'. Refused cards are shown with their reason; "
                 "propose a corrected card if one was refused.")
         out = {"cards": for_model, "targets_used": targets, "note": note}
         if targets:   # the library judged against the user's stated goals, so the answer can quote pass / fail
             tb = library_table(ctx["lib"], ctx["presets"], targets)
-            out["library_against_targets"] = [{"id": r["id"], "setup": r["setup"], "all_pass": r["kpi"]["all_pass"],
+            out["library_against_targets"] = [{"id": al.get(r["id"], r["id"]), "setup": r["setup"], "all_pass": r["kpi"]["all_pass"],
                                                **{k: {"value_pct": r["kpi"][k]["value_pct"], "pass": r["kpi"][k]["pass"]}
                                                   for k in ("hrr_vs_baseline", "crew_co2", "crew_min_o2")}} for r in tb["runs"]]
         else:

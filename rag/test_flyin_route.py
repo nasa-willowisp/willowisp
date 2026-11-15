@@ -184,4 +184,4 @@ def test_chat_starts_empty_and_searches_psi():
     qa = (ROOT / "rag" / "static" / "mir_qa.js").read_text()
     assert "sessionStorage.removeItem(key);" in qa and "saved = [];" in qa and "Searching PSI datasets…" in qa
     cfg = (ROOT / "rag" / "static" / "sim_config.js").read_text()
-    assert "return x ? [null, x.position] : [null];" in cfg   # no P1-P7 chips
+    assert "return key ? [null, key] : [null];" in cfg and "pointLabel()" in cfg   # no P1-P7 chips: none or the real point

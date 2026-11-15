@@ -5,7 +5,9 @@
 //
 //   state = {question: string, devices: Devices, run: id | null}
 //   Devices = {fan_on: bool, hrr_kw: 20|40, burn_s: 90|300|840, dm_hatch: "open"|"closed",
-//              ext: {position, agent, flow_l_s, start_s} | null}; every field defaults to the cached family (FIXED)
+//              ext: {position, agent, flow_l_s, start_s} | null, core_hatch?: "closed"}; every field defaults to the
+//              cached family (FIXED). core_hatch is the core-module hatch (Goal A's door, not the Soyuz dm_hatch); it is
+//              present only when closed, so an open-hatch setting reads exactly as before and still matches the library.
 //
 //   get()                 a copy of the state (read from the URL when the script loads)
 //   set(patch)            merge {question?, devices?, run?}; devices is replaced whole (a missing field takes its
@@ -76,6 +78,7 @@
       ext: null,
     };
     if (d.ext && typeof d.ext.position === "string" && d.ext.position) out.ext = extAt(d.ext.position, d.ext);
+    if (d.core_hatch === "closed") out.core_hatch = "closed";
     return out;
   }
 
@@ -94,7 +97,7 @@
   // Devices of a run's params (atmosphere, fan_on, hrr_kw, burn_s, dm_hatch, ext).
   function devicesOf(p) {
     p = p || {};
-    return normDevices({ fan_on: p.fan_on, hrr_kw: p.hrr_kw, burn_s: p.burn_s, dm_hatch: p.dm_hatch,
+    return normDevices({ fan_on: p.fan_on, hrr_kw: p.hrr_kw, burn_s: p.burn_s, dm_hatch: p.dm_hatch, core_hatch: p.core_hatch,
       ext: p.ext && p.ext.position ? { position: p.ext.position, agent: p.ext.agent, flow_l_s: p.ext.flow_l_s, start_s: p.ext.start_s } : null });
   }
 
@@ -224,10 +227,10 @@
   }
 
   const FACTOR_NAME = {
-    atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", burn_s: "Burn time", dm_hatch: "Soyuz hatch", ext_position: "Extinguisher position",
+    atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", burn_s: "Burn time", dm_hatch: "Soyuz hatch", core_hatch: "Core hatch", ext_position: "Extinguisher position",
     ext_agent: "Agent", ext_flow_l_s: "Flow", discharge_start_s: "Burst starts",
   };
-  const AGENT_TEXT = { CO2: "CO₂", N2: "N₂", He: "He" };
+  const AGENT_TEXT = { CO2: "CO₂", N2: "N₂", He: "He", Ar: "Ar", SF6: "SF₆" };
 
   // Display text of one factor level. index = the run library index (for position labels).
   function levelText(f, v, index) {
@@ -236,7 +239,7 @@
       case "atmosphere": return v === "moon" ? "Moon base" : "Mir cabin";
       case "hrr_kw": return v + " kW";
       case "burn_s": return v === 90 ? "Short" : v === 840 ? "Long" : v === 300 ? "Normal" : v + " s";
-      case "dm_hatch": return v === "closed" ? "Closed" : "Open";
+      case "dm_hatch": case "core_hatch": return v === "closed" ? "Closed" : "Open";
       case "ext_flow_l_s": return v + " L/s";
       case "discharge_start_s": return v + " s";
       case "ext_agent": return v == null || v === "none" ? "None" : AGENT_TEXT[v] || String(v);
@@ -267,8 +270,21 @@
   try { linked = new URLSearchParams(location.search).has("s"); } catch (e) { /* no URL: a bare page */ }
   try { const p0 = new URLSearchParams(location.search); if (p0.has("q") || p0.has("s")) writeUrl(); } catch (e) { /* URL left as it is */ }
 
+  // The nozzle of a run's params.ext as "(x, y, z) m · aim": its own xyz, else the library position's xyz_m; "" when unknown.
+  // Preset ids (P1-P7) are never shown: a run label that starts with one gets the point instead.
+  function nozzleText(x) {
+    if (!x) return "";
+    const pos = (((window.SimLibrary && window.SimLibrary.index) || {}).positions || {})[x.position] || {};
+    const xyz = Array.isArray(x.xyz) ? x.xyz : (pos.xyz_m || pos.xyz), aim = x.aim || pos.aim || pos.dir || "auto";
+    return Array.isArray(xyz) ? "(" + xyz.map((v) => (+v).toFixed(2)).join(", ") + ") m \u00b7 " + aim : "";
+  }
+  function runLabel(run) {
+    const l = String((run && (run.label || run.id)) || ""), t = run && run.params && nozzleText(run.params.ext);
+    return t && /^P\d+\b/.test(l) ? t + l.replace(/^[^\u00b7]*/, "") : l;
+  }
+
   window.SimState = {
-    KNOBS, FIXED, get, set, on, url, linked, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
+    KNOBS, FIXED, nozzleText, runLabel, get, set, on, url, linked, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
     esc, FACTOR_NAME, levelText, OUTCOME, outcomeColor,
   };
 })();

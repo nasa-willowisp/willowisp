@@ -576,15 +576,6 @@
     "applies": "boundaries.cabin_fan.volume_flow_m3_s (0 for fan_off / hatch_closed); a core-hatch obstruction for hatch_closed"
    },
    {
-    "key": "nozzle.spot",
-    "label": "nozzle preset",
-    "type": "enum",
-    "enum_from": "extinguisher.positions",
-    "applies": "extinguisher.position",
-    "required_unless": "nozzle.xyz",
-    "only_when": "mode != none"
-   },
-   {
     "key": "nozzle.xyz",
     "label": "nozzle position",
     "type": "vec3",
@@ -602,7 +593,9 @@
     ],
     "check": "open cabin air on the voxel grid (inputs/fds_grid.npz), snapped to the nearest open cell within 0.5 m",
     "applies": "extinguisher.explicit_nozzle",
-    "only_when": "mode != none"
+    "only_when": "mode != none",
+    "required": "when mode != none",
+    "note": "a free point: there are no preset spots (extinguisher.positions is only the stage-1 sweep's list)"
    },
    {
     "key": "nozzle.aim",
@@ -616,9 +609,9 @@
      "+z",
      "-z"
     ],
-    "default_from": "extinguisher.positions.<spot>.dir",
     "note": "FDS vents face an axis",
-    "only_when": "mode != none"
+    "only_when": "mode != none",
+    "required": "with nozzle.xyz"
    },
    {
     "key": "agent",

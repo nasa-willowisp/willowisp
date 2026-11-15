@@ -10,6 +10,10 @@
 .st-shell > .sim-centre { grid-row: 3; grid-column: 2; }
 .st-shell > .sim-chat { grid-row: 2 / 4; grid-column: 3; }
 .st-shell > .st-g-chat { grid-row: 2 / 4; grid-column: 3; }
+.st-shell > .st-g-left { grid-row: 2 / 4; grid-column: 2; }
+/* the left column's width when dragged (sim_layout.js --sim-left-w); folded it stays a 44 px rail */
+.sim-shell.st-shell:not(.left-folded) { --sim-left: var(--sim-left-w, clamp(160px, 14vw, 220px)); }
+.sim-shell.left-folded > .st-g-left { display: none; }
 
 /* ---- tab strip */
 /* the row: the strip (scrolls when the tabs overflow) and, at the right end, the run's Result | Solve log switch */
@@ -56,11 +60,12 @@
 .st-dragging iframe { pointer-events: none; }   /* the 3D viewers are iframes: keep the pointer on the divider */
 
 /* centre | chat: in the column gap to the left of the chat */
-.st-g-chat { justify-self: start; width: var(--sim-gap); margin-left: calc(-1 * var(--sim-gap)); }
+.st-g-chat, .st-g-left { justify-self: start; width: var(--sim-gap); margin-left: calc(-1 * var(--sim-gap)); }
 
 /* setup view: the configuration bar takes a height when the user sets one; the divider is in the row gap above it */
-.sim-shell .sim-centre[data-view="setup"] { grid-template-rows: minmax(0, 1fr) var(--cfg-h, auto); }
+.sim-shell .sim-centre[data-view="setup"] { grid-template-rows: minmax(0, 1fr) var(--cfg-h, 40%); }
 .sim-shell .sim-centre[data-view="setup"] > .cfg-bar { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.sim-shell .sim-centre[data-view="setup"]:has(> .cfg-bar.collapsed) { grid-template-rows: minmax(0, 1fr) auto; }   /* folded: one line */
 .st-g-cfg { display: none; }
 .sim-shell .sim-centre[data-view="setup"] > .st-g-cfg { display: block; grid-row: 2; grid-column: 1; align-self: start;
   height: var(--sim-gap); margin-top: calc(-1 * var(--sim-gap)); }
@@ -80,18 +85,33 @@
   .sim-shell .sw-top > .st-g-wb { display: block; grid-row: 1; grid-column: 2; justify-self: start; width: 8px; margin-left: -8px; }
 }
 
-/* ---- Main's setup bar (sim_config.js): three equal-height cards side by side (Fire, Cabin, Extinguisher), one factor per
-   row with the labels in one column; they wrap to rows on a narrow centre. The disabled "+ Add device" placeholder is hidden. */
-.cfg-bar .cfg-add { display: none; }
-.cfg-bar .cfg-cards { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
-.cfg-bar .cfg-cards > .cfg-card { flex: 1 1 auto; display: grid; grid-template-columns: max-content minmax(0, 1fr); align-content: start;
-  column-gap: 10px; row-gap: 6px; padding: 8px 10px; }
-.cfg-bar .cfg-cards > .cfg-card.wide { flex: 2 1 auto; }
-.cfg-bar .cfg-card > .cfg-ch { grid-column: 1 / -1; margin-bottom: 2px; gap: 5px; font-weight: 600; color: var(--ink); }
-.cfg-bar .cfg-card > .cfg-ch b + b { margin-left: -2px; }
-.cfg-bar .cfg-card > .cfg-row, .cfg-bar .cfg-card .cfg-pair { display: contents; }
-.cfg-bar .cfg-card .cfg-lab { align-self: center; min-width: 0; }
-.cfg-bar .cfg-card .cfg-chips { align-self: center; gap: 3px; }
+/* ---- Main's setup bar (sim_config.js) as /mir's "Devices" panel (rag/static/mir/main.css .dev), kept bare: one row per
+   factor (label | square level buttons), faded = no library run for this mix, a number box before the Flow / Start shortcuts. */
+.sim-shell .sim-centre[data-view] > .cfg-bar { padding: 0; gap: 0; }
+.cfg-bar .cfg-head { position: sticky; top: 0; z-index: 1; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.cfg-bar.collapsed .cfg-head { border-bottom: 0; padding-block: 6px; }
+.cfg-bar .cfg-title { flex: none; font: 600 13px/1.4 var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); }
+.cfg-bar.collapsed .cfg-title { flex: 1; font: 500 12px/1.4 var(--mono); color: var(--ink-2); }
+.cfg-bar .cfg-status { margin-left: auto; }
+.cfg-list { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 8px 14px; padding: 10px 14px; align-content: start; font-size: 13px; }
+.cfg-k { align-self: center; font: 400 12px/1.35 var(--mono); color: var(--ink-2); }
+.cfg-v { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.cfg-bar .cfg-chip { border-radius: 5px; padding: 3px 9px; min-width: 34px; justify-content: center; font: 400 12px/1.4 var(--mono);
+  color: var(--ink-2); background: var(--sunk); border: 1px solid var(--line-2); }
+.cfg-bar .cfg-chip:hover:not([disabled]) { border-color: var(--faint); color: var(--ink); }
+.cfg-bar .cfg-chip[aria-pressed="true"], .cfg-bar .cfg-chip[aria-pressed="true"]:hover { background: var(--ink); color: var(--bg); border-color: var(--ink); }   /* hover keeps the dark text on the light fill */
+.cfg-bar .cfg-chip.faded { opacity: .38; }
+.cfg-bar .cfg-chip.faded[aria-pressed="true"] { opacity: .75; border-style: dashed; }
+.cfg-bar .cfg-chip.nopsi:not([aria-pressed="true"]) { border-style: dashed; }
+.cfg-numw { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; }
+.cfg-numw small { font: 10.5px var(--mono); color: var(--muted); }
+.cfg-num { width: 64px; padding: 2px 5px; box-sizing: border-box; font: 12px var(--mono); color: var(--ink);
+  background: var(--sunk); border: 1px solid var(--line-2); border-radius: 4px; -moz-appearance: textfield; appearance: textfield; }
+.cfg-num::-webkit-inner-spin-button, .cfg-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.cfg-num:focus, .cfg-num:focus-visible { outline: none; border-color: var(--muted); }
+.cfg-num.bad { border-color: var(--warn); }
+.cfg-bar { container-type: inline-size; }
+@container (max-width: 520px) { .cfg-list { grid-template-columns: 1fr; gap: 3px 0; } .cfg-v { margin-bottom: 6px; } }
 
 /* ---- run tabs (Result, Solve log): no setup bar at the foot; the setup lives on Main, the run's own settings are in
    the Solve log's table */
@@ -183,9 +203,105 @@
 }
 @container (max-width: 640px) { .st-g-rows { display: none; } }
 
-/* a Lab tab (mir_main.js): the PSI dataset's Lab page fills the centre */
-.sim-lab { display: none; }
+/* the Extinguisher row before the chat agent gave a point (sim_config.js): nozzle points come only from its cards */
+.cfg-hint { font: 11px var(--mono); color: var(--muted); }
+
+/* run tab: the summary card at the top is coloured by the run's outcome (its badge), so the result reads at a glance
+   (ember stays the "selected" colour of the left list): a raised surface, a 3px stripe and a faint border in the outcome's
+   colour. green = the agent reached the flame / out, amber = partial / reduced, red = missed, grey = no discharge. */
+body:has(> .sim-shell) .sw-head.panel { --oc: var(--faint); background: var(--sunk); border-color: color-mix(in srgb, var(--oc) 40%, var(--line));
+  box-shadow: inset 3px 0 0 var(--oc); }
+body:has(> .sim-shell) .sw-head.panel:has(.mir-badge.reached, .mir-badge.out) { --oc: var(--ok); }
+body:has(> .sim-shell) .sw-head.panel:has(.mir-badge.partial, .mir-badge.reduced) { --oc: var(--reduced); }
+body:has(> .sim-shell) .sw-head.panel:has(.mir-badge.missed) { --oc: var(--fire); }
+body:has(> .sim-shell) .sw-head .mir-kv > div + div { border-left-color: var(--line-2); }
+
+/* ---- Dashboard tab (mir_main.js): the Lab page (/lab) in a frame filling the centre; "▦ Dashboard" sits under the
+   saved runs, below a line of its own */
+.sim-dash { display: none; }
 .sim-shell .sim-centre[data-view="lab"] { display: flex; flex-direction: column; }
-.sim-shell .sim-centre[data-view="lab"] > :not(.sim-lab) { display: none !important; }
-.sim-shell .sim-centre[data-view="lab"] > .sim-lab { display: block; flex: 1 1 0; min-height: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.sim-shell .sim-centre[data-view="lab"] > :not(.sim-dash):not(.sim-lab) { display: none !important; }
+.sim-shell .sim-centre[data-view="lab"] > .sim-dash[hidden] { display: none !important; }
+.sim-shell .sim-centre[data-view="lab"] > .sim-dash:not([hidden]) { display: block; flex: 1 1 auto; min-height: 0; padding: 0; overflow: hidden; }
+.sim-dash-frame { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; background: var(--bg); }
+.sj-empty { flex: none; height: 30px; border: 1px dashed var(--line-2); border-radius: var(--r-ctl, 6px); }
+
+/* a Lab tab (mir_main.js, "lab:<dataset key>"): one PSI dataset's Lab page fills the centre. It shares data-view "lab"
+   with the Dashboard; mir_main.js unhides only the host the active tab needs (.sim-lab or .sim-dash) */
+.sim-lab { display: none; }
+.sim-shell .sim-centre[data-view="lab"] > .sim-lab[hidden] { display: none !important; }
+.sim-shell .sim-centre[data-view="lab"] > .sim-lab:not([hidden]) { display: block; flex: 1 1 0; min-height: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .sim-lab iframe { width: 100%; height: 100%; border: 0; display: block; }
+
+/* ---- sections read as sections (Main and run tabs): every pane has the --edge outline (.panel in mir.css), the 3D
+   stage and the run's 3D / field panes too; a pane's header row sits on a sunk band; chart sections are divided by a
+   rule. Colours and layout stay as they are. */
+.sim-shell .sim-centre .mir-viewer, .sim-shell .sw-3d, .sim-shell .sw-fields { border-color: var(--edge); }
+.cfg-bar .cfg-head { background: var(--sunk); border-radius: var(--radius) var(--radius) 0 0; }
+.cfg-bar.collapsed .cfg-head { border-radius: var(--radius); }
+.sim-shell .sw-key { background: var(--sunk); border-bottom-color: var(--edge); }
+.sim-shell .sw-sec + .sw-sec { padding-top: 10px; border-top: 1px solid var(--line-2); }
+.sim-shell .st-bar, .sim-shell .st-end { border-bottom-color: var(--edge); }
+
+/* tab drag (sim_tabs.js): the dragged tab dims, an accent line marks where it lands */
+.st-tab[draggable="true"] { cursor: grab; }
+.st-tab.dragging { opacity: .45; }
+.st-tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
+.st-tab.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
+
+/* the run name box (sim_jobs.js): a prompt while empty; Run without a name marks it */
+.sj-name::placeholder { color: var(--faint); font-style: italic; }
+.sj-name.need { border-color: var(--warn) !important; box-shadow: 0 0 0 1px var(--warn); }
+
+/* ---- left list (sim_jobs.js mountList): ⌂ Main pinned, then "saved runs" and "saved dashboards" right under it, each a
+   labelled group with a count and its own scroll: a group is as tall as its entries until the column is full, then it
+   shrinks and scrolls (runs keep room for about three rows, dashboards take at most 40 % of the column) */
+.sim-saved.sj-list { overflow: hidden; gap: 8px; }
+.sj-list > .sim-entry { flex: none; }
+.sj-list .sim-group { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.sj-list .sim-group.runs { flex: 0 1 auto; min-height: 96px; }
+.sj-list .sim-group.dash { flex: none; max-height: 40%; }
+.sj-list .sim-gh { flex: none; display: flex; align-items: center; gap: 6px; width: 100%; height: 22px; margin-top: 2px; padding: 0 4px; box-sizing: border-box;
+  border: 0; border-radius: 5px; background: none; color: var(--muted); font: 500 11px/1 var(--mono); letter-spacing: .02em; text-align: left; cursor: pointer; }
+.sj-list .sim-gh:hover { color: var(--ink-2); background: var(--sunk); }
+.sj-list .sim-gh:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sj-list .sim-gh .chev { flex: none; width: 12px; height: 12px; transform: rotate(90deg); transition: transform .15s; opacity: .8; }
+.sj-list .sim-group.folded .sim-gh .chev { transform: none; }
+.sj-list .sim-gh .n { margin-left: auto; font-size: 10.5px; color: var(--faint); }
+.sj-list .sim-group.folded > .sim-glist { display: none; }
+.sj-list .sim-group.runs.folded { min-height: 0; }
+.sj-list .sim-glist { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 0 1px 2px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.sj-list .sim-glist > * { flex: none; }
+
+/* a recommended sweep in the run list (sim_jobs.js): a parent row that folds its runs, which hang under it indented on a
+   guide line, as sub-sessions in Claude's sidebar */
+.sj-sweep { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.sj-swh { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center; width: 100%;
+  padding: 6px 8px; box-sizing: border-box; border: 1px solid var(--line-2); border-radius: var(--r-ctl, 6px); background: var(--panel); color: var(--ink-2);
+  font: 500 12px/1.35 var(--mono); text-align: left; cursor: pointer; }
+.sj-swh:hover { border-color: var(--faint); color: var(--ink); }
+.sj-swh:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sj-swh .chev { grid-row: 1 / 3; width: 12px; height: 12px; transform: rotate(90deg); transition: transform .15s; color: var(--muted); }
+.sj-sweep.folded .sj-swh .chev { transform: none; }
+.sj-swh .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.sj-swh .pm { grid-column: 2; font-size: 10.5px; color: var(--muted); }
+.sj-swh .mk { grid-column: 3; grid-row: 1 / 3; font-size: 11px; color: var(--muted); }
+.sj-sweep.has-on > .sj-swh { border-color: var(--accent-line); }
+.sj-kids { display: flex; flex-direction: column; gap: 4px; margin-left: 10px; padding-left: 8px; border-left: 1px solid var(--line-2); }
+.sj-kids > * { flex: none; }
+.sj-sweep.folded > .sj-kids { display: none; }
+
+/* long names in the left list: left-aligned, cut with "…"; the setting text gives way first, then the name keeps at
+   least a few letters; the full text shows in the hover tooltip (.sj-tip, sim_jobs.js) */
+.sj-job .nm { flex: 0 1 auto; min-width: 2.5em; text-align: left; }
+.sj-job .pm { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sj-job .mk { flex: none; }
+.sj-swh .nm, .sj-swh .pm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.sim-entry { min-width: 0; }
+.sim-entry > span:first-child { white-space: nowrap; text-align: left; }
+.sj-tip { position: fixed; z-index: 60; max-width: 320px; padding: 6px 9px; display: grid; gap: 2px; pointer-events: none;
+  background: var(--panel); color: var(--ink-2); border: 1px solid var(--edge, var(--line-2)); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+  font: 11.5px/1.4 var(--mono); overflow-wrap: anywhere; }
+.sj-tip b { font-weight: 600; color: var(--ink); }
+.sj-tip span { color: var(--muted); }
+.sj-tip[hidden] { display: none; }

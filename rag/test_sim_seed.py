@@ -10,6 +10,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -86,7 +87,7 @@ ctx.globalThis = ctx; ctx.window = ctx; vm.createContext(ctx);
 const run = (f) => vm.runInContext(fs.readFileSync({json.dumps(str(STATIC))} + '/' + f, 'utf8'), ctx);
 ['sim_state.js', 'sim_library.js', 'sim_jobs.js', 'sim_tabs.js'].forEach(run);
 Object.assign(ctx.SimJobs, {{
-  mountForm: () => ({{ render() {{}}, reset() {{}}, name: () => '', setName() {{}}, input: {{ parentNode: el(), focus() {{}} }} }}),
+  mountForm: () => ({{ render() {{}}, reset() {{}}, name: () => '', setName() {{}}, input: {{ parentNode: el(), focus() {{}}, addEventListener() {{}}, classList: {{ add() {{}}, remove() {{}} }}, value: '' }} }}),
   mountList: () => ({{ render() {{}}, tick() {{}} }}),
 }});
 ctx.SimShell = {{ mount: () => ({{ root: el(), centre: el(), list: el(), runBtn: el(), setStatus() {{}}, setView(v) {{ views.push(v); }}, refreshContext() {{}}, setMock() {{}} }}) }};
@@ -105,7 +106,11 @@ run('mir_main.js');
   process.exit(0);
 }})();
 """
-    out = subprocess.run([NODE, "-e", src], capture_output=True, text=True, timeout=30)
+    # the script carries a whole run index: from a file, since Windows caps a command line at 32 767 characters
+    with tempfile.TemporaryDirectory() as tmp:
+        js = Path(tmp) / "main_seed.js"
+        js.write_text(src, encoding="utf-8")
+        out = subprocess.run([NODE, str(js)], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -119,7 +124,7 @@ def _url_s(devices):
 def test_sample_bundle_first_visit_seeds_p5_and_opens_it():
     out = _main(_served(SAMPLE))
     jobs = out["jobs"]
-    assert [(j["name"], j["status"], j["run"]) for j in jobs] == [("P5 · CO₂ 20", "done", "ext360_P5")]
+    assert [(j["name"], j["status"], j["run"]) for j in jobs] == [("run1", "done", "ext360_P5")]   # seeded runs are run1, run2 …
     assert jobs[0]["devices"]["ext"]["position"] == "P5"
     # the seeded run is open: its id is in the URL and the workbench shows it
     assert out["job"] == jobs[0]["id"] and out["run"] == "ext360_P5"
@@ -131,7 +136,7 @@ def test_sample_bundle_first_visit_seeds_p5_and_opens_it():
 def test_full_bundle_seeds_one_entry_per_run_and_opens_the_first():
     out = _main(_full())
     names = [j["name"] for j in out["jobs"]]
-    assert names == ["Control"] + [f"P{i} · CO₂ 20" for i in range(1, 8)]
+    assert names == ["run" + str(i) for i in range(1, 9)]   # every seeded run is runN, in the library order
     assert all(j["status"] == "done" for j in out["jobs"])
     assert [j["run"] for j in out["jobs"]] == ["ext360_control"] + [f"ext360_P{i}" for i in range(1, 8)]
     assert out["job"] == out["jobs"][0]["id"] and out["bench"] == ["ext360_control"]
@@ -180,4 +185,4 @@ def test_job_param_is_not_seeded():
 
 def test_question_from_start_still_seeds():
     out = _main(_served(SAMPLE), search="?q=what%20happens")
-    assert [j["name"] for j in out["jobs"]] == ["P5 · CO₂ 20"] and out["bench"] == ["ext360_P5"]
+    assert [j["name"] for j in out["jobs"]] == ["run1"] and out["bench"] == ["ext360_P5"]

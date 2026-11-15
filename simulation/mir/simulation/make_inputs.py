@@ -423,8 +423,10 @@ def goal_a_conditions(C0, setup):
     if mode == "none" or not (nz and agent and flow):
         E["position"] = E["agent"] = E["flow"] = None
         return C
-    # consistency: the setup must pass the same checks as raw card edits
-    edits = {"mode": mode, "agent": agent, "flow_l_s": flow, "nozzle": {k: nz[k] for k in ("spot", "xyz", "aim") if nz.get(k)}}
+    # consistency: the setup must pass the same checks as raw card edits (a nozzle is a free point + an aim)
+    if nz.get("xyz") is None:
+        raise ValueError("Goal A nozzle needs xyz + aim: there are no preset spots")
+    edits = {"mode": mode, "agent": agent, "flow_l_s": flow, "nozzle": {"xyz": nz["xyz"], "aim": nz.get("aim")}}
     if setup.get("start_s") is not None:
         edits["start_s"] = setup["start_s"]
     normalise_inputs(C, edits)
@@ -432,26 +434,14 @@ def goal_a_conditions(C0, setup):
     E["flow"] = "%g L/s" % float(flow)
     if setup.get("start_s") is not None:
         E["discharge"]["start_after_ignition_s"]["value"] = float(setup["start_s"])
-    spot, xyz, aim = nz.get("spot"), nz.get("xyz"), nz.get("aim")
-    if spot:
-        E["position"] = spot
-        if xyz is None and (aim is None or aim == E["positions"][spot]["dir"]):
-            return C
-    if xyz is None:                              # preset with a different aim: aim from the preset's own outlet
-        E["explicit_nozzle"] = {"xyz": None, "aim": aim, "preset": spot}
-    else:
-        E["explicit_nozzle"] = {"xyz": [float(c) for c in xyz], "aim": aim or "+x"}
+    E["position"] = None
+    E["explicit_nozzle"] = {"xyz": [float(c) for c in nz["xyz"]], "aim": nz["aim"]}
     return C
 
 
 def write_goal_a(path, name, setup, C0, V, P):
-    """Write one Goal A case. For a preset with another aim the preset outlet's centre is the point."""
+    """Write one Goal A case (the nozzle is an explicit point + aim)."""
     C = goal_a_conditions(C0, setup)
-    X = C["extinguisher"].get("explicit_nozzle")
-    if X and X["xyz"] is None:
-        vents, _, _ = nozzle(V, P, C["extinguisher"] | {"position": X["preset"]})
-        b = np.array(vents, dtype=float)
-        X["xyz"] = [float((b[:, 2 * a].min() + b[:, 2 * a + 1].max()) / 2) for a in range(3)]
     return write_fds(path, name, C, V, P)
 
 

@@ -147,7 +147,7 @@ def _canon_agent(C, a):
 def normalise_inputs(C, edits):
     """Validate card edits and return the normalised Goal A setup dict.
 
-    edits: {"nozzle": {"spot"|"xyz", "aim"}, "agent", "flow_l_s", "start_s", "mode"}; omitted fields take the
+    edits: {"nozzle": {"xyz", "aim"}, "agent", "flow_l_s", "start_s", "mode"}; omitted fields take the
     schema defaults. Raises ValueError with a human reason. No geometry (open-air) check here."""
     edits = dict(edits or {})
     unknown = [k for k in edits if k not in _EDIT_KEYS]
@@ -165,36 +165,28 @@ def normalise_inputs(C, edits):
              "timing": "continuous"}
     if mode == "none":
         return setup
-    # nozzle
+    # nozzle: a free point + an aim (there are no preset spots)
     nz = edits.get("nozzle")
     if not isinstance(nz, dict) or not nz:
-        raise ValueError("a discharge mode needs a nozzle: give nozzle.spot (%s) or nozzle.xyz with nozzle.aim"
-                         % ", ".join(E["positions"]))
-    extra = [k for k in nz if k not in ("spot", "xyz", "aim")]
+        raise ValueError("a discharge mode needs a nozzle: give nozzle.xyz [x, y, z] in m with nozzle.aim")
+    if "spot" in nz:
+        raise ValueError("there are no preset nozzle spots: give nozzle.xyz [x, y, z] in m with nozzle.aim")
+    extra = [k for k in nz if k not in ("xyz", "aim")]
     if extra:
-        raise ValueError(f"unknown nozzle field(s) {', '.join(map(str, extra))}; allowed: spot, xyz, aim")
-    spot, xyz, aim = nz.get("spot"), nz.get("xyz"), nz.get("aim")
-    if spot is not None and xyz is not None:
-        raise ValueError("give either nozzle.spot or nozzle.xyz, not both")
-    if spot is None and xyz is None:
-        raise ValueError("nozzle needs spot (%s) or xyz" % ", ".join(E["positions"]))
+        raise ValueError(f"unknown nozzle field(s) {', '.join(map(str, extra))}; allowed: xyz, aim")
+    xyz, aim = nz.get("xyz"), nz.get("aim")
     aims = _spec(C, "nozzle.aim")["enum"]
     if aim is not None and aim not in aims:
         raise ValueError(f"invalid aim {aim!r}; allowed: {', '.join(aims)}")
-    if spot is not None:
-        s = str(spot).strip().upper()
-        if s not in E["positions"]:
-            raise ValueError(f"unknown nozzle spot {spot!r}; allowed: {', '.join(E['positions'])}")
-        spot, xyz = s, None
-        aim = aim or E["positions"][s]["dir"]
-    else:
-        sp = _spec(C, "nozzle.xyz")
-        if not isinstance(xyz, (list, tuple)) or len(xyz) != 3:
-            raise ValueError(f"nozzle.xyz must be 3 numbers [x, y, z] in m, got {xyz!r}")
-        xyz = [_num(c, "nozzle.xyz[%s]" % n, "m", sp["min"][i], sp["max"][i]) for i, (c, n) in enumerate(zip(xyz, "xyz"))]
-        if aim is None:
-            raise ValueError("nozzle.xyz needs nozzle.aim (one of %s)" % ", ".join(aims))
-    setup["nozzle"] = {"spot": spot, "xyz": xyz, "aim": aim}
+    if xyz is None:
+        raise ValueError("nozzle needs xyz [x, y, z] in m")
+    sp = _spec(C, "nozzle.xyz")
+    if not isinstance(xyz, (list, tuple)) or len(xyz) != 3:
+        raise ValueError(f"nozzle.xyz must be 3 numbers [x, y, z] in m, got {xyz!r}")
+    xyz = [_num(c, "nozzle.xyz[%s]" % n, "m", sp["min"][i], sp["max"][i]) for i, (c, n) in enumerate(zip(xyz, "xyz"))]
+    if aim is None:
+        raise ValueError("nozzle.xyz needs nozzle.aim (one of %s)" % ", ".join(aims))
+    setup["nozzle"] = {"xyz": xyz, "aim": aim}
     # agent, flow, start
     setup["agent"] = _canon_agent(C, edits.get("agent", _spec(C, "agent")["default"]))
     f, st = _spec(C, "flow_l_s"), _spec(C, "start_s")

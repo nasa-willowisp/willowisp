@@ -48,8 +48,11 @@
     if (!settings || typeof settings !== "object") return question;
     var d = settings.devices && typeof settings.devices === "object" ? settings.devices : settings;   // pre-SA-10: flat {fan_on, ext}
     var x = d.ext, parts = ["Mir Kvant-1 oxygen-candle fire simulation"];
-    parts.push(x && x.position
-      ? "extinguisher at " + x.position + ", " + (x.agent || "CO2") + " " + (x.flow_l_s != null ? x.flow_l_s : 20) + " L/s"
+    // the nozzle as a point (no preset ids: the agent chooses points, rag/goal_a.py)
+    var at = x && Array.isArray(x.xyz) ? "(" + x.xyz.map(function (v) { return (+v).toFixed(2); }).join(", ") + ") m" + (x.aim ? " aim " + x.aim : "")
+      : x && window.SimState && SimState.nozzleText ? SimState.nozzleText(x) : null;
+    parts.push(x && (x.position || at)
+      ? "fixed nozzle at " + (at || "a point") + ", " + (x.agent || "CO2") + " " + (x.flow_l_s != null ? x.flow_l_s : 20) + " L/s"
       : "no extinguisher");
     parts.push("cabin fan " + (d.fan_on === false ? "off" : "on"));
     var suffix = " [Context: " + parts.join("; ") + "]";

@@ -11,6 +11,7 @@ Charts are drawn from the database; Claude never supplies plotted numbers.
 stream_with_tools() yields (event, data) tuples: ("delta", text), ("chart", spec), ("tests", [...]).
 """
 import json
+import sys
 import math
 import re
 
@@ -523,6 +524,66 @@ def run_tool(con, name: str, args: dict, question: str = ""):
     raise ValueError(f"unknown tool {name}")
 
 
+EVIDENCE_TOOLS = {"search_documents", "query_tests", "query_all_tests", "find_relevant_experiments", "describe_experiment_table",
+                  "query_experiment_table", "show_answer_path", "show_evidence_map", "show_conditions_map", "show_flammability_map",
+                  "show_o2_limits", "show_conditions_chart", "psi_evidence_goal_a"}
+CITED = re.compile(r"\[\d+(?:[,\s\u2013-]+\d+)*\]|\b(?:PSI-\d+|[A-Z]\d{2}[A-Z]\d{3}|\d{3}[A-Z]\d{3})\b")
+SEND_BACK = ("Your answer cites no PSI source and you called no evidence tool. Find PSI evidence first (search_documents, "
+             "query_tests, psi_evidence_goal_a), then answer again with a [n] source or a test id on every claim. If PSI has "
+             "nothing on this, say so in one sentence and do not fill the gap with general combustion science.")
+
+
+def _short(v, n=90) -> str:
+    return " ".join(str(v).split())[:n]
+
+
+def trace_line(name: str, args: dict, text: str) -> dict:
+    """One "how this answer was built" step for a tool call: a short label and a one-line result, from the tool's own output."""
+    try:
+        out = json.loads(text)
+    except (TypeError, ValueError):
+        out = None
+    detail, ok = "", True
+    if name == "search_documents":
+        n = len(re.findall(r"<excerpt|\[\d+\]", text or ""))
+        detail = f"'{_short(args.get('query'), 60)}'" + (f" in {args['investigation']}" if args.get("investigation") else "") + \
+            (f" · {n} new excerpts" if n else " · nothing new")
+    elif name == "check_nozzle_point" and isinstance(out, dict):
+        if out.get("error"):
+            detail, ok = out["error"], False
+        else:
+            xyz = ", ".join(f"{v:.2f}" for v in out.get("xyz") or out.get("asked_xyz") or [])
+            fl = out.get("flame") or {}
+            near = out.get("nearest_finished_run")
+            detail = (f"({xyz}) {out.get('aim')} · {out.get('status')} · {fl.get('distance_m')} m from the flame, {fl.get('aim_vs_fan', '')}"
+                      + (f" · finished run {near['run']} {near['distance_m']} m away" if near else " · no finished run within 0.35 m"))
+            ok = not str(out.get("status", "")).startswith("not usable")
+    elif name == "psi_evidence_goal_a" and isinstance(out, dict):
+        lim = (out.get("flex") or {}).get("limits_by_agent_and_fuel") or []
+        detail = f"FLEX (PSI-69) limits for {len(lim)} agent-fuel pairs · BASS-II quench / blowoff speeds · TGK candle O2"
+    elif name == "propose_setup_runs" and isinstance(out, dict):
+        cards = out.get("cards") or []
+        acc = [c for c in cards if c.get("accepted")]
+        ref = [c for c in cards if not c.get("accepted")]
+        ex = sum(1 for c in acc if c.get("library") == "exists")
+        return {"kind": "cards", "label": f"{len(cards)} cards validated", "ok": not ref,
+                "detail": f"{len(acc)} accepted ({ex} reuse a finished run), {len(ref)} refused"
+                          + (f": {_short(ref[0].get('reason'), 80)}" if ref else "")}
+    elif name == "show_answer_path" and isinstance(out, dict):
+        detail = f"{len(out.get('drawn') or [])} studies: " + ", ".join(d.split(" (")[0] for d in out.get("drawn") or [])
+    elif isinstance(out, dict):
+        rows = next((out[k] for k in ("rows", "tests", "groups", "experiments", "matches", "points") if isinstance(out.get(k), list)), None)
+        detail = f"{len(rows)} rows" if rows is not None else _short(", ".join(f"{k}" for k in list(out)[:5]))
+        if out.get("error"):
+            detail, ok = _short(out["error"]), False
+    elif isinstance(out, list):
+        detail = f"{len(out)} rows"
+    else:
+        detail = _short(text)
+    arg = ", ".join(f"{k}={_short(v, 30)}" for k, v in list(args.items())[:3]) if name not in ("check_nozzle_point", "search_documents", "propose_setup_runs", "show_answer_path", "psi_evidence_goal_a") else ""
+    return {"kind": "search" if name == "search_documents" else "tool", "label": name + (f" ({arg})" if arg else ""), "detail": detail, "ok": ok}
+
+
 def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: list[Hit], model: str,
                       max_rounds: int = 7, search=None, goal: dict | None = None):
     """search(query, accession or None) -> [Hit]: when given, the model can search the documents again
@@ -545,9 +606,10 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
     goal_tools = {}
     if goal:
         system += goal_a.guide() + goal["text"]
-        goal_tools = {t["name"]: t for t in (goal_a.propose_tool(), goal_a.EVIDENCE_TOOL)}
+        goal_tools = {t["name"]: t for t in goal_a.tools()}
         tools = tools + list(goal_tools.values())
     known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
+    used_evidence, sent_back, answer = False, False, ""
     for _ in range(max_rounds):
         with client.beta.messages.stream(
             model=model, max_tokens=config.LLM_MAX_TOKENS, system=system, tools=tools, messages=messages,
@@ -555,6 +617,7 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         ) as stream:
             for text in stream.text_stream:
+                answer += text
                 yield "delta", text
             final = stream.get_final_message()
         if final.stop_reason == "refusal":
@@ -565,6 +628,19 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
             return
         uses = [b for b in final.content if b.type == "tool_use"]
         if final.stop_reason != "tool_use" or not uses:
+            if goal and not used_evidence and not CITED.search(answer):   # Goal A: every answer grounded in PSI
+                if not sent_back:
+                    sent_back, answer = True, ""
+                    yield "trace", {"kind": "sendback", "label": "Sent back: no PSI source", "detail": "the answer cited no source and called no evidence tool", "ok": False}
+                    yield "sendback", {"reason": "no PSI source cited and no evidence tool called"}
+                    messages.append({"role": "assistant", "content": final.content})
+                    messages.append({"role": "user", "content": SEND_BACK})
+                    continue
+                yield "trace", {"kind": "check", "label": "No PSI evidence", "detail": "still no source after the send-back", "ok": False}
+                yield "no_psi", {"reason": "no PSI source cited and no evidence tool called, after one send-back"}
+            elif goal:
+                yield "trace", {"kind": "check", "label": "Grounded in PSI", "detail": ("cites sources" if CITED.search(answer) else "") +
+                                (" · " if CITED.search(answer) and used_evidence else "") + ("used evidence tools" if used_evidence else ""), "ok": True}
             return
         messages.append({"role": "assistant", "content": final.content})
         results = []
@@ -590,6 +666,7 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
                                                "Send the same calls again as valid JSON (escape quotes inside strings) and write no other text."})
                     continue
                 elif u.name in goal_tools:
+                    print(f"goal_a tool {u.name} {json.dumps(args, ensure_ascii=False)[:200]}", file=sys.stderr, flush=True)
                     text, events = goal_a.run_tool(u.name, args, goal["ctx"])
                     for ev in events:
                         yield ev
@@ -598,7 +675,10 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
                     for ev in events:
                         yield ev
                 results.append({"type": "tool_result", "tool_use_id": u.id, "content": text})
+                used_evidence = used_evidence or u.name in EVIDENCE_TOOLS
+                yield "trace", trace_line(u.name, args, text)
             except Exception as e:  # noqa: BLE001 - report the tool failure to the model, keep going
                 results.append({"type": "tool_result", "tool_use_id": u.id, "content": f"Error: {e}", "is_error": True})
+                yield "trace", {"kind": "tool", "label": u.name, "detail": _short(f"failed: {e}"), "ok": False}
         messages.append({"role": "user", "content": results})
     yield "delta", "\n\n[Stopped after too many tool rounds.]"

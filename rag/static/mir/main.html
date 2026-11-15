@@ -57,8 +57,7 @@
       <div class="pane-h">Internal view (3D)
         <div class="meta"><button class="sbtn" id="cut3d" type="button">Cutaway: on</button><button class="sbtn" id="home3d" type="button">Reset view</button></div></div>
       <div class="pane-b"><div class="scene" id="scene"></div>
-        <div class="spot-tip" id="spot-tip" hidden></div>
-        <div class="scene-msg" id="scene-msg">click a P spot to set the nozzle · drag to orbit</div>
+        <div class="scene-msg" id="scene-msg">the nozzle is a point set by the agent's cards (Apply in 3D) · small dots are library runs · drag to orbit</div>
         <div class="loading" id="scene-loading">Loading the Kvant-1 model…</div></div>
     </section>
     <section class="pane" id="pane-dev">
@@ -102,8 +101,8 @@
           <div class="pane" id="chartB"><div class="pane-h">Which knob matters</div><div class="pane-b"><div class="knobs" id="knobs"></div></div></div>
         </div>
         <div class="charts2 hid" id="charts3d">
-          <div class="pane spot-pane"><div class="pane-h">Spot map<div class="meta" id="map-meta"></div></div><div class="pane-b"><div class="scene" id="map-scene"></div><div class="scene-msg" id="map-msg"></div></div></div>
-          <div class="pane"><div class="pane-h">Compare two runs<div class="meta" id="cmp-meta">click a spot on the left</div></div><div class="pane-b"><div class="compare" id="compare"></div></div></div>
+          <div class="pane spot-pane"><div class="pane-h">Nozzle map<div class="meta" id="map-meta"></div></div><div class="pane-b"><div class="scene" id="map-scene"></div><div class="scene-msg" id="map-msg"></div></div></div>
+          <div class="pane"><div class="pane-h">Compare two runs<div class="meta" id="cmp-meta">click a point on the left</div></div><div class="pane-b"><div class="compare" id="compare"></div></div></div>
         </div>
         <div class="pane" style="flex:none;height:380px"><div class="pane-h">Simulation next to measurement · flame-side gas against the FLEX droplet tests
             <div class="plot-ctl" style="margin-left:auto"><label>agent <select class="sel" id="flex-agent"><option value="all">all</option><option value="CO2">CO₂</option><option value="N2">N₂</option><option value="He">He</option></select></label>
@@ -157,6 +156,10 @@
 <div class="menu hid" id="menu" role="menu"></div>
 <div class="toasts" id="toasts"></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.34.0/plotly-basic.min.js"></script>
+<script src="/static/charts.js"></script>
+<script src="/static/path.js"></script>
+<script src="/static/answer_viz.js"></script>
 <script src="/static/mir/scene3d.js"></script>
 <script src="/static/mir/main.js"></script>
 </body>

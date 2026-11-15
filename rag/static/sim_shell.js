@@ -9,20 +9,28 @@
 //   sh.list        #exp, the left list; a page that draws its own entries (Main's jobs, sim_jobs.js) fills it itself
 //   sh.mode()      "current" | "recommended" ("recommended" exists only when window.MirSweep is loaded)
 //   sh.folded() / sh.setFolded(bool)   the left column folded to a rail (« / », Ctrl+B; kept in localStorage "sim-left-folded")
+//   sh.openHistory() / sh.closeHistory()   the History drawer (◷ History in the Run box, ◷ on the rail), as on /mir
 //   sh.setView(v)  sets the centre's data-view
 //   sh.renderSaved({main: bool, run: id|null, sweep: encoded f|null})   SWEEPn entries come from SimState.sweeps()   redraws the left list
 //   sh.refreshContext()   redraws the chat's context chip (its text comes from opts.getContextLabel)
 //   sh.setMock(bool)   Synthetic data badge
 //   sh.qa          MirQA handle ({ask}) or null
+//   SimShell.theme() / SimShell.setTheme("dark"|"light")   the sim screens' palette: dark (space) by default, light behind the
+//                  top bar's ☀/☾ toggle; html[data-sim-theme], kept in localStorage "sim-theme". A change fires window "sim-theme"
+//                  ({detail: theme}) after re-colouring the Plotly charts on the page; the 3D view and the field maps listen to it.
 //
 // Options. onMain() / onOpen(entry): called on a plain click of the pinned ⌂ Main entry / an EXPn
 // entry; return true when the page handled it without a reload (the click's default is prevented).
 // Without a handler the entry is an ordinary link carrying the setup in ?s=, so it works from any sim page.
-// onRun(): the Run button in "current setup" mode ("recommended" opens MirSweep.openRecommended). extra(): more list entries [{label, href, on, mark}].
+// onRun(): the Run button in "current setup" mode. onRecommend(): the Run button in "recommended" mode (Main checks the
+// run name and opens the sweep popup itself); without it "recommended" opens MirSweep.openRecommended directly.
+// extra(): more list entries [{label, href, on, mark}].
 // title: the screen name in the top bar (default from the path: Main, Sweep, Dashboard).
 // getSettings(): what the chat sends with a question (see mir_qa.js). mock: show the badge at once.
 // getContextLabel(): text of the context chip, which MirQA draws above the chat input (mir_qa.js).
 // exploreHref(a): the "Explore data" target of an answer; default is the Lab (mir_qa.js). DoE passes its own.
+// historyRuns(): the runs the History drawer lists, [{id, name, detail, at (ms), status, progress}]; onHistoryRun(id) opens
+// one. The drawer's questions come from the shared workspace (GET /api/mir/store history, the full app), as on /mir.
 (function () {
   "use strict";
   const esc = SimState.esc;
@@ -30,6 +38,55 @@
   const TITLES = { "/mir/main": "Main", "/mir/doe": "Sweep", "/mir/dashboard": "Dashboard" };
 
   const posText = (e) => (e.devices && e.devices.ext ? e.devices.ext.position : "none");
+
+  // ---- theme: set before the shell mounts (this script loads in the head), so the first paint already has it
+  const THEME_KEY = "sim-theme";
+  const theme = () => (document.documentElement.dataset.simTheme === "light" ? "light" : "dark");
+  (function initTheme() {
+    let t = "dark";
+    try { if (localStorage.getItem(THEME_KEY) === "light") t = "light"; } catch (e) { /* default */ }
+    document.documentElement.dataset.simTheme = t;
+  })();
+  const TOKENS = ["--bg", "--paper", "--panel", "--soft", "--sunk", "--ink", "--ink-2", "--muted", "--faint", "--line", "--line-2", "--grid",
+    "--ember", "--accent", "--accent-line", "--fire", "--o2", "--agent", "--ok", "--warn", "--reduced", "--series-1", "--series-2", "--series-3", "--neutral"];
+  function tokenValues() {
+    const cs = getComputedStyle(document.documentElement), out = {};
+    TOKENS.forEach((n) => { out[n] = cs.getPropertyValue(n).trim().toLowerCase(); });
+    return out;
+  }
+  // Plotly charts were drawn with the token values of the time (mir_doe.js, charts.js): swap each old value for the new one
+  function recolourPlots(before, after) {
+    if (!window.Plotly) return;
+    const map = {};
+    TOKENS.forEach((n) => { if (before[n] && after[n] && before[n] !== after[n]) map[before[n]] = after[n]; });
+    const swap = (v) => {
+      if (typeof v === "string") { const k = v.trim().toLowerCase(); return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : v; }
+      if (Array.isArray(v)) return v.map(swap);
+      if (v && typeof v === "object") { const o = {}; Object.keys(v).forEach((k) => { if (k[0] !== "_") o[k] = swap(v[k]); }); return o; }
+      return v;
+    };
+    document.querySelectorAll(".js-plotly-plot").forEach((gd) => {
+      try { window.Plotly.react(gd, (gd.data || []).map(swap), swap(gd.layout || {})); }   // no config: the chart keeps its own
+      catch (e) { /* that chart keeps its colours until it is drawn again */ }
+    });
+  }
+  function setTheme(t) {
+    t = t === "light" ? "light" : "dark";
+    if (t === theme()) return;
+    const before = tokenValues();
+    document.documentElement.dataset.simTheme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* this page only */ }
+    recolourPlots(before, tokenValues());
+    document.querySelectorAll(".sim-theme").forEach(paintThemeBtn);
+    window.dispatchEvent(new CustomEvent("sim-theme", { detail: t }));
+  }
+  function paintThemeBtn(b) {
+    const dark = theme() === "dark";
+    b.textContent = dark ? "\u263C" : "\u263E";   // ☼ to go light, ☾ to go dark
+    b.title = dark ? "Light theme" : "Dark theme";
+    b.setAttribute("aria-label", b.title);
+    b.setAttribute("aria-pressed", String(!dark));
+  }
 
   function mount(root, opts) {
     opts = opts || {};
@@ -39,11 +96,14 @@
     shell.innerHTML =
       `<header class="sim-top">
         <a class="back" href="/">&larr; Start</a><span class="sim-title">${esc(title)}</span><span class="env">Mir 1997 &middot; Kvant-1</span>
-        <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span></span>
+        <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span><button class="sim-theme" id="simTheme" type="button"></button></span>
       </header>
       <aside class="sim-left" aria-label="Run">
         <section class="panel sim-runbox">
-          <button class="sim-fold" id="simFold" type="button" aria-label="Collapse the left column" aria-expanded="true" title="Collapse (Ctrl+B)">&laquo;</button>
+          <div class="sim-rowtop">
+            <button class="sim-hist" id="simHist" type="button" aria-haspopup="dialog" aria-controls="simDrawer">&#9719; History</button>
+            <button class="sim-fold" id="simFold" type="button" aria-label="Collapse the left column" aria-expanded="true" title="Collapse (Ctrl+B)">&laquo;</button>
+          </div>
           <div class="sim-mode" id="simMode" role="radiogroup" aria-label="Mode" hidden></div>
           <button class="mir-btn fire" id="runBtn" type="button">&#9654; Run</button>
           <div class="sim-status" id="runStatus" aria-live="polite"></div>
@@ -53,16 +113,28 @@
           <button class="sim-rail-btn sim-unfold" type="button" data-act="unfold" title="Expand (Ctrl+B)" aria-label="Expand the left column">&raquo;</button>
           <button class="sim-rail-btn run" type="button" data-act="run" title="Run" aria-label="Run">&#9654;</button>
           <button class="sim-rail-btn" type="button" data-act="main" title="Main" aria-label="Main">&#8962;</button>
+          <button class="sim-rail-btn" type="button" data-act="hist" title="History" aria-label="History" aria-haspopup="dialog">&#9719;</button>
           <div class="sim-rail-dots" id="simRailDots"></div>
         </nav>
       </aside>
       <main class="sim-centre" id="simCentre" data-view="setup"></main>
       <section class="panel sim-chat" id="qa" aria-label="Questions">
-      </section>`;
+      </section>
+      <div class="sim-scrim" id="simScrim" hidden></div>
+      <aside class="sim-drawer" id="simDrawer" role="dialog" aria-modal="true" aria-label="History" hidden>
+        <div class="dh">History<button class="x" id="simDrawerX" type="button" aria-label="Close">&times;</button></div>
+        <a class="new" href="/">+ New question</a>
+        <div class="filters" id="simHistF" role="group" aria-label="Show"><button class="on" data-f="all" type="button" aria-pressed="true">All</button><button data-f="q" type="button" aria-pressed="false">Questions</button><button data-f="r" type="button" aria-pressed="false">Runs</button></div>
+        <div class="hlist" id="simHList"></div>
+        <div class="dfoot">Q opens its answer &middot; &#9654; opens its result here</div>
+      </aside>`;
     root.appendChild(shell);
     const $ = (id) => shell.querySelector("#" + id);
     const runBtn = $("runBtn"), status = $("runStatus"), list = $("exp"), centre = $("simCentre"), chat = $("qa");
     let last = { main: true, run: null, sweep: null };
+    const themeBtn = $("simTheme");
+    paintThemeBtn(themeBtn);
+    themeBtn.onclick = () => setTheme(theme() === "dark" ? "light" : "dark");
 
     // ---- Run box: the mode radios exist only when the sweep popup is on the page
     let mode = "current";
@@ -74,7 +146,10 @@
     }
     // "recommended" opens the sweep popup over this page; "current setup" is the page's own Run
     runBtn.addEventListener("click", () => {
-      if (mode === "recommended" && window.MirSweep) { window.MirSweep.openRecommended(SimState.get()); return; }
+      if (mode === "recommended" && window.MirSweep) {
+        if (typeof opts.onRecommend === "function") opts.onRecommend(); else window.MirSweep.openRecommended(SimState.get());
+        return;
+      }
       if (typeof opts.onRun === "function") opts.onRun();
     });
 
@@ -100,6 +175,7 @@
       if (b.dataset.act === "unfold") { setFolded(false); foldBtn.focus(); }
       else if (b.dataset.act === "run") runBtn.click();
       else if (b.dataset.act === "main") { const m = list.querySelector("a.sim-entry"); if (m) m.click(); }
+      else if (b.dataset.act === "hist") openHistory();
     });
     // the rail mirrors the list: ⌂ lights up when Main is open, one dot per run still going (queued or solving)
     function paintRail() {
@@ -118,6 +194,61 @@
         e.preventDefault(); setFolded(!isFolded());
       }
     });
+
+    // ---- History drawer (as on /mir): the questions asked on Start / Ask (the shared workspace) and this page's runs,
+    // newest first under Today / Yesterday / Older; All | Questions | Runs. A question opens its answer on the Ask page,
+    // a run opens in its tab here. Esc, × or the scrim close it.
+    const drawer = $("simDrawer"), scrim = $("simScrim"), hlist = $("simHList");
+    let histF = "all", histQs = [], lastFocus = null;
+    const loadQs = () => fetch("/api/mir/store").then((r) => (r.ok ? r.json() : null)).then((j) => { histQs = (j && j.history) || []; }, () => { histQs = []; });
+    function renderHistory() {
+      const runs = typeof opts.historyRuns === "function" ? opts.historyRuns() || [] : [];
+      const items = histQs.map((h) => ({ kind: "q", at: (h.at || 0) * 1000, q: h.q, inv: h.inv }))
+        .concat(runs.map((r) => ({ kind: "r", at: r.at || 0, r })))
+        .filter((i) => histF === "all" || i.kind === histF).sort((a, b) => b.at - a.at);
+      if (!items.length) { hlist.innerHTML = `<div class="empty">Your questions and runs show here.</div>`; return; }
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const day = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); const n = Math.round((today - d) / 864e5); return n <= 0 ? "Today" : n === 1 ? "Yesterday" : "Older"; };
+      let last = "", html = "";
+      for (const it of items) {
+        const dd = day(it.at);
+        if (dd !== last) { last = dd; html += `<div class="day">${dd}</div>`; }
+        if (it.kind === "q") html += `<a class="hitem" href="/?ask=${encodeURIComponent(it.q)}${it.inv ? "&inv=" + encodeURIComponent(it.inv) : ""}"><span class="ic">Q</span><span class="tx">${esc(it.q)}</span></a>`;
+        else {
+          const r = it.r, going = r.status === "queued" || r.status === "solving";
+          html += `<button type="button" class="hitem" data-run="${esc(r.id)}" title="${esc(r.name + (r.detail && r.name.indexOf(r.detail) < 0 ? " · " + r.detail : ""))}"><span class="ic r">&#9654;</span><span class="tx">${esc(r.name)} &middot; Mir${r.status === "missing" ? " &middot; not simulated" : ""}</span>${going ? `<span class="bar"><i style="width:${Math.round((r.progress || 0) * 100)}%"></i></span>` : ""}</button>`;
+        }
+      }
+      hlist.innerHTML = html;
+    }
+    function openHistory() {
+      lastFocus = document.activeElement;
+      drawer.hidden = false; scrim.hidden = false; renderHistory();
+      $("simDrawerX").focus();
+      loadQs().then(() => { if (!drawer.hidden) renderHistory(); });
+    }
+    function closeHistory() {
+      if (drawer.hidden) return;
+      drawer.hidden = true; scrim.hidden = true;
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+    $("simHist").onclick = openHistory;
+    $("simDrawerX").onclick = closeHistory;
+    scrim.onclick = closeHistory;
+    $("simHistF").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-f]");
+      if (!b) return;
+      histF = b.dataset.f;
+      [...$("simHistF").children].forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+      renderHistory();
+    });
+    hlist.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-run]");
+      if (!b) return;
+      closeHistory();
+      if (typeof opts.onHistoryRun === "function") opts.onHistoryRun(b.dataset.run);
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drawer.hidden) { e.preventDefault(); closeHistory(); } });
 
     // ---- Presentation mode (everything ~22 % larger for a projector; same key and storage as ww.js): the P key only,
     // no button in the sim screens' top bar
@@ -180,12 +311,12 @@
     return {
       root: shell, centre, runBtn, status, chat, qa, renderSaved, setMock, list, runbox: shell.querySelector(".sim-runbox"),
       mode: () => mode,
-      folded: isFolded, setFolded: (on) => setFolded(on),
+      folded: isFolded, setFolded: (on) => setFolded(on), openHistory, closeHistory,
       setView: (v) => { centre.dataset.view = v; },
       setStatus(text, kind) { status.textContent = text || ""; status.className = "sim-status" + (kind ? " " + kind : ""); },
       refreshContext: () => { if (qa) qa.refresh(); },
     };
   }
 
-  window.SimShell = { mount };
+  window.SimShell = { mount, theme, setTheme };
 })();

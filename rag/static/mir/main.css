@@ -104,9 +104,6 @@ select.sel { background: var(--sunk); border: 1px solid var(--line-2); color: va
 .ms-lab.dim { opacity: .4; }
 .ms-lab.part { background: transparent; border-color: transparent; color: var(--muted); font-weight: 400; }
 .ms-small .ms-lab.part { display: none; }
-.spot-tip { position: absolute; left: 12px; top: 10px; max-width: 280px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 10px; font-size: 12px; pointer-events: none; }
-.spot-tip b { font-family: var(--mono); display: block; margin-bottom: 2px; }
-.spot-tip .d { display: block; color: var(--muted); font-size: 11.5px; }
 .scene-msg { position: absolute; left: 12px; right: 12px; bottom: 10px; font: 11px var(--mono); color: var(--muted); display: flex; gap: 12px; align-items: center; pointer-events: none; }
 .scene-msg .scale { display: inline-flex; align-items: center; gap: 5px; }
 .scene-msg .scale u { display: inline-block; width: 70px; height: 7px; border-radius: 4px; text-decoration: none; background: linear-gradient(90deg, var(--ms-o2-soft), var(--ms-o2)); }
