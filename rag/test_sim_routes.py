@@ -642,15 +642,7 @@ def test_viewer_answers_have_no_absolute_paths(v41, tmp_path):
         assert str(tmp_path) not in r.text and str(ROOT) not in r.text, url
 
 
-def test_flyin(bundle):
-    r = bundle.get("/mir/flyin?next=/mir/main")
-    assert r.status_code == 200 and "flyin" in r.text
-    assert r.headers["cache-control"] == "no-cache"
-
-
-def test_flyin_missing(empty_env):
-    r = empty_env.get("/mir/flyin")
-    assert r.status_code == 404 and "fly-in" in r.text
+# /mir/flyin is covered by rag/test_flyin_route.py.
 
 
 def test_main_redirect_and_page(bundle, tmp_path, monkeypatch):
@@ -993,5 +985,5 @@ def test_main_loads_the_shared_scripts_before_its_own():
 
 def test_start_tile_opens_main_and_tour_follows_it():
     html = (sim_routes.STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    assert '<a class="tile" href="/mir/main">' in html and 'href="/simulation"' not in html
-    assert html.count('.tile[href="/mir/main"]') == 1 and '.tile:not([href="/mir/main"])' in html
+    assert '<a class="tile" href="/mir/flyin?autoplay&next=/mir/main">' in html and 'href="/simulation"' not in html
+    assert html.count('.tile[href^="/mir/flyin"]') == 1 and '.tile:not([href^="/mir/flyin"])' in html

@@ -11,7 +11,9 @@ Data
       <dir>/viewer/index.html               built 3-D viewer
       <dir>/viewer/flow/index.json, flow_<id>.b64.txt
       <dir>/viewer/detail/soyuz_dm.*        optional Soyuz detail mesh
-      <dir>/flyin.html                      fly-in page
+      <dir>/flyin.html                      fly-in page (used only when no other fly-in is found)
+  The fly-in page is $WILLOWISP_FLYIN, else <checkout>/../local_dev/modeling/mir_exterior/viewer/
+  mir_fire_flyin.html, else <dir>/flyin.html.
   If <dir>/index.json is missing, the mock library simulation/mir/library/mock/index.json is
   served instead and every /api/sim response carries the header `X-Sim-Mock: 1` (also set when
   the index itself says "mock": true). index.json is re-read whenever its mtime or size changes.
@@ -51,7 +53,8 @@ Routes
                                    answers 200 {} (no-cache) when a viewer is built
   GET  /mir/viewer/detail/{name}   soyuz_dm.json | soyuz_dm.b64.txt | soyuz_dm.bin from that
                                    viewer's detail/, else simulation/mir/geometry_v41/viewer/detail/
-  GET  /mir/flyin                  <dir>/flyin.html (404 if absent; URL param next=<url>)
+  GET  /mir/flyin                  the fly-in page (URL param next=<url>, its exit); with no fly-in
+                                   page, 307 -> next if it is a same-site path, else /mir/main
   GET  /mir/main                   rag/static/mir_main.html if present, else 307 -> /mir/viewer/?embed=1
   GET  /mir, /mir/doe              rag/static/mir_start.html, mir_doe.html (404 if absent)
   Mir pages go through the page helper given to mount() (the main server's, which stamps
@@ -94,6 +97,8 @@ V41_BUILD_CMD = ("python3 simulation/mir/geometry_v41/make_viewer.py "
 STATIC_DIR = ROOT / "rag" / "static"
 MAIN_HTML = STATIC_DIR / "mir_main.html"
 PAGES = {"": "mir_start.html", "main": "mir_main.html", "doe": "mir_doe.html"}
+# The fly-in page lives outside git: $WILLOWISP_FLYIN, else this built page beside the checkout.
+DEFAULT_FLYIN = ROOT.parent / "local_dev" / "modeling" / "mir_exterior" / "viewer" / "mir_fire_flyin.html"
 
 FLOW_NAME = re.compile(r"^[A-Za-z0-9_.+-]+\.(b64\.txt|json)$")
 RUN_ID = re.compile(r"^[A-Za-z0-9_.+-]{1,128}$")
@@ -794,14 +799,27 @@ def sim_viewer():
     return SimJSON({"built": _viewer_available(), "scenarios": scenarios}, headers=NO_CACHE)
 
 
+def flyin_path() -> Path | None:
+    """The fly-in page to serve: $WILLOWISP_FLYIN when set (only that), else DEFAULT_FLYIN, else the
+    bundle's flyin.html (copied there by export.py). None when none of them exists."""
+    env = os.environ.get("WILLOWISP_FLYIN")
+    paths = [Path(env).expanduser()] if env else [DEFAULT_FLYIN, bundle_dir() / "flyin.html"]
+    return next((p for p in paths if p.is_file()), None)
+
+
+def _local_next(n: str | None) -> str:
+    """next=<url> as a same-site path, else /mir/main (no scheme, no //host, no backslash or controls)."""
+    if not n or not n.startswith("/") or n.startswith("//") or re.search(r"[\x00-\x1f\\]", n):
+        return "/mir/main"
+    return n
+
+
 @router.get("/mir/flyin")
-def mir_flyin():
-    p = bundle_dir() / "flyin.html"
-    if not p.is_file():
-        log.warning("fly-in page missing: expected %s", p)
-        return _not_found(
-            "The fly-in page is not exported yet (flyin.html is missing from the sim bundle). "
-            "Run simulation/mir/library/export.py (or set WILLOWISP_SIM_DIR to a bundle that has flyin.html).")
+def mir_flyin(request: Request):
+    p = flyin_path()
+    if p is None:
+        return RedirectResponse(_local_next(request.query_params.get("next")), status_code=307,
+                                headers=NO_CACHE)
     return _html(p)
 
 
