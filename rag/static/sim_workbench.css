@@ -24,7 +24,7 @@
 /* top row: 3D | field map with inspector, side by side */
 .sw-top { flex: 1.45 1 0; min-height: 280px; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 8px; }
 .sw-3d, .sw-fields { min-width: 0; min-height: 0; position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
-.sw-3d { background: var(--bg); }
+.sw-3d { background: var(--viewer-bg, var(--bg)); }
 .sw-fields .sf { padding: 6px 10px 8px; gap: 5px; }
 .sw-fields .sf-bar { gap: 4px 12px; }
 .sw-fields .sf-tog { gap: 3px 4px; }
@@ -65,7 +65,7 @@
 .sw-legend { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 10.5px; color: var(--muted); }
 .sw-legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 .sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 6px; }
-.sw-chart { margin: 0; min-width: 0; padding: 4px 6px 3px; background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; }
+.sw-chart { margin: 0; min-width: 0; padding: 4px 6px 3px; background: var(--sunk); border-radius: 6px; }
 .sw-chart figcaption { display: flex; justify-content: space-between; gap: 8px; font: 500 10.5px/1.35 var(--mono); }
 .sw-chart figcaption b { font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-chart figcaption span { color: var(--muted); white-space: nowrap; }

@@ -9,22 +9,58 @@
   --reduced: #ffc65c;                                             /* outcome: reduced */
 }
 
-/* Sim screens (pages that mount SimShell): the plan's slate palette and type (design/visual-spec.md).
-   Scoped to the page, so dialogs and bars added inside or beside the shell inherit it; the site accent stays. */
-body:has(> .sim-shell) {
-  --bg: #11171c; --panel: #161f26; --sunk: #1e2a33; --ink: #e4eaee; --ink-2: #b7c3cb;
-  --muted: #8e9daa; --faint: #5d6c78; --line: #253039; --line-2: #33424d; --grid: #25313a;
-  --accent-soft: #3a2216; --accent-line: #8a4524; --ok: #6cc59b;
-  --o2: #7fb0e6; --o2-soft: #1c3047;
-  --radius: 10px; --r-ctl: 6px;
-  --sans: "IBM Plex Sans", "Inter", system-ui, -apple-system, sans-serif;
-  --mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+/* Sim screens (pages that mount SimShell): the plan artifact's light palette and type (design/visual-spec.md).
+   Scoped to the page, so dialogs and bars added inside or beside the shell inherit it; other pages keep ww.css.
+   Plan names: --bg, --paper (= --panel), --ink, --muted, --line, --soft, --ember (= --accent, --fire), --o2 (= --agent). */
+html:has(> body > .sim-shell) {   /* on the root, so scripts reading documentElement's tokens (Plotly in mir_doe.js) get them too */
+  color-scheme: light;
+  --bg: #f3f5f6; --paper: #ffffff; --panel: #ffffff; --soft: #e6ebee; --sunk: #f3f5f6;
+  --ink: #18222b; --ink-2: #3a4651; --muted: #5a6873; --faint: #8b98a2;
+  --line: #c9d2d8; --line-2: #c9d2d8; --grid: #e6ebee;
+  --ember: #c8501e; --ember-soft: #f6e1d6;
+  --accent: #c8501e; --accent-soft: #f6e1d6; --accent-line: #e2a98f;
+  --fire: #c8501e; --fire-soft: #f6e1d6; --fire-line: #e2a98f;
+  --o2: #2a64a0; --o2-soft: #dce8f4;
+  --agent: #2a64a0; --agent-soft: #dce8f4; --agent-line: #9fbcdc;
+  --ok: #2e7d5b; --ok-soft: #ddefe6; --warn: #a66a00; --warn-soft: #f5e9cf; --reduced: #a66a00;
+  --series-1: #2a64a0; --series-2: #c8501e; --series-3: #2e7d5b; --neutral: #5a6873;
+  --viewer-bg: #e6ebee;                                            /* the 3D scene (sim_viewer.js passes it as ?bg=) */
+  --shadow: none;
+  --radius: 8px; --r-ctl: 6px;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   --display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif;
-  background: var(--bg); font-family: var(--sans); font-feature-settings: normal;
+  background: var(--bg);
 }
-body:has(> .sim-shell) .panel { border-radius: var(--radius); border-color: var(--line); background: var(--panel); }
+body:has(> .sim-shell) { background: var(--bg); color: var(--ink); font-family: var(--sans); font-feature-settings: normal; }
+body:has(> .sim-shell) .panel { border-radius: var(--radius); border-color: var(--line); background: var(--panel); box-shadow: none; }
 body:has(> .sim-shell) .btn { font: 500 12px/1.4 var(--mono); border-radius: var(--r-ctl); background: transparent; }
-body:has(> .sim-shell) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body:has(> .sim-shell) :focus-visible { outline: 2px solid var(--o2); outline-offset: 2px; }
+/* controls on the light frame: no glow, ink for the primary action, ink fill for a chosen chip */
+body:has(> .sim-shell) .mir-btn { background: var(--paper); border-color: var(--line); }
+body:has(> .sim-shell) .mir-btn:hover:not([disabled]) { border-color: var(--muted); }
+body:has(> .sim-shell) .mir-btn.primary, body:has(> .sim-shell) .mir-btn.fire { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+body:has(> .sim-shell) .mir-btn.primary:hover:not([disabled]), body:has(> .sim-shell) .mir-btn.fire:hover:not([disabled]) { background: #2c3a46; border-color: #2c3a46; }
+body:has(> .sim-shell) .mir-chip { border-color: var(--line); color: var(--ink-2); }
+body:has(> .sim-shell) .mir-chip[aria-pressed="true"], body:has(> .sim-shell) .mir-chip.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+body:has(> .sim-shell) .mir-chip.agent[aria-pressed="true"] { background: var(--o2); border-color: var(--o2); color: var(--paper); }
+body:has(> .sim-shell) .mir-badge { box-shadow: none; }
+body:has(> .sim-shell) .mir-badge::before { box-shadow: none; }
+body:has(> .sim-shell) .mir-badge.out, body:has(> .sim-shell) .mir-badge.reached { background: var(--ok-soft); }
+body:has(> .sim-shell) .mir-badge.reduced, body:has(> .sim-shell) .mir-badge.partial { background: var(--warn-soft); }
+body:has(> .sim-shell) .mir-badge.none, body:has(> .sim-shell) .mir-badge.pending { background: var(--soft); }
+body:has(> .sim-shell) .mir-badge.mock { color: var(--warn); background: var(--warn-soft); }
+body:has(> .sim-shell) .mir-field { border-bottom-color: var(--soft); }
+body:has(> .sim-shell) .mir-kv { gap: 0; background: none; border: 0; border-radius: 0; }
+body:has(> .sim-shell) .mir-kv > div { background: none; padding: 2px 14px 2px 0; }
+body:has(> .sim-shell) .mir-kv > div + div { border-left: 1px solid var(--soft); padding-left: 14px; }
+body:has(> .sim-shell) .mir-note { background: var(--paper); border-color: var(--line); }
+body:has(> .sim-shell) .mir-note.warn { border-left-color: var(--warn); }
+body:has(> .sim-shell) .mir-table th { border-bottom-color: var(--line); }
+body:has(> .sim-shell) .mir-table td { border-bottom-color: var(--soft); }
+body:has(> .sim-shell) .mir-table tbody tr:hover td { background: var(--bg); }
+body:has(> .sim-shell) .mir-table tr.sel td, body:has(> .sim-shell) .mir-table tr.sel:hover td { background: var(--ember-soft); }
+body:has(> .sim-shell) .mir-table tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--ember); }
 
 .mir-wrap { max-width: 1360px; margin: 0 auto; padding: 18px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
 .mir-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -96,7 +132,7 @@ body:has(> .sim-shell) :focus-visible { outline: 2px solid var(--accent); outlin
 
 /* 3D viewer frame */
 .mir-viewer { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 320px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #e9ecef; }
-body:has(> .sim-shell) .mir-viewer { background: radial-gradient(120% 90% at 50% 40%, #18222a 0%, var(--bg) 70%); }
+body:has(> .sim-shell) .mir-viewer { background: var(--viewer-bg); }
 .mir-viewer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 
 /* shared run card (sim_runcard.js) */
@@ -128,7 +164,7 @@ body:has(> .sim-shell) { margin: 0; }
 [hidden] { display: none !important; }
 .sim-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px;
   border-bottom: 1px solid var(--line); margin: 0 calc(-1 * var(--sim-gap)); padding: 0 calc(var(--sim-gap) + 4px);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 70%, var(--bg)) 0%, var(--bg) 100%); }
+  background: var(--paper); }
 .sim-top a.back { color: var(--o2, var(--accent)); text-decoration: none; font: 500 12.5px/1.4 var(--mono); padding: 3px 6px; margin-left: -6px; border-radius: 5px; transition: background-color .15s; }
 .sim-top a.back:hover { background: var(--o2-soft, var(--sunk)); }
 .sim-top .sim-title { font: 600 17px/1 var(--display, var(--sans)); letter-spacing: -.01em; color: var(--ink); padding-left: 2px; }
@@ -138,8 +174,8 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-left { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .sim-runbox { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .sim-runbox .mir-btn.fire { height: 34px; padding: 0 12px; justify-content: center; width: 100%; border-radius: var(--r-ctl, 6px);
-  background: var(--ink); border-color: var(--ink); color: var(--bg); font: 600 13px/1 var(--mono); letter-spacing: .02em; }
-.sim-runbox .mir-btn.fire:hover:not([disabled]) { background: #fff; border-color: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
+  background: var(--ink); border-color: var(--ink); color: var(--paper); font: 600 13px/1 var(--mono); letter-spacing: .02em; }
+.sim-runbox .mir-btn.fire:hover:not([disabled]) { background: #2c3a46; border-color: #2c3a46; }
 .sim-runbox .mir-btn.fire:active:not([disabled]) { transform: translateY(1px); }
 .sim-mode { display: flex; flex-direction: column; gap: 4px; font: 500 11.5px/1.4 var(--mono); color: var(--ink-2); }
 .sim-mode label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
@@ -151,12 +187,12 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-status.warn { color: var(--warn); }
 .sim-saved { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 0 1px 2px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .sim-entry { display: flex; align-items: center; gap: 8px; height: 30px; flex: none; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl, 6px);
-  background: var(--sunk); color: var(--ink-2); text-decoration: none; font: 500 12.5px/1 var(--mono); white-space: nowrap;
+  background: var(--paper); color: var(--ink-2); text-decoration: none; font: 500 12.5px/1 var(--mono); white-space: nowrap;
   transition: border-color .15s, background-color .15s, color .15s; }
 .sim-entry > span:first-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sim-entry:hover { border-color: var(--line-2); color: var(--ink); }
+.sim-entry:hover { border-color: var(--muted); color: var(--ink); }
 .sim-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.sim-entry.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 70%, transparent); color: var(--ink); }
+.sim-entry.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 .sim-entry .ok { margin-left: auto; color: var(--ok); }
 .sim-sep { flex: none; display: flex; align-items: center; gap: 8px; margin: 4px 0 0; height: 14px; }
 .sim-sep::after { content: "saved runs"; order: -1; font: 500 11px/1 var(--mono); letter-spacing: .02em; color: var(--muted); }
@@ -170,7 +206,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-centre[data-view="solve"] > .sim-solve { flex: 1 1 0; }   /* tabs, solver monitor */
 .sim-centre[data-view="sweep"] { display: flex; flex-direction: column; overflow-y: auto; }
 .sim-centre[data-view="sweep"] > * { flex: none; }
-.sim-centre .mir-viewer { aspect-ratio: auto; height: 100%; min-height: 0; background: var(--bg); }
+.sim-centre .mir-viewer { aspect-ratio: auto; height: 100%; min-height: 0; background: var(--viewer-bg, var(--bg)); }
 .sim-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .sim-stage > .mir-viewer, .sim-stage > .sf-host { flex: 1 1 0; min-height: 0; height: auto; }
 .sim-vtoggle { flex: none; display: flex; gap: 4px; }
@@ -183,14 +219,13 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-shell .doe-backed a, .sim-shell .db-evh .psi { transition: border-color .15s, background-color .15s; }
 /* view toggles (Result | Solve log, 3D | Fields, Charts | 3D view, the Dashboard filter): one segmented control */
 .sim-tabs, .sim-vtoggle, .sim-shell .doe-tog, .sim-shell .db-filter { align-self: flex-start; display: inline-flex; gap: 2px; padding: 2px;
-  background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; overflow: visible; }
+  background: var(--paper); border: 1px solid var(--line); border-radius: 8px; overflow: visible; }
 .sim-tabs[hidden], .sim-vtoggle[hidden] { display: none; }
 .sim-tabs .mir-chip, .sim-vtoggle .mir-chip, .sim-shell .doe-tog button, .sim-shell .db-filter button { border: 1px solid transparent; border-radius: 6px; background: transparent;
   padding: 3px 12px; font: 500 12px/1.5 var(--mono); color: var(--muted); }
 .sim-tabs .mir-chip:hover, .sim-vtoggle .mir-chip:hover, .sim-shell .doe-tog button:hover, .sim-shell .db-filter button:hover { color: var(--ink); border-color: transparent; }
 .sim-tabs .mir-chip.on, .sim-tabs .mir-chip[aria-pressed="true"], .sim-vtoggle .mir-chip.on, .sim-vtoggle .mir-chip[aria-pressed="true"],
-.sim-shell .doe-tog button[aria-pressed="true"], .sim-shell .db-filter button[aria-pressed="true"] { background: var(--panel); border-color: var(--line-2); color: var(--ink);
-  box-shadow: inset 0 -2px 0 var(--accent); }
+.sim-shell .doe-tog button[aria-pressed="true"], .sim-shell .db-filter button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .sim-head, .sim-plot { padding: 12px 16px; min-width: 0; min-height: 0; }
 .sim-head .sim-card { gap: 8px; }
 .sim-head:empty, .sim-plot:empty { display: none; }
@@ -210,16 +245,16 @@ body:has(> .sim-shell) { margin: 0; }
 .sj-knob { display: flex; flex-direction: column; gap: 6px; }
 .sj-knob .lab { font: 500 11px/1.3 var(--mono); letter-spacing: .02em; text-transform: lowercase; color: var(--muted); }
 .sj-knob .mm-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.sj-knob .mir-chip { min-width: 34px; justify-content: center; padding: 3px 7px; border-radius: 5px; background: var(--sunk); font: 500 12px/1.3 var(--mono); }
-.sj-knob .mir-chip[aria-pressed="true"], .sj-knob .mir-chip.on { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 600; }
+.sj-knob .mir-chip { min-width: 34px; justify-content: center; padding: 3px 7px; border-radius: 5px; background: var(--paper); font: 500 12px/1.3 var(--mono); }
+.sj-knob .mir-chip[aria-pressed="true"], .sj-knob .mir-chip.on { background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 600; }
 .sj-knob .mir-chip.faded { opacity: .45; }
 .sj-fixed { font: 500 11px/1.5 var(--mono); color: var(--muted); }
 .sj-fixed:empty { display: none; }
 .sj-row { position: relative; flex: none; display: flex; align-items: center; height: 34px; border: 1px solid var(--line); border-radius: var(--r-ctl, 6px); overflow: hidden;
-  background: var(--sunk); transition: border-color .15s, background-color .15s; }
-.sj-row:hover { border-color: var(--line-2); }
+  background: var(--paper); transition: border-color .15s, background-color .15s; }
+.sj-row:hover { border-color: var(--muted); }
 .sj-row.solving, .sj-row.queued { border-color: color-mix(in srgb, var(--accent) 38%, var(--line)); }
-.sj-row.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+.sj-row.on { background: var(--accent-soft); border-color: var(--accent); }
 .sj-job { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 10px; color: var(--ink-2); text-decoration: none; font: 500 12.5px/1 var(--mono); }
 .sj-job:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 7px; }
 .sj-row.on .sj-job { color: var(--ink); }
@@ -234,11 +269,10 @@ body:has(> .sim-shell) { margin: 0; }
 .sj-row:hover .sj-acts, .sj-row:focus-within .sj-acts { display: flex; }
 .sj-row:hover .sj-job .mk, .sj-row:focus-within .sj-job .mk { display: none; }
 .sj-acts button { width: 20px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; }
-.sj-acts button:hover, .sj-acts button:focus-visible { background: var(--sunk); color: var(--ink); }
+.sj-acts button:hover, .sj-acts button:focus-visible { background: var(--soft); color: var(--ink); }
 .sj-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: transparent; }
 .sj-row.solving .sj-bar, .sj-row.queued .sj-bar { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.sj-bar b { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 0 2px 2px 0; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent);
-  transition: width .1s linear; }
+.sj-bar b { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 0 2px 2px 0; transition: width .1s linear; }
 .sj-row:not(.solving):not(.done) .sj-bar b { width: 0 !important; }
 .sj-row.done .sj-bar { display: none; }
 .sj-rename { width: 100%; margin: 0 4px; font: 500 12.5px/1.3 var(--mono); background: var(--sunk); color: var(--ink); border: 1px solid var(--accent-line); border-radius: 6px; padding: 4px 8px; }
@@ -251,8 +285,8 @@ body:has(> .sim-shell) { margin: 0; }
 .sj-mhead h3 { margin: 0; font: 600 16px/1.3 var(--display, var(--sans)); letter-spacing: -.01em; }
 .sj-mstat { font: 500 12px/1.4 var(--mono); color: var(--accent); }
 .sj-replay { margin-left: auto; padding: 3px 12px; }
-.sj-prog { height: 4px; border-radius: 2px; background: var(--sunk); overflow: hidden; }
-.sj-prog b { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent); }
+.sj-prog { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; }
+.sj-prog b { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; }
 .sj-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .sj-ch { min-width: 0; }
 .sj-ch .t { display: flex; justify-content: space-between; font: 500 11px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
@@ -274,21 +308,21 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-chat .mqa-form label.mqa-hint { display: none; }
 .sim-chat .mqa-row { justify-content: flex-end; }
 .sim-chat .mqa-thread { padding: 16px 16px 12px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
-.sim-chat .mqa-q { border-radius: 16px 16px 4px 16px; padding: 7px 13px; background: var(--sunk); border-color: var(--line-2); font: 500 12.5px/1.5 var(--mono); }
+.sim-chat .mqa-q { border-radius: 16px 16px 4px 16px; padding: 7px 13px; background: var(--soft); border-color: transparent; font: 500 12.5px/1.5 var(--mono); }
 .sim-chat .mqa-ans { font-size: 14px; line-height: 1.6; color: var(--ink); }
 .sim-chat .mqa-ans strong { font-weight: 600; }
 .sim-chat .mqa-cite { border-radius: 999px; padding: 0 6px; }
-.sim-chat .mqa-explore { border-radius: var(--r-ctl, 6px); border-color: var(--ink); background: var(--ink); color: var(--bg); font: 600 12px/1.5 var(--mono); padding: 5px 12px; }
-.sim-chat .mqa-explore:hover { background: #fff; border-color: #fff; }
+.sim-chat .mqa-explore { border-radius: var(--r-ctl, 6px); border-color: var(--ink); background: var(--ink); color: var(--paper); font: 600 12px/1.5 var(--mono); padding: 5px 12px; }
+.sim-chat .mqa-explore:hover { background: #2c3a46; border-color: #2c3a46; }
 .sim-chat .mqa-err { border-left: 2px solid var(--warn); padding: 2px 0 2px 10px; font-size: 13px; }
 .sim-chat .mqa-foot { padding: 10px 14px 14px; gap: 8px; }
 .sim-chat .mqa-ctx { font-size: 11px; color: var(--ink-2); }
 .sim-chat .mqa-form { border: 1px solid var(--line-2); border-radius: 999px; padding: 4px 4px 4px 16px; background: var(--bg); align-items: center; transition: border-color .15s, box-shadow .15s; }
-.sim-chat .mqa-form:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+.sim-chat .mqa-form:focus-within { border-color: var(--muted); }
 .sim-chat .mqa-form textarea { font: 400 13px/1.45 var(--mono); }
 .sim-chat .mqa-form textarea::placeholder { color: var(--faint); }
-.sim-chat .mqa-btn { background: var(--ink); border-color: var(--ink); color: var(--bg); width: 30px; height: 30px; }
-.sim-chat .mqa-btn:hover { background: #fff; border-color: #fff; }
+.sim-chat .mqa-btn { background: var(--ink); border-color: var(--ink); color: var(--paper); width: 30px; height: 30px; }
+.sim-chat .mqa-btn:hover { background: #2c3a46; border-color: #2c3a46; }
 .sim-chat .mqa-btn:disabled { opacity: .4; }
 
 @media (max-width: 960px) {   /* chat drops under the centre; the page scrolls */
