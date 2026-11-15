@@ -78,10 +78,9 @@
     });
   }
 
-  // DoE link with the same sweep (env, q, f), optionally a selected row
+  // DoE link carrying every incoming parameter (sweep, question, settings, selection); sel overrides the selection
   function doeHref(search, sel) {
-    const p = new URLSearchParams(search || ""), out = new URLSearchParams();
-    for (const k of ["env", "q", "f"]) if (p.get(k)) out.set(k, p.get(k));
+    const out = new URLSearchParams(search || "");
     if (sel) out.set("sel", sel);
     const s = out.toString();
     return "/mir/doe" + (s ? "?" + s : "");
