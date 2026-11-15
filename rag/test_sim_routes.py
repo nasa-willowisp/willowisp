@@ -1417,3 +1417,21 @@ def test_sim_ask_replays_a_cached_demo_question(main_app, tmp_path, monkeypatch)
     assert r.status_code == 200
     evs = re.findall(r"event: (\w+)\ndata: (.*)", r.text)
     assert [e for e, _ in evs] == ["status", "final", "done"] and json.loads(evs[1][1])["summary"] == "s"
+
+
+def test_dev_replay_answers_local_requests_only(main_app, monkeypatch):
+    """WILLOWISP_DEV_SIM_REPLAY (dev/README.md): a recorded answer for development without an AI model, local requests only."""
+    srv = sys.modules["rag.server"]
+    monkeypatch.setattr(srv.time, "sleep", lambda s: None)
+    fixture = json.loads((ROOT / "dev" / "sim_ask_replay.json").read_text())
+    final = next(d for e, d in fixture["events"] if e == "final")
+    assert final["candidates"] and not final.get("note")   # a full answer with candidates
+    monkeypatch.delenv("WILLOWISP_DEV_SIM_REPLAY", raising=False)
+    assert srv._dev_replay_file() is None   # unset: nothing changes
+    monkeypatch.setenv("WILLOWISP_DEV_SIM_REPLAY", "dev/sim_ask_replay.json")
+    assert srv._dev_replay_file() == ROOT / "dev" / "sim_ask_replay.json"
+    r = TestClient(main_app, client=("127.0.0.1", 50000)).post("/api/sim/ask", json={"question": "anything at all"})
+    evs = re.findall(r"event: (\w+)\ndata: (.*)", r.text)
+    assert [e for e, _ in evs][-2:] == ["final", "done"] and json.loads(evs[-2][1])["summary"] == final["summary"]
+    remote = TestClient(main_app, client=("203.0.113.5", 50000)).post("/api/sim/ask", json={"question": "anything at all"})
+    assert final["summary"] not in remote.text   # a remote visitor never gets the recorded answer

@@ -379,6 +379,17 @@ def _sim_cache_file(q: str):
     return SIM_CACHE_DIR / (hashlib.sha256(k.encode()).hexdigest()[:24] + ".json")
 
 
+def _dev_replay_file():
+    """WILLOWISP_DEV_SIM_REPLAY=<path to a recorded answer> (e.g. dev/sim_ask_replay.json): for development without an AI
+    model, every /api/sim/ask from this machine replays that answer whatever the question. Unset (the default, and on the
+    deployed site) it does nothing. See dev/README.md."""
+    p = os.environ.get("WILLOWISP_DEV_SIM_REPLAY", "").strip()
+    if not p:
+        return None
+    f = Path(p) if Path(p).is_absolute() else config.ROOT / p
+    return f if f.is_file() else None
+
+
 @app.post("/api/sim/ask")
 def sim_ask(req: AskRequest, request: Request):
     """The sim Main page's assistant (rag/sim_pipeline.py): retrieval once, then the answer, answer-path and graph agents in
@@ -388,6 +399,9 @@ def sim_ask(req: AskRequest, request: Request):
         raise HTTPException(400, f"unknown model {req.model}")
     local = request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("cf-connecting-ip")
     cache = _sim_cache_file(req.question)
+    dev = _dev_replay_file() if local else None   # dev only: never for a remote visitor
+    if dev is not None:
+        cache = dev
     if cache is not None and cache.is_file():
         def replay():
             for ev, data in json.loads(cache.read_text())["events"]:
