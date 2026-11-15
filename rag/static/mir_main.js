@@ -63,6 +63,14 @@
     }
   }
 
+  // The library's cached copy of a run (the index) has no "fields"; the run endpoint adds it.
+  const fieldsOf = {};
+  function withFields(run) {
+    if (run.fields) return Promise.resolve(run);
+    if (!fieldsOf[run.id]) fieldsOf[run.id] = fetch("/api/sim/run/" + encodeURIComponent(run.id)).then((r) => (r.ok ? r.json() : {})).then((j) => j.fields || null, () => null);
+    return fieldsOf[run.id].then((f) => (f ? Object.assign({}, run, { fields: f }) : run));
+  }
+
   // ---- 3D | Fields: the toggle shows only for a run that carries field data
   const vtoggle = $("vtoggle"), fieldsHost = $("fieldsHost"), viewerEl = $("viewer");
   function renderStage(run) {
@@ -142,9 +150,11 @@
     if (!id) { viewing = null; head.innerHTML = ""; plot.innerHTML = ""; renderStage(null); sh.setView("setup"); syncViewer(); renderContext(); return; }
     sh.setView("run");
     try {
-      const run = await SimLibrary.run(id);
+      let run = await SimLibrary.run(id);
       if (run.status !== "done") { if (SimState.get().run === id) SimState.set({ run: null }); return; }
-      const control = await SimLibrary.control(run.params && run.params.atmosphere).catch(() => null);
+      let control = await SimLibrary.control(run.params && run.params.atmosphere).catch(() => null);
+      run = await withFields(run);
+      if (control) control = await withFields(control);
       if (my !== seq || SimState.get().run !== id) return;
       const e = SimState.saved().find((x) => x.run.id === id);
       viewing = { id, label: run.label || id, ext: run.params && run.params.ext, flow: !!run.flow, run };

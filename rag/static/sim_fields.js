@@ -7,9 +7,8 @@
 //   f.time              the time on screen (s)
 //   f.setRun(run)       another run, same host; f.destroy()
 //
-// Data: meta (times, planes with shape/solid/ext/ax, fields with key/label/unit/scale/lo/hi, order) and one uint8
-// file per run: for each field, for each cut, for each time, w*h cells (0 = no value, 1..255 = lo..hi, sqrt scale when
-// field.scale === "sqrt"). Format as in agent_notes/sim-app/design/fields-contract.md.
+// Data format: agent_notes/sim-app/design/fields-contract.md (meta.json + one uint8 .bin per run; cell index
+// = field.offset + layout.plane_offsets[cut] + (t * rows + r) * cols + c; 0 = no value, 1..255 = lo..hi).
 (function () {
   "use strict";
   const SEQ = [[13, 8, 135], [84, 2, 163], [139, 10, 165], [185, 50, 137], [219, 92, 104], [244, 136, 73], [254, 188, 43], [240, 249, 33]];
@@ -58,8 +57,8 @@
     return new Uint8Array(await r.arrayBuffer());
   }
   function offsets(meta) {
-    const nt = meta.times.length, o = {}; let p = 0;
-    meta.fields.forEach((f) => meta.order.forEach((pl) => { const s = meta.planes[pl].shape; o[f.key + pl] = p; p += nt * s[0] * s[1]; }));
+    const o = {}, po = (meta.layout && meta.layout.plane_offsets) || {};
+    meta.fields.forEach((f) => meta.order.forEach((pl) => { o[f.key + pl] = f.offset + (po[pl] || 0); }));
     return o;
   }
   function rgb(host, name, fallback) {
@@ -204,7 +203,7 @@
           slider.max = m.times.length - 1;
           buildReadout();
         }
-        if (!m.fields.some((x) => x.key === key)) key = (m.fields.find((x) => x.key === "TEMP") || m.fields[0]).key;
+        if (!m.fields.some((x) => x.key === key)) key = (m.fields.find((x) => x.key === "T") || m.fields[0]).key;
         if (!m.order.includes(plane)) plane = m.order[0];
         qSel.value = key; pSel.value = plane;
         msg.textContent = ""; hover = null;
