@@ -23,6 +23,7 @@
   // ---- frame and centre
   const sh = SimShell.mount(document.body, {
     onRun: () => runCurrent(),
+    onRecommend: () => runRecommended(),
     getContextLabel: contextLabel,
     // exploreHref: (a) => url for an answer's "Explore data" (a = {text, sources, studies, lab}); DoE passes
     // its dashboard link here later. Unset, the answer links to the Lab on its main study (a.lab).
@@ -43,7 +44,9 @@
   // saved in localStorage, so the open tabs, the active one and the pane sizes come back after a reload
   sh.root.classList.add("st-shell");
   SimLayout.mountShell(sh);
-  const tabs = SimTabs.create({ exists: (id) => !!SimJobs.get(id) });
+  // the Dashboard tab (the Lab page, /lab, framed in the centre) has this id; every other tab is a job
+  const DASH = "dashboard", DASH_SRC = "/lab";
+  const tabs = SimTabs.create({ exists: (id) => id === DASH || !!SimJobs.get(id) });
   centre.innerHTML =`<div class="sim-tabs" id="jobTabs" role="group" aria-label="Job view" hidden>
       <button type="button" class="mir-chip" data-t="result">Result</button><button type="button" class="mir-chip" data-t="solve">Solve log</button>
     </div>
@@ -57,7 +60,8 @@
     </div>
     <section class="sim-plot panel" id="runPlot" aria-label="Plot"></section>
     <section class="sw-host" id="workbench" aria-label="Result"></section>
-    <section class="sim-solve panel" id="solveHost" aria-label="Solve" hidden></section>`;
+    <section class="sim-solve panel" id="solveHost" aria-label="Solve" hidden></section>
+    <section class="sim-dash panel" id="dashHost" aria-label="Dashboard" hidden></section>`;
   const $ = (id) => document.getElementById(id);
   const head = $("runHead"), plot = $("runPlot"), solveHost = $("solveHost"), tabsEl = $("jobTabs");
   const showError = (msg) => { head.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; plot.innerHTML = ""; };
@@ -123,12 +127,18 @@
   });
   const formEl = form.input.parentNode;
   sh.runBtn.before(formEl);
+  // Enter in the name box runs, as on /mir; typing clears the "Enter a run name first" prompt
+  form.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); runCurrent(); } });
+  form.input.addEventListener("input", () => { if (form.input.value.trim()) sh.setStatus(""); });
   // left list: a single click opens the job in the preview tab, a double click keeps it (VS Code)
   const jobList = SimJobs.mountList(sh.list, {
     active: () => active,
     onOpen: (j) => openTab(j.id, false),
     onPin: (j) => openTab(j.id, true),
     onMain: () => { tabs.activate(null); goTab(null); },
+    // under the saved runs: Dashboard opens the Lab page with the runs' rule, a single click in the preview tab and a
+    // double click as a kept tab
+    extra: () => [{ id: DASH, label: "▦ Dashboard", href: DASH_SRC, on: active === DASH, onOpen: () => openTab(DASH, false), onPin: () => openTab(DASH, true) }],
     onRemove: (j) => {
       const next = tabs.has(j.id) ? tabs.close(j.id) : tabs.active();
       if (active === j.id) active = null;            // nothing to save for a job that is going away
@@ -146,6 +156,7 @@
   sh.root.insertBefore(tabRow, centre);
   const tabBar = tabs.mountBar(tabRow, {
     label(id) {
+      if (id === DASH) return { name: "▦ Dashboard", detail: "Lab" };
       const j = SimJobs.get(id);
       if (!j) return { name: id };
       const p = SimJobs.paramText(j.devices);
@@ -170,7 +181,7 @@
   }
   // show tab id (null = Main); the tab store already has it
   function goTab(id) {
-    if (id && !SimJobs.get(id)) id = null;
+    if (id && id !== DASH && !SimJobs.get(id)) id = null;
     if (id === active && (id || centre.dataset.view === "setup")) { tabBar.render(); jobList.render(); return; }
     saveView();
     active = id;
@@ -185,6 +196,7 @@
   function renderStatus() { sh.setStatus(""); }
 
   function contextLabel() {
+    if (active === DASH) return "Dashboard (Lab)";
     const j = openJob();
     if (j) return titleOf(j);
     const d = SimState.get().devices, x = d.ext, t = SimJobs.paramText(d);
@@ -204,10 +216,30 @@
     } catch (e) { /* the page still works */ }
   }
 
+  // the Dashboard: the Lab page in a frame, made once and kept while other tabs are shown (it keeps its own state)
+  const dashHost = $("dashHost");
+  tabs.on(() => { if (!tabs.has(DASH) && dashHost.firstChild) dashHost.innerHTML = ""; });   // its tab closed: drop the page
+  function showDash() {
+    if (!dashHost.firstChild) {
+      const f = document.createElement("iframe");
+      f.className = "sim-dash-frame"; f.title = "Dashboard (Lab)"; f.src = DASH_SRC;
+      dashHost.appendChild(f);
+    }
+    dashHost.hidden = false;
+  }
+
   function render() {
     const my = ++seq, j = openJob();
-    if (active && !j) active = null;
+    if (active && active !== DASH && !j) active = null;
     stopMon();
+    dashHost.hidden = active !== DASH;
+    if (active === DASH) {
+      tabsEl.hidden = true;
+      setRun(null); clearResult(); solveHost.hidden = true; sh.setView("lab"); showDash();
+      setJobParam(DASH);
+      jobList.render(); tabBar.render(); renderStatus(); renderContext();
+      return;
+    }
     tabsEl.hidden = !(j && j.status === "done");
     [...tabsEl.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === tab)));
     if (!j) {
@@ -288,19 +320,34 @@
   };
 
   // ---- Run: a new named job
+  // the run name, or null after asking for one (both modes of Run need it, as /mir's "Name the run first")
+  function runName() {
+    const name = form.name();
+    if (!name) {
+      sh.setStatus("Enter a run name first", "warn");
+      form.input.classList.add("need"); form.input.focus();
+      return null;
+    }
+    if (SimJobs.nameTaken(name)) { sh.setStatus(name + " is taken", "warn"); form.input.focus(); return null; }
+    return name;
+  }
+  // one job for a setting: the library's run when it holds it, else (Goal A on) a dummy FDS job
+  async function addJob(name, devices, pt) {
+    // the sim library has neither free nozzle points nor a closed core hatch: those are not in it
+    const r = pt || devices.core_hatch === "closed" ? { status: "missing" } : await SimLibrary.lookup({ devices }), ok = r.status === "done" && !!r.run;
+    const dummy = !ok && !!window.MirGoalA;
+    const j = SimJobs.add({ name, devices, run: ok ? r.run.id : null, status: ok || dummy ? "queued" : "missing" });
+    if (dummy) SimJobs.patch(j.id, { dummy: true, goalA: lastCard && lastCard.devices === JSON.stringify(devices)
+      ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi, hatch: devices.core_hatch === "closed" ? "closed" : "open" }
+      : { point: pt, hatch: devices.core_hatch === "closed" ? "closed" : "open" } });
+    return j;
+  }
   async function runCurrent() {
-    const s = SimState.get(), name = form.name() || SimJobs.nextName();
-    if (SimJobs.nameTaken(name)) { sh.setStatus(name + " is taken", "warn"); form.input.focus(); return; }
+    const s = SimState.get(), name = runName();
+    if (!name) return;
     sh.runBtn.disabled = true;
     try {
-      const pt = window.MirGoalA ? window.MirGoalA.point() : null;
-      // the sim library has neither free nozzle points nor a closed core hatch: those are not in it
-      const r = pt || s.devices.core_hatch === "closed" ? { status: "missing" } : await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
-      // a setting the library lacks (or an applied card's free nozzle point) runs as a dummy FDS job: progress, no solver
-      const dummy = !ok && !!window.MirGoalA;
-      const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok || dummy ? "queued" : "missing" });
-      if (dummy) SimJobs.patch(j.id, { dummy: true, goalA: lastCard && lastCard.devices === JSON.stringify(s.devices)
-        ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi, hatch: window.MirGoalA.hatch() } : { point: pt, hatch: window.MirGoalA.hatch() } });
+      const j = await addJob(name, s.devices, window.MirGoalA ? window.MirGoalA.point() : null);
       form.reset();
       saveView(); tabs.pin(j.id);                     // a new run opens as a kept tab
       active = j.id; tab = "solve"; render();
@@ -309,6 +356,35 @@
     } finally {
       sh.runBtn.disabled = false;
     }
+  }
+  // "recommended": the name first, then the sweep popup (mir_sweep.js); Run selected adds one run per picked row,
+  // "<name> · R1" …, the first opening as a kept tab and the others in the list
+  function runRecommended() {
+    const name = runName();
+    if (!name) return;
+    window.MirSweep.openRecommended(SimState.get(), {
+      name,
+      onRun: async ({ rows }) => {
+        sh.runBtn.disabled = true;
+        try {
+          let first = null;
+          const sweep = { id: "s" + Date.now().toString(36), name };   // the runs sit under one "<name>" row in the list
+          for (const r of rows) {
+            let nm = (name + " · " + r.label).slice(0, 40);
+            if (SimJobs.nameTaken(nm)) nm = (nm.slice(0, 36) + " " + Date.now().toString(36).slice(-3));
+            const j = await addJob(nm, r.devices, null);
+            SimJobs.patch(j.id, { sweep, label: r.label });
+            if (!first) first = j;
+          }
+          form.reset(); sh.setStatus(rows.length + " runs added", "ok");
+          if (first) { saveView(); tabs.pin(first.id); active = first.id; tab = "solve"; render(); }
+        } catch (e) {
+          sh.setStatus(e.message, "warn");
+        } finally {
+          sh.runBtn.disabled = false;
+        }
+      },
+    });
   }
 
   // ---- Goal A cards (mir_goal_a.js): "Apply in 3D" sets the devices, names the run and shows Main's 3D view
@@ -329,7 +405,7 @@
   SimJobs.on(() => {
     tabs.prune();                                    // a job removed elsewhere (another browser tab) closes its tab
     const j = openJob();
-    if (active && !j) { active = tabs.active(); render(); return; }
+    if (active && active !== DASH && !j) { active = tabs.active(); render(); return; }
     jobList.render(); tabBar.render();
     if (j && j.dummy && window.MirGoalA) { if (j.status === "done") render(); return; }
     if (!j || !mon || !live) return;
@@ -361,9 +437,45 @@
       SimState.set({ devices: Object.assign({}, s.devices, { ext: null }) });   // a position the index lacks
     }
     form.render(); renderStatus(); jobList.render(); renderContext();
+    importOldSweeps();
   }, (e) => {
     formEl.insertAdjacentHTML("beforeend", `<div class="mir-note warn">${esc(e.message)}</div>`);
   });
+
+  // ---- sweeps from the old Run selected (before it stayed on this page) live in this browser session as SWEEPn
+  // (SimState.sweeps), each a link to the DoE page (/mir/doe), which has no tabs and its own left column. Each becomes
+  // a sweep group here instead, "SWEEPn" with one run per combination of its factors (R1 …); the entries are then
+  // dropped from the session (sim_state.js keeps them under "sim-sweeps").
+  const hashOf = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+  async function importOldSweeps() {
+    const old = SimState.sweeps();
+    for (const w of old) {
+      const id = "doe-" + hashOf(String(w.f));
+      if (SimJobs.list().some((j) => j.sweep && j.sweep.id === id)) continue;
+      const f = SimState.decodeFactors(w.f);
+      if (!f) continue;
+      let combos = [{}];
+      Object.keys(f).filter((k) => k !== "atmosphere").forEach((k) => {
+        const next = [];
+        combos.forEach((c) => f[k].forEach((v) => next.push(Object.assign({}, c, { [k]: v }))));
+        combos = next.slice(0, 24);
+      });
+      const base = SimState.get().devices, name = "SWEEP" + w.n, sweep = { id, name };
+      let i = 0;
+      for (const c of combos) {
+        const pos = c.ext_position, ext = pos == null || pos === "none" ? null : {
+          position: pos, agent: c.ext_agent || (base.ext && base.ext.agent), flow_l_s: c.ext_flow_l_s || (base.ext && base.ext.flow_l_s), start_s: c.discharge_start_s };
+        const devices = SimState.devicesOf({ fan_on: c.fan_on, hrr_kw: c.hrr_kw, burn_s: c.burn_s, dm_hatch: c.dm_hatch, ext });
+        i += 1;
+        let nm = name + " · R" + i;
+        if (SimJobs.nameTaken(nm)) nm = (nm + " " + id.slice(-3)).slice(0, 40);
+        const j = await addJob(nm, devices, null);
+        SimJobs.patch(j.id, { sweep, label: "R" + i });
+      }
+    }
+    // converted: drop the session's SWEEPn entries, so runs removed later do not come back on the next load
+    if (old.length) { try { sessionStorage.removeItem("sim-sweeps"); } catch (e) { /* nothing kept */ } }
+  }
 
   // ---- experiment configuration bar (sim_config.js): docked along the bottom of the centre; it follows the centre's
   // data-view and shows only a one-line summary (with an expand control) while a job or a result is open
@@ -389,7 +501,7 @@
     try { id = new URLSearchParams(location.search).get("job"); } catch (e) { /* none */ }
     if (!id && !SimState.linked) SimLibrary.load().then(firstVisit, () => {});
     const s = SimState.get();
-    if (!(id && SimJobs.get(id))) {
+    if (id !== DASH && !(id && SimJobs.get(id))) {
       id = null;
       if (s.run) {
         let j = SimJobs.list().find((x) => x.run === s.run);

@@ -8,11 +8,14 @@
 //   t.activate(id)  id = null is Main, the tab that is always open and never closes
 //   t.close(id)     returns the tab that is active afterwards (the right neighbour, else the left, else Main)
 //   t.prune()       drops tabs whose job no longer exists
+//   t.move(id, i)   puts tab id at index i among the tabs (Main is not one of them: it stays first); a preview tab
+//                   that is moved becomes kept, as in VS Code
 //   t.view(id) / t.setView(id, v)   per-tab view state the page keeps ({tab, time, scroll, chartsScroll})
 //   t.state()       {tabs: [{id, pinned}], active}      t.has(id)      t.on(fn) -> off
 //   t.mountBar(host, {label, onActivate, before})       draws the tab strip; returns {el, render, tick(id, text)}
 //     label(id) -> {name, detail, mark, status}; onActivate(id) runs after a click, a double click or a close
-//     changed the active tab. The strip goes into host (before `before` when given).
+//     changed the active tab. The strip goes into host (before `before` when given). Tabs are dragged to a new place
+//     (Main is fixed); Ctrl+Shift+PageUp / PageDown moves the focused tab one place.
 // Tabs, the active tab and the view state are saved in localStorage (key, default "sim-tabs"), so a reload
 // or a later visit restores them.
 (function () {
@@ -78,6 +81,15 @@
       emit();
       return active;
     }
+    function move(id, to) {
+      const i = idx(id);
+      if (i < 0) return;
+      const t = tabs.splice(i, 1)[0];
+      to = Math.max(0, Math.min(tabs.length, to | 0));
+      t.pinned = true;
+      tabs.splice(to, 0, t);
+      emit();
+    }
     function prune() {
       const before = tabs.length, act = active;
       tabs = tabs.filter((t) => exists(t.id));
@@ -98,7 +110,7 @@
       function tabHtml(t) {
         const L = lab(t.id), on = active === t.id, name = esc(L.name || t.id);
         const tip = esc((L.name || t.id) + (L.detail ? " · " + L.detail : "") + (t.pinned ? "" : " (preview: double-click to keep)"));
-        return `<div class="st-tab${t.pinned ? "" : " preview"}${on ? " on" : ""}${L.status ? " " + esc(L.status) : ""}" role="tab" tabindex="${on ? 0 : -1}" aria-selected="${on}" data-id="${esc(t.id)}" title="${tip}">` +
+        return `<div class="st-tab${t.pinned ? "" : " preview"}${on ? " on" : ""}${L.status ? " " + esc(L.status) : ""}" role="tab" draggable="true" tabindex="${on ? 0 : -1}" aria-selected="${on}" data-id="${esc(t.id)}" title="${tip}">` +
           `<span class="st-nm">${name}</span>${L.detail ? `<span class="st-dt">${esc(L.detail)}</span>` : ""}` +
           `<span class="st-mk">${esc(L.mark || "")}</span><button type="button" class="st-x" tabindex="-1" aria-label="Close ${name}">&times;</button></div>`;
       }
@@ -147,17 +159,57 @@
           e.preventDefault(); n.focus();
         } else if (e.key === "Enter" || e.key === " ") {
           e.preventDefault(); const id = idOf(t); if (id !== active) { activate(id); go(id); }
+        } else if ((e.key === "PageUp" || e.key === "PageDown") && (e.ctrlKey || e.metaKey) && e.shiftKey && idOf(t)) {
+          e.preventDefault(); const id = idOf(t);
+          move(id, idx(id) + (e.key === "PageDown" ? 1 : -1)); render();
+          const n = el.querySelector(`.st-tab[data-id="${CSS && CSS.escape ? CSS.escape(id) : id}"]`); if (n) n.focus();
         } else if ((e.key === "Delete" || e.key === "Backspace") && idOf(t)) {
           e.preventDefault(); closeTab(idOf(t));
           const n = el.querySelector(".st-tab.on"); if (n) n.focus();
         }
       });
+      // drag a tab to a new place: a line shows where it lands (before or after the tab under the pointer, by its
+      // half); dropping on Main or left of every tab puts it first. Main itself does not drag.
+      let dragId = null;
+      const clearMark = () => el.querySelectorAll(".drop-before, .drop-after").forEach((x) => x.classList.remove("drop-before", "drop-after"));
+      function dropIndex(e) {
+        const t = tabOf(e);
+        if (!t || !idOf(t)) return t ? 0 : tabs.length;          // Main: first; empty strip: last
+        const r = t.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2, i = idx(idOf(t));
+        return { i: after ? i + 1 : i, t, after };
+      }
+      el.addEventListener("dragstart", (e) => {
+        const t = tabOf(e);
+        if (!t || !idOf(t)) { e.preventDefault(); return; }
+        dragId = idOf(t); t.classList.add("dragging");
+        try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId); } catch (err) { /* old browsers */ }
+      });
+      el.addEventListener("dragover", (e) => {
+        if (!dragId) return;
+        e.preventDefault();
+        try { e.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
+        clearMark();
+        const d = dropIndex(e);
+        if (d && d.t) d.t.classList.add(d.after ? "drop-after" : "drop-before");
+        else { const m = el.querySelector(".st-main"); if (m && d === 0) m.classList.add("drop-after"); }
+      });
+      el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) clearMark(); });
+      el.addEventListener("drop", (e) => {
+        if (!dragId) return;
+        e.preventDefault();
+        const d = dropIndex(e), from = idx(dragId);
+        let to = typeof d === "number" ? d : d.i;
+        if (from >= 0 && to > from) to -= 1;                    // the tab leaves its old place first
+        const id = dragId; dragId = null; clearMark();
+        move(id, to); render();
+      });
+      el.addEventListener("dragend", () => { dragId = null; clearMark(); el.querySelectorAll(".dragging").forEach((x) => x.classList.remove("dragging")); });
       render();
       return { el, render, tick };
     }
 
     const api = {
-      preview, pin, activate, close, prune, mountBar,
+      preview, pin, activate, close, prune, move, mountBar,
       has: (id) => idx(id) >= 0,
       active: () => active,
       view: (id) => (id && views[id] ? JSON.parse(JSON.stringify(views[id])) : null),

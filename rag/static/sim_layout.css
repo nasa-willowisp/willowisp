@@ -238,3 +238,70 @@ body:has(> .sim-shell) .sw-head.panel:has(.mir-badge.reached, .mir-badge.out) { 
 body:has(> .sim-shell) .sw-head.panel:has(.mir-badge.partial, .mir-badge.reduced) { --oc: var(--reduced); }
 body:has(> .sim-shell) .sw-head.panel:has(.mir-badge.missed) { --oc: var(--fire); }
 body:has(> .sim-shell) .sw-head .mir-kv > div + div { border-left-color: var(--line-2); }
+
+/* ---- Dashboard tab (mir_main.js): the Lab page (/lab) in a frame filling the centre; "▦ Dashboard" sits under the
+   saved runs, below a line of its own */
+.sim-dash { display: none; }
+.sim-shell .sim-centre[data-view="lab"] { display: flex; flex-direction: column; }
+.sim-shell .sim-centre[data-view="lab"] > :not(.sim-dash) { display: none !important; }
+.sim-shell .sim-centre[data-view="lab"] > .sim-dash:not([hidden]) { display: block; flex: 1 1 auto; min-height: 0; padding: 0; overflow: hidden; }
+.sim-dash-frame { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; background: var(--bg); }
+.sj-empty { flex: none; height: 30px; border: 1px dashed var(--line-2); border-radius: var(--r-ctl, 6px); }
+
+/* ---- sections read as sections (Main and run tabs): every pane has the --edge outline (.panel in mir.css), the 3D
+   stage and the run's 3D / field panes too; a pane's header row sits on a sunk band; chart sections are divided by a
+   rule. Colours and layout stay as they are. */
+.sim-shell .sim-centre .mir-viewer, .sim-shell .sw-3d, .sim-shell .sw-fields { border-color: var(--edge); }
+.cfg-bar .cfg-head { background: var(--sunk); border-radius: var(--radius) var(--radius) 0 0; }
+.cfg-bar.collapsed .cfg-head { border-radius: var(--radius); }
+.sim-shell .sw-key { background: var(--sunk); border-bottom-color: var(--edge); }
+.sim-shell .sw-sec + .sw-sec { padding-top: 10px; border-top: 1px solid var(--line-2); }
+.sim-shell .st-bar, .sim-shell .st-end { border-bottom-color: var(--edge); }
+
+/* tab drag (sim_tabs.js): the dragged tab dims, an accent line marks where it lands */
+.st-tab[draggable="true"] { cursor: grab; }
+.st-tab.dragging { opacity: .45; }
+.st-tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
+.st-tab.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
+
+/* the run name box (sim_jobs.js): a prompt while empty; Run without a name marks it */
+.sj-name::placeholder { color: var(--faint); font-style: italic; }
+.sj-name.need { border-color: var(--warn) !important; box-shadow: 0 0 0 1px var(--warn); }
+
+/* ---- left list (sim_jobs.js mountList): ⌂ Main pinned, then "saved runs" and "saved dashboards" right under it, each a
+   labelled group with a count and its own scroll: a group is as tall as its entries until the column is full, then it
+   shrinks and scrolls (runs keep room for about three rows, dashboards take at most 40 % of the column) */
+.sim-saved.sj-list { overflow: hidden; gap: 8px; }
+.sj-list > .sim-entry { flex: none; }
+.sj-list .sim-group { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.sj-list .sim-group.runs { flex: 0 1 auto; min-height: 96px; }
+.sj-list .sim-group.dash { flex: none; max-height: 40%; }
+.sj-list .sim-gh { flex: none; display: flex; align-items: center; gap: 6px; width: 100%; height: 22px; margin-top: 2px; padding: 0 4px; box-sizing: border-box;
+  border: 0; border-radius: 5px; background: none; color: var(--muted); font: 500 11px/1 var(--mono); letter-spacing: .02em; text-align: left; cursor: pointer; }
+.sj-list .sim-gh:hover { color: var(--ink-2); background: var(--sunk); }
+.sj-list .sim-gh:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sj-list .sim-gh .chev { flex: none; width: 12px; height: 12px; transform: rotate(90deg); transition: transform .15s; opacity: .8; }
+.sj-list .sim-group.folded .sim-gh .chev { transform: none; }
+.sj-list .sim-gh .n { margin-left: auto; font-size: 10.5px; color: var(--faint); }
+.sj-list .sim-group.folded > .sim-glist { display: none; }
+.sj-list .sim-group.runs.folded { min-height: 0; }
+.sj-list .sim-glist { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 0 1px 2px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.sj-list .sim-glist > * { flex: none; }
+
+/* a recommended sweep in the run list (sim_jobs.js): a parent row that folds its runs, which hang under it indented on a
+   guide line, as sub-sessions in Claude's sidebar */
+.sj-sweep { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.sj-swh { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center; width: 100%;
+  padding: 6px 8px; box-sizing: border-box; border: 1px solid var(--line-2); border-radius: var(--r-ctl, 6px); background: var(--panel); color: var(--ink-2);
+  font: 500 12px/1.35 var(--mono); text-align: left; cursor: pointer; }
+.sj-swh:hover { border-color: var(--faint); color: var(--ink); }
+.sj-swh:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sj-swh .chev { grid-row: 1 / 3; width: 12px; height: 12px; transform: rotate(90deg); transition: transform .15s; color: var(--muted); }
+.sj-sweep.folded .sj-swh .chev { transform: none; }
+.sj-swh .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.sj-swh .pm { grid-column: 2; font-size: 10.5px; color: var(--muted); }
+.sj-swh .mk { grid-column: 3; grid-row: 1 / 3; font-size: 11px; color: var(--muted); }
+.sj-sweep.has-on > .sj-swh { border-color: var(--accent-line); }
+.sj-kids { display: flex; flex-direction: column; gap: 4px; margin-left: 10px; padding-left: 8px; border-left: 1px solid var(--line-2); }
+.sj-kids > * { flex: none; }
+.sj-sweep.folded > .sj-kids { display: none; }

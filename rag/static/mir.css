@@ -13,10 +13,11 @@
    rag/static/mir/main.css: ember accent, O2 blue, amber for "nearest / not simulated"), with the plan's type.
    Scoped to the page, so dialogs and bars added inside or beside the shell inherit it; other pages keep ww.css.
    Plan names: --bg, --paper (= --panel), --ink, --muted, --line, --soft, --ember (= --accent, --fire), --o2 (= --agent).
-   --ink-hover is the hover of an ink-filled control (Run, the chat's send). */
+   --ink-hover is the hover of an ink-filled control (Run, the chat's send); --edge outlines a section. */
 html:has(> body > .sim-shell) {   /* on the root, so scripts reading documentElement's tokens (Plotly in mir_doe.js) get them too */
   color-scheme: dark;
-  --bg: #0b0c10; --paper: #111319; --panel: #111319; --soft: #1d2029; --sunk: #171a22;
+  --bg: #0b0c10; --paper: #13161d; --panel: #13161d; --soft: #1d2029; --sunk: #191c25;
+  --edge: #2e3340;                                                 /* the outline of a section (panel), a step above --line-2 */
   --ink: #eceef2; --ink-2: #b9bcc6; --muted: #868a96; --faint: #5d616d; --ink-hover: #ffffff;
   --line: #20232c; --line-2: #2c303b; --grid: #262932;
   --ember: #ff9a4d; --ember-soft: #2a170c;
@@ -35,7 +36,7 @@ html:has(> body > .sim-shell) {   /* on the root, so scripts reading documentEle
   background: var(--bg);
 }
 body:has(> .sim-shell) { background: var(--bg); color: var(--ink); font-family: var(--sans); font-feature-settings: normal; }
-body:has(> .sim-shell) .panel { border-radius: var(--radius); border-color: var(--line); background: var(--panel); box-shadow: none; }
+body:has(> .sim-shell) .panel { border-radius: var(--radius); border-color: var(--edge); background: var(--panel); box-shadow: none; }
 body:has(> .sim-shell) .btn { font: 500 12px/1.4 var(--mono); border-radius: var(--r-ctl); background: transparent; }
 body:has(> .sim-shell) :focus-visible { outline: 2px solid var(--o2); outline-offset: 2px; }
 /* controls: no glow, ink for the primary action, ink fill for a chosen chip (as /mir's .run-btn and .lv.on) */

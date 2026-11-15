@@ -71,6 +71,19 @@ def test_double_click_keeps_a_tab():
 
 
 @needs_node
+def test_move_reorders_tabs_and_keeps_a_moved_preview():
+    out = _node("""
+      const t = SimTabs.create({});
+      t.pin('a'); t.pin('b'); t.preview('c');
+      t.move('c', 0); const s1 = t.state();          // the preview goes first and is kept
+      t.move('a', 99); const s2 = t.state();         // past the end: last
+      t.move('b', -3); const s3 = t.state();         // before the start: first
+      return [s1, s2, s3];""")
+    assert [x["id"] for x in out[0]["tabs"]] == ["c", "a", "b"] and all(x["pinned"] for x in out[0]["tabs"])
+    assert [x["id"] for x in out[1]["tabs"]] == ["c", "b", "a"]
+    assert [x["id"] for x in out[2]["tabs"]] == ["b", "c", "a"]
+
+
 def test_close_activates_a_neighbour_and_main_last():
     out = _node("""
       const t = SimTabs.create({});

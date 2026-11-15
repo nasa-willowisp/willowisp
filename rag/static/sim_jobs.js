@@ -186,10 +186,12 @@
   // Returns {render(), name(), setName(text), reset()}; call render() when the devices or the library change.
   function mountForm(host, o) {
     host.classList.add("sj-form");
-    host.innerHTML = `<input class="sj-name" type="text" maxlength="40" spellcheck="false" autocomplete="off" aria-label="Run name">
+    // the name starts empty with a prompt; Run asks for one (mir_main.js) rather than naming the run itself
+    host.innerHTML = `<input class="sj-name" type="text" maxlength="40" spellcheck="false" autocomplete="off" aria-label="Run name" placeholder="Enter a name…">
       <div class="sj-knobs"></div><div class="sj-fixed"></div>`;
     const input = host.querySelector(".sj-name"), box = host.querySelector(".sj-knobs"), fixed = host.querySelector(".sj-fixed");
-    const reset = () => { input.value = nextName(); };
+    const reset = () => { input.value = ""; input.classList.remove("need"); };
+    input.addEventListener("input", () => input.classList.remove("need"));
     reset();
     function render() {
       const d = o.getDevices();
@@ -217,9 +219,11 @@
   }
 
   // ---------------------------------------------------------------- left column: list
-  // o: {active() -> job id | null, onOpen(job), onMain(), onRemove(job)}. Returns {render(), tick(id, f)}.
+  // o: {active() -> job id | null, onOpen(job), onMain(), onRemove(job), extra?() -> [{id, label, href, on, onOpen, onPin?}]}.
+  // extra: page entries after the runs (Main's Dashboard), under a line of their own; onPin runs on a double click.
+  // Returns {render(), tick(id, f)}.
   function mountList(host, o) {
-    let editing = null;
+    let editing = null, lastExtra = { id: undefined, t: 0 };
     const mark = (j) => (j.status === "done" ? "✓" : j.status === "missing" ? "✗" : j.status === "solving" ? Math.round(progress(j.id) * 100) + "%" : "⋯");
     const state = (j) => (j.status === "missing" ? "not simulated yet" : j.status);
     function entry(href, text, markText, on, click) {
@@ -233,7 +237,7 @@
       });
       return a;
     }
-    function row(j, on) {
+    function row(j, on, short) {
       const s = SimState.get();
       const el = document.createElement("div");
       el.className = "sj-row " + j.status + (on ? " on" : "");
@@ -254,7 +258,7 @@
       }
       const href = SimState.url(MAIN, Object.assign({}, s, { run: j.run })) + "&job=" + encodeURIComponent(j.id);
       el.innerHTML = `<a class="sj-job" href="${esc(href)}"${on ? ' aria-current="true"' : ""} title="${esc(j.name + " · " + state(j))}">
-          <span class="nm">${esc(j.name)}</span>${paramText(j.devices) === j.name ? "" : `<span class="pm">${esc(paramText(j.devices))}</span>`}<span class="mk">${esc(mark(j))}</span></a>
+          <span class="nm">${esc(short || j.name)}</span>${paramText(j.devices) === j.name ? "" : `<span class="pm">${esc(paramText(j.devices))}</span>`}<span class="mk">${esc(mark(j))}</span></a>
         <span class="sj-acts"><button type="button" class="sj-ren" title="Rename" aria-label="Rename ${esc(j.name)}">&#9998;</button><button type="button" class="sj-del" title="Remove" aria-label="Remove ${esc(j.name)}">&times;</button></span>
         <i class="sj-bar"><b style="width:${Math.round(progress(j.id) * 100)}%"></b></i>`;
       const a = el.querySelector(".sj-job");
@@ -272,13 +276,82 @@
       el.querySelector(".sj-del").onclick = () => o.onRemove(get(j.id));
       return el;
     }
+    // the list: ⌂ Main pinned at the top, then "saved runs" and "saved dashboards" (page entries, extra()), each with
+    // its count and its own scroll, so a long list of either is scrolled through without moving the other
+    // a group's header is a button that folds it (the arrow turns), as the sections of Claude's sidebar; the folded
+    // groups are remembered in localStorage "sim-list-folded"
+    const FOLD_KEY = "sim-list-folded";
+    let folded = {};
+    try { folded = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}") || {}; } catch (e) { folded = {}; }
+    function group(cls, label, n) {
+      const g = document.createElement("div"), shut = !!folded[cls];
+      g.className = "sim-group " + cls + (shut ? " folded" : "");
+      g.innerHTML = `<button type="button" class="sim-gh" aria-expanded="${!shut}" data-group="${cls}"><span>${esc(label)}</span>` +
+        `<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+        `<span class="n">${n}</span></button><div class="sim-glist"></div>`;
+      g.firstChild.onclick = () => {
+        folded[cls] = !folded[cls];
+        if (!folded[cls]) delete folded[cls];
+        try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) { /* this page only */ }
+        g.classList.toggle("folded", !!folded[cls]);
+        g.firstChild.setAttribute("aria-expanded", String(!folded[cls]));
+      };
+      host.appendChild(g);
+      return g.lastChild;
+    }
     function render() {
       const s = SimState.get(), act = o.active();
       host.innerHTML = "";
+      host.classList.add("sj-list");
       host.appendChild(entry(SimState.url(MAIN, Object.assign({}, s, { run: null })), "⌂ Main", "", !act, () => o.onMain()));
-      const sep = document.createElement("div"); sep.className = "sim-sep"; host.appendChild(sep);
-      jobs.forEach((j) => host.appendChild(row(j, j.id === act)));
-      SimState.sweeps().forEach((w) => host.appendChild(entry(SimState.sweepUrl(w.f, s), `SWEEP${w.n} · ${w.runs}`, "✓", false)));
+      // (the old SWEEPn links to the DoE page are not listed: Main turns them into sweep groups, mir_main.js)
+      const runs = group("runs", "saved runs", jobs.length);
+      // a recommended sweep's runs (job.sweep = {id, name}) sit under one parent row where the first of them would be,
+      // indented, each named by its row (R1 …); the parent folds them, as sub-sessions in Claude's sidebar
+      const done = new Set();
+      jobs.forEach((j) => {
+        if (!j.sweep || !j.sweep.id) { runs.appendChild(row(j, j.id === act)); return; }
+        if (done.has(j.sweep.id)) return;
+        done.add(j.sweep.id);
+        const kids = jobs.filter((x) => x.sweep && x.sweep.id === j.sweep.id), key = "sweep:" + j.sweep.id, shut = !!folded[key];
+        const finished = kids.filter((x) => x.status === "done").length, hasOn = kids.some((x) => x.id === act);
+        const box = document.createElement("div");
+        box.className = "sj-sweep" + (shut ? " folded" : "") + (hasOn ? " has-on" : "");
+        box.dataset.sweep = j.sweep.id;
+        box.innerHTML = `<button type="button" class="sj-swh" aria-expanded="${!shut}" title="${esc(j.sweep.name + " · " + kids.length + " runs")}">` +
+          `<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+          `<span class="nm">${esc(j.sweep.name)}</span><span class="pm">sweep · ${kids.length}</span><span class="mk">${finished}/${kids.length}${finished === kids.length ? " ✓" : ""}</span></button><div class="sj-kids"></div>`;
+        box.firstChild.onclick = () => {
+          folded[key] = !folded[key];
+          if (!folded[key]) delete folded[key];
+          try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) { /* this page only */ }
+          box.classList.toggle("folded", !!folded[key]);
+          box.firstChild.setAttribute("aria-expanded", String(!folded[key]));
+        };
+        const list = box.lastChild;
+        kids.forEach((k) => list.appendChild(row(k, k.id === act, k.label || (k.name.indexOf(j.sweep.name + " · ") === 0 ? k.name.slice(j.sweep.name.length + 3) : k.name))));
+        runs.appendChild(box);
+      });
+      if (!jobs.length) { const e = document.createElement("div"); e.className = "sj-empty"; runs.appendChild(e); }
+      const extra = typeof o.extra === "function" ? o.extra() || [] : [];
+      if (extra.length) {
+        const dash = group("dash", "saved dashboards", extra.length);
+        extra.forEach((x) => {
+          // the first click re-renders the list, so the browser may not see a double click on the new entry: two clicks
+          // within 500 ms count as one (as on the tab strip)
+          const click = () => {
+            const now = Date.now(), dbl = lastExtra.id === x.id && now - lastExtra.t < 500;
+            lastExtra = { id: x.id, t: dbl ? 0 : now };
+            if (dbl && typeof x.onPin === "function") x.onPin(); else if (typeof x.onOpen === "function") x.onOpen();
+          };
+          const a = entry(x.href || "#", x.label, "", !!x.on, click); a.classList.add("sim-extra"); a.dataset.id = x.id || "";
+          if (typeof x.onPin === "function") a.addEventListener("dblclick", (e) => { e.preventDefault(); x.onPin(); });
+          dash.appendChild(a);
+        });
+      }
+      // the open entry stays in view inside its scrolling group
+      const on = host.querySelector(".sim-glist .on");
+      if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
     }
     // progress only: no rebuild, so a rename in progress keeps its focus
     function tick(id, f) {
