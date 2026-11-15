@@ -288,7 +288,7 @@
         text: pts.map((r) => levelText(cols[0], runValue(r, cols[0])).split(" ")[0]), textposition: "top center", textfont: { size: 11, color: t.ink },
         marker: { size: pts.map((r) => (hot(r) ? 15 : 10)), color: pts.map(colour), line: { width: 1, color: t.line } },
         customdata: pts.map((r) => (num(r.d.knock) ? Math.round(r.d.knock * 100) : "–")),
-        hovertemplate: "%{text}<br>%{y:.1f} % agent at jet<br>+%{x:.1f} % CO&#8322;<br>%{customdata} % knock-down<extra></extra>",
+        hovertemplate: "%{text}<br>%{y:.1f} % agent at jet<br>%{x:+.1f} % CO&#8322;<br>%{customdata} % knock-down<extra></extra>",
       }];
       if (control) traces.push({ type: "scatter", mode: "markers+text", x: [0], y: [0], text: ["ctl"], textposition: "top center", textfont: { size: 11, color: t.muted },
         marker: { size: 10, color: "rgba(0,0,0,0)", line: { width: 1.6, color: t.muted } }, hoverinfo: "skip" });
@@ -372,6 +372,8 @@
     $("doe-tablebox").hidden = false;
     renderBanner(); renderBackedBy();
     renderTable();
+    const listed = rows.filter((r) => r.combo).length;
+    if (missing > listed) $("doe-msg").innerHTML = `<div class="mir-note">${listed} of ${missing} not simulated yet are listed.</div>`;   // the route caps the list
     setView(view);
     drawCharts();
   }

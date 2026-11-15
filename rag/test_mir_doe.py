@@ -34,7 +34,15 @@ def test_doe_page_served_with_its_script(client):
     r = client.get("/mir/doe?f=x&sel=y")
     assert r.status_code == 200
     assert '<script src="/static/mir_doe.js"></script>' in r.text
-    assert client.get("/static/mir_doe.js").status_code in (200, 404)  # static mount lives in server.py
+
+
+def test_scatter_hover_signs_the_crew_co2_value():
+    # a negative excess must read "-0.1 %", not "+-0.1 %"
+    assert "%{x:+.1f} % CO" in JS and "+%{x" not in JS
+
+
+def test_missing_list_says_when_it_is_cut():
+    assert "of ${missing} not simulated yet are listed" in JS
 
 
 def test_missing_count_uses_the_total():

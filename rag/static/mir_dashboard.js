@@ -178,7 +178,7 @@
     const m = row.metrics || {}, vis = m.soyuz_hatch_min_vis_m;
     const tile = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
     return tile("agent at jet", pct(m.flame_base_max_agent)) + tile("knock-down", pct(m.knockdown_pct, 0)) +
-      tile("crew CO&#8322;", num(m.crew_co2_excess) ? "+" + pct(m.crew_co2_excess) : "–") +
+      tile("crew CO&#8322;", num(m.crew_co2_excess) ? (m.crew_co2_excess < 0 ? "" : "+") + pct(m.crew_co2_excess) : "–") +
       tile("Soyuz", num(vis) ? (vis >= 3 ? `<i class="ok">&#10003;</i>` : `<i class="no">&#10007;</i>`) : "–");
   }
 
