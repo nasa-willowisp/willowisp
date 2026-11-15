@@ -32,9 +32,10 @@
   .story { max-width: 400px; border: 1px solid var(--line-2); border-radius: 8px; background: rgba(17, 19, 25, .88); padding: 12px 14px; display: grid; gap: 4px; backdrop-filter: blur(8px); }
   .story b { font-size: 14px; } .story p { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.45; }
   .story small { font: 11px var(--mono); color: var(--muted); }
-  .enter { display: grid; justify-items: end; gap: 8px; font: 11px var(--mono); color: var(--muted); text-align: right; }
-  .enter button { border: 1px solid var(--ink); background: var(--ink); color: var(--bg); border-radius: 7px; padding: 10px 18px; font: 600 14px var(--sans); cursor: pointer; }
-  .enter button:hover { opacity: .92; }
+  .enter { display: grid; justify-items: end; gap: 12px; font: 13px var(--mono); color: var(--ink-2); text-align: right; }
+  .enter button { border: 2px solid var(--accent); background: var(--accent); color: var(--bg); border-radius: 12px; padding: 20px 40px; font: 700 24px var(--sans); letter-spacing: .01em; cursor: pointer; box-shadow: 0 0 0 0 var(--accent), 0 8px 32px rgba(0, 0, 0, .55); animation: enter-pulse 2.4s ease-out infinite; }
+  .enter button:hover { filter: brightness(1.12); transform: translateY(-1px); }
+  @keyframes enter-pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 154, 77, .5), 0 8px 32px rgba(0, 0, 0, .55); } 70%, 100% { box-shadow: 0 0 0 18px rgba(255, 154, 77, 0), 0 8px 32px rgba(0, 0, 0, .55); } }
   .credit { position: fixed; left: 20px; bottom: 4px; font: 10.5px var(--mono); color: var(--faint); pointer-events: none; }
   @media (max-width: 700px) { .foot { grid-template-columns: 1fr; } .story { max-width: none; } .story p { display: none; } .enter { justify-items: stretch; text-align: left; } }
 </style>

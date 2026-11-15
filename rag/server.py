@@ -4,7 +4,7 @@
     python -m rag.server                                # no flags: this machine's Tailscale IP, port 8000
 
 Endpoints
-  GET  /                      the single-page UI (rag/static/index.html)
+  GET  /                      the start screen (rag/static/start.html); /ask is the question page (index.html)
   GET  /api/investigations    investigations for the filter dropdown
   POST /api/ask               {question, inv?, include_tests?, model?} -> Server-Sent Events:
                                 event: sources  data: [ {n, title, page, ...}, ... ]
@@ -235,7 +235,20 @@ mount_sim(app, page=_page)
 
 @app.get("/")
 def index():
-    return _page("index.html")
+    return _page("start.html")          # the start screen: hero, then the environment cards (Mir 1997 -> /mir/flyin)
+
+
+@app.get("/ask")
+def ask_page():
+    return _page("index.html")          # the question page: history sidebar, question bar, answers (the old start page)
+
+
+@app.get("/static/start/{name}")
+def start_image(name: str):
+    p = (STATIC / "start" / name).resolve()
+    if not p.is_relative_to(STATIC / "start") or not p.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(p, headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/api/investigations")

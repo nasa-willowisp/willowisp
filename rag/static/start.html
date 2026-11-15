@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23ff7a2e' opacity='.18'/><circle cx='16' cy='16' r='8.5' fill='%23ff7a2e' opacity='.45'/><circle cx='16' cy='16' r='4.5' fill='%23ff7a2e'/></svg>">
+<title>Willowisp · Start</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">
+<style>
+/* Layout: two full-height screens. 1) hero: serif headline left over the Moon base photo, which drifts slowly with live lamps and stars. 2) environment choice: heading, three cards. Single dark look by choice. */
+:root{
+  color-scheme:dark;
+  --space:#050608; --panel:#0D1015; --ink:#F2F1F6; --muted:#A4A9B4; --dim:#6B717C; --line:#272C35;
+  --ember:#FF8A3D; --emberDeep:#C8501E; --emberGlow:rgba(255,138,61,.16); --onEmber:#1A0E05;
+  --warn:#F2B93B; --warnSoft:#3A2E14; --scrim:rgba(5,6,8,.9); --scrimMid:rgba(5,6,8,.55); --clear:rgba(5,6,8,0);
+  --lamp:rgba(255,214,150,.6); --lampOut:rgba(255,170,80,.16); --beacon:#FF4A3A; --star:#E8EEFF;
+  --hl:rgba(245,205,50,.62);
+  --cardTop:rgba(5,6,8,.1); --cardMid:rgba(5,6,8,.62); --cardBot:rgba(5,6,8,.95);
+  /* two families only: serif for every heading, sans for everything else */
+  --serif:"Newsreader","Times New Roman",Times,serif; --body:"IBM Plex Sans",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.55}
+.gut{padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
+@media (min-width:900px){.gut{padding-left:max(7vw,env(safe-area-inset-left,0px));padding-right:max(7vw,env(safe-area-inset-right,0px))}}
+
+/* ---------- screen 1: hero ---------- */
+.hero{position:relative;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;overflow:hidden;background:var(--space)}
+.bg{position:absolute;left:0;top:0;width:100%;height:100%}
+.bgin{position:absolute;inset:0;transform-origin:62% 56%;animation:drift 36s ease-in-out infinite alternate}
+.bgin img{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;display:block}
+.star{position:absolute;border-radius:50%;background:var(--star);animation:twinkle 4s ease-in-out infinite alternate}
+.lamp{position:absolute;width:5%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;mix-blend-mode:screen;background:radial-gradient(circle,var(--lamp) 0,var(--lampOut) 34%,transparent 66%);animation:glow 3.6s ease-in-out infinite alternate}
+.lamp.big{width:9%}
+.beacon{position:absolute;width:.42%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:var(--beacon);box-shadow:0 0 10px 3px var(--beacon);animation:blink 2.4s steps(1) infinite}
+@keyframes drift{from{transform:scale(1)}to{transform:scale(1.08) translate(-1.2%,.6%)}}
+@keyframes twinkle{from{opacity:.15}to{opacity:.95}}
+@keyframes glow{from{opacity:.45}to{opacity:1}}
+@keyframes blink{0%{opacity:1}18%{opacity:0}}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--scrim) 0,var(--scrimMid) 34%,var(--clear) 64%),linear-gradient(0deg,var(--space) 0,var(--clear) 16%);pointer-events:none}
+.bar{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:16px;padding-block:22px}
+.mark{font-family:var(--body);font-weight:600;font-size:18px;letter-spacing:.02em;display:flex;align-items:center;gap:10px}
+.mark i{width:10px;height:10px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#FFD9B0,var(--ember) 55%,var(--emberDeep));box-shadow:0 0 14px var(--ember)}
+.team{font-family:var(--body);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:right}
+.pitch{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;justify-content:center;gap:28px;padding-block:24px 72px}
+.pitch h1{font-family:var(--serif);font-weight:400;font-size:clamp(44px,6.2vw,100px);line-height:1;letter-spacing:-.02em;margin:0;max-width:9em;text-wrap:balance}
+.pitch h1 em{font-style:italic;padding:0 .1em;margin:0 -.1em;background:linear-gradient(180deg,transparent 54%,var(--hl) 54%,var(--hl) 90%,transparent 90%);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.pitch p{margin:0;max-width:33em;font-size:clamp(16px,1.3vw,19px);color:var(--ink)}
+.go{align-self:flex-start;display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.cta{position:relative;overflow:hidden;font-family:var(--body);font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);background:rgba(5,6,8,.35);border:1px solid var(--muted);border-radius:6px;padding:18px 26px;cursor:pointer;display:inline-flex;align-items:center;gap:14px}
+.cta:hover{border-color:var(--ink);background:rgba(242,241,246,.08)}
+.cta:focus-visible,.enter:focus-visible{outline:2px solid var(--ember);outline-offset:3px}
+.cta .arrow{display:inline-block;animation:nudge 1.8s ease-in-out infinite}
+.cta .fill{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--ember);transform:scaleX(0);transform-origin:left}
+.go.armed .fill{animation:fill var(--delay,2.5s) linear forwards}
+.hint{font-family:var(--body);font-size:12px;color:var(--muted);min-height:1.4em;transition:opacity .3s}
+.go:not(.armed) .hint{opacity:0}
+@keyframes fill{to{transform:scaleX(1)}}
+@keyframes nudge{50%{transform:translateY(4px)}}
+
+/* ---------- screen 2: environment choice ---------- */
+.env{position:relative;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;justify-content:center;overflow:hidden;background:var(--space)}
+.ribbon{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.envin{position:relative;z-index:1;display:flex;flex-direction:column;gap:40px;padding-block:72px;max-width:1500px;width:100%;margin:0 auto}
+.envhead{display:flex;flex-direction:column;gap:12px}
+.eyebrow{font-family:var(--body);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.envhead h2{font-family:var(--serif);font-weight:400;font-size:clamp(34px,4.2vw,62px);line-height:1.05;letter-spacing:-.015em;margin:0;text-wrap:balance}
+.envhead p{margin:0;color:var(--muted);max-width:40em;font-size:17px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+@media (max-width:920px){.cards{grid-template-columns:1fr}}
+.card{position:relative;overflow:hidden;min-width:0;min-height:clamp(360px,54vh,520px);display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:26px 26px 22px;border-radius:14px;border:1px solid var(--line);background:var(--panel)}
+.card>*{position:relative;z-index:1}
+.card .ph{position:absolute;inset:0;z-index:0;background-size:cover;background-position:center;transition:transform .7s ease}
+.card .ph::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,var(--cardTop) 0,var(--cardTop) 34%,var(--cardMid) 54%,var(--cardBot) 78%)}
+.card.mir .ph{background-image:url(/static/start/mir-station.webp);background-position:58% center}
+.card.moon .ph{background-image:url(/static/start/moon-habitat.webp);background-size:auto 138%;background-position:80% 100%}
+.card.custom .ph{background-image:url(/static/start/custom-habitat.webp);background-position:70% 40%;filter:brightness(.8)}
+.card{transition:border-color .3s ease,box-shadow .3s ease}
+.card:hover{border-color:var(--emberDeep);box-shadow:0 0 40px -12px var(--emberDeep)}
+.card:hover .ph{transform:scale(1.05)}
+.card h3{font-family:var(--serif);font-weight:500;font-size:30px;line-height:1.1;margin:0}
+.card .sub{font-size:17px;margin:0;color:var(--ink)}
+.card .meta{font-family:var(--body);font-size:15px;color:var(--muted);margin:0;font-variant-numeric:tabular-nums}
+.card .foot{padding-top:14px;display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap}
+.card.live{border-color:var(--emberDeep);box-shadow:0 0 40px -12px var(--emberDeep)}
+.card.off{background:transparent;border-style:dashed}
+.card.off h3,.card.off .sub{color:var(--muted)}
+.card.off .meta{color:var(--muted)}
+.card .cover{color:inherit;text-decoration:none}.card .cover::after{content:"";position:absolute;inset:0;z-index:2}
+.enter{position:relative;z-index:3;text-decoration:none;font-family:var(--body);font-weight:500;font-size:16px;color:var(--onEmber);background:var(--ember);border:0;border-radius:8px;padding:10px 20px;cursor:pointer;display:inline-flex;gap:12px;align-items:center}
+.askl{color:var(--muted);text-decoration:none;font-size:13px;letter-spacing:.06em;text-transform:uppercase}.askl:hover{color:var(--ink)}
+.enter:hover{filter:brightness(1.1)}
+.pill{display:inline-block;font-family:var(--body);font-size:13px;color:var(--warn);background:var(--warnSoft);border-radius:999px;padding:1px 12px}
+.later{font-family:var(--body);font-size:14px;color:var(--muted);border:1px dashed var(--line);border-radius:8px;padding:8px 18px}
+.next{font-family:var(--body);font-size:13px;color:var(--ember);margin:0;min-height:1.5em}
+@media (max-width:760px){
+  .hero::after{background:linear-gradient(180deg,var(--scrim) 0,var(--scrimMid) 46%,var(--clear) 72%),linear-gradient(0deg,var(--space) 0,var(--clear) 14%)}
+  .pitch{justify-content:flex-start;padding-block:4vh 30vh}
+  .team{display:none}
+}
+@media (prefers-reduced-motion:reduce){.bgin,.star,.lamp,.beacon,.cta .arrow,.go.armed .fill{animation:none}}
+</style>
+
+</head><body>
+<section class="hero" id="hero">
+  <div class="bg" id="bg" aria-hidden="true">
+    <div class="bgin" id="bgin">
+      <img src="/static/start/moon-base.webp" alt="" width="1672" height="941">
+      <i class="lamp big" style="left:73.6%;top:40.2%"></i>
+      <i class="lamp" style="left:54.5%;top:46.2%;animation-delay:-1.3s"></i>
+      <i class="lamp" style="left:33.8%;top:49.3%;animation-delay:-2.1s"></i>
+      <i class="lamp" style="left:40%;top:49.3%;animation-delay:-.6s"></i>
+      <i class="lamp" style="left:92.3%;top:49.6%;animation-delay:-2.8s"></i>
+      <i class="beacon" style="left:31%;top:18.2%"></i>
+    </div>
+  </div>
+  <div class="bar gut">
+    <div class="mark"><i></i>Willowisp</div>
+    <a class="askl" href="/ask">Ask a question →</a>
+  </div>
+  <div class="pitch gut">
+    <h1>Fire burns <em>differently</em> out here.</h1>
+    <p>For spaceflight researchers and habitat designers, explore how fires behave beyond Earth through NASA combustion data, flame-spread simulations, and suppression scenarios.</p>
+    <div class="go" id="go">
+      <button class="cta" id="cta" type="button">Choose your environment <span class="arrow" aria-hidden="true">↓</span><span class="fill" aria-hidden="true"></span></button>
+      <span class="hint" id="hint">Moving on in a moment. Scroll or tap to stay.</span>
+    </div>
+  </div>
+</section>
+
+<section class="env" id="environments">
+  <svg class="ribbon" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="rg" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#FF8A3D" stop-opacity="0"/><stop offset=".25" stop-color="#FF8A3D" stop-opacity=".9"/>
+        <stop offset=".6" stop-color="#C8501E" stop-opacity=".55"/><stop offset="1" stop-color="#C8501E" stop-opacity="0"/>
+      </linearGradient>
+      <filter id="rb" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+    </defs>
+    <path d="M-60,250 C300,120 520,520 860,640 S1400,820 1680,700" fill="none" stroke="url(#rg)" stroke-width="46" filter="url(#rb)" opacity=".55"/>
+    <path d="M-60,262 C300,140 520,530 860,646 S1400,810 1680,690" fill="none" stroke="url(#rg)" stroke-width="3"/>
+  </svg>
+  <div class="envin gut">
+    <div class="envhead">
+      <div class="eyebrow">Step 1 · Where does the fire burn?</div>
+      <h2>Choose your environment</h2>
+      <p>The simulation runs in your selected environment.</p>
+    </div>
+    <div class="cards">
+      <article class="card live mir" id="card-mir">
+        <div class="ph" aria-hidden="true"></div>
+        <h3><a class="cover" href="/mir/flyin">Mir 1997 · Kvant-1</a></h3>
+        <p class="sub">The oxygen-candle fire, Feb 1997</p>
+        <p class="meta">880 PSI test rows · 14 datasets</p>
+        <p class="meta">CFD scene + precomputed run library</p>
+        <div class="foot"><a class="enter" id="enter" href="/mir/flyin">Enter <span aria-hidden="true">▸</span></a></div>
+      </article>
+      <article class="card moon">
+        <div class="ph" aria-hidden="true"></div>
+        <h3>Moon Base</h3>
+        <p class="sub">≥30 % O₂ · ≤70 kPa cabin</p>
+        <p class="meta">64 PSI test rows · 2 datasets</p>
+        <p class="meta"><span class="pill">sparse evidence</span> + 2 Moon runs</p>
+        <div class="foot"><span class="later">coming later</span></div>
+      </article>
+      <article class="card custom">
+        <div class="ph" aria-hidden="true"></div>
+        <h3>Customization</h3>
+        <p class="sub">Build your own module, atmosphere or upload model file</p>
+        <div class="foot"><span class="later">coming later</span></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<script>
+(function(){
+  var hero=document.getElementById('hero'),bg=document.getElementById('bg'),bgin=document.getElementById('bgin');
+  var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- photo background: size the layer to the photo's own aspect so lamps and stars stay pinned to it ---------- */
+  var IW=1672,IH=941;
+  function fit(){
+    var w=hero.clientWidth,h=hero.clientHeight,s=Math.max(w/IW,h/IH),W=IW*s,H=IH*s;
+    var fx=w<=760?0.68:0.5;                     /* on phones keep the dome and the astronauts in frame */
+    bg.style.width=W+'px';bg.style.height=H+'px';bg.style.left=(w-W)*fx+'px';bg.style.top=(h-H)*0.5+'px';
+  }
+  fit();window.addEventListener('resize',fit);
+  if('ResizeObserver' in window)new ResizeObserver(fit).observe(hero);
+
+  /* stars only where the photo's sky is empty: above the ridge line, clear of the Earth and the mast */
+  function rnd(a,b){return a+Math.random()*(b-a)}
+  for(var i=0,n=0;n<90&&i<600;i++){
+    var x=rnd(0,100),y=rnd(0,31),ridge=x<45?19:x<62?31:27;
+    if(y>ridge)continue;
+    if(Math.abs(x-77)<4.5&&Math.abs(y-18)<8)continue;       /* Earth */
+    if(Math.abs(x-31)<2.5&&y>14)continue;                    /* mast */
+    var s=document.createElement('i'),d=rnd(1,2.4);s.className='star';
+    s.style.cssText='left:'+x+'%;top:'+y+'%;width:'+d+'px;height:'+d+'px;animation-duration:'+rnd(2.2,6)+'s;animation-delay:-'+rnd(0,6)+'s'+(reduce?';opacity:.6':'');
+    bgin.appendChild(s);n++;
+  }
+
+  /* ---------- auto-advance to the environment screen ---------- */
+  var go=document.getElementById('go'),env=document.getElementById('environments'),se=document.scrollingElement||document.documentElement;
+  var DELAY=2500,GLIDE=900,timer=0,anim=0;
+  go.style.setProperty('--delay',DELAY+'ms');
+  function glide(){
+    disarm();
+    var from=se.scrollTop,to=env.getBoundingClientRect().top+from,s=performance.now();
+    if(reduce){se.scrollTop=to;return}
+    (function step(n){var k=Math.min((n-s)/GLIDE,1),e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;se.scrollTop=from+(to-from)*e;anim=k<1?requestAnimationFrame(step):0})(s);
+  }
+  function disarm(){clearTimeout(timer);timer=0;go.classList.remove('armed')}
+  function userActed(){disarm();if(anim){cancelAnimationFrame(anim);anim=0}}
+  ['wheel','touchstart','keydown','pointerdown'].forEach(function(ev){window.addEventListener(ev,userActed,{passive:true})});
+  document.getElementById('cta').addEventListener('click',glide);
+  if(!reduce&&se.scrollTop<8){go.classList.add('armed');timer=setTimeout(function(){if(se.scrollTop<8)glide();else disarm()},DELAY)}
+
+  /* old links to /?ask= and /?inv= (history, "Back to your question") go to the Q&A page */
+  if(/[?&](ask|inv)=/.test(location.search))location.replace("/ask"+location.search);
+})();
+</script>
+
+</body></html>
