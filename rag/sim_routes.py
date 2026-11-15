@@ -20,11 +20,16 @@ Routes
   GET  /api/sim/library            the whole index.json
   GET  /api/sim/run/{id}           one run including "series" (404 if unknown)
   GET  /api/sim/nearest            ?atmosphere=cabin|moon &fan_on=true|false &hrr_kw=<kW>
-                                   &ext_position=none|P1..P6 &ext_agent=CO2|N2|He
+                                   &ext_position=none|<preset id, e.g. P1..P7>|<JSON {"u","v","w","aim"}>
+                                   &ext_agent=CO2|N2|He
                                    &ext_flow_l_s=<L/s> &discharge_start_s=<s>   (all optional)
                                    -> {"run", "match": "exact"|"nearest", "distance",
                                        "differences": [{"factor","asked","got"}], "mock"}
-  POST /api/sim/sweep              {"factors": {"ext_agent": ["CO2","N2"], "ext_flow_l_s": [2,20], ...}}
+                                   A {u, v, w} point (m from the candle face; aim auto|jet|+x..-z) is
+                                   placed on its 0.2 m nozzle cell; 400 if it is outside the grid or
+                                   not open air. Same cell and aim as a cached run = exact; else the
+                                   difference carries "distance_m".
+  POST /api/sim/sweep              {"factors": {"ext_position": ["P1", {"u":0,"v":2.6,"w":0}], ...}}
                                    -> {"rows", "missing" (first 200), "missing_count", "columns"};
                                    400 if the level counts multiply to more than 2048
   POST /api/sim/recommend          {"question": str, "settings": {env, fan_on, hrr_kw, ext}}
@@ -252,8 +257,10 @@ def _parse_level(factor: str, v, index: dict):
     if factor == "discharge_start_s":
         return _parse_number(factor, v, 0, strict=False)
     if factor == "ext_position":
-        if v is None or str(v).strip().lower() in NONE_WORDS:
+        if v is None or (not isinstance(v, dict) and str(v).strip().lower() in NONE_WORDS):
             return None
+        if isinstance(v, dict) or str(v).strip().startswith("{"):
+            return _parse_point(v, index)
         positions = sorted(index.get("positions", {})) or [f"P{i}" for i in range(1, 7)]
         s = str(v).strip().upper()
         if s not in positions:
@@ -270,6 +277,21 @@ def _parse_level(factor: str, v, index: dict):
             _bad(f"ext_agent must be none or one of {', '.join(allowed)}; got {v!r}")
         return by_lower[s]
     _bad(f"unknown factor {factor!r}; allowed: {', '.join(QUERY_KEYS)}")
+
+
+def _parse_point(v, index: dict) -> dict:
+    """An {u, v, w, aim} nozzle point (dict or its JSON text), canonical and placed on the grid."""
+    lib = _require_library()
+    if not hasattr(lib, "resolve_position"):
+        _bad("this simulation library does not take {u, v, w} positions")
+    try:
+        p = lib.normalize("ext_position", v)
+        if not isinstance(p, dict):
+            _bad(f"ext_position must be a preset id or a {{u, v, w, aim}} object; got {v!r}")
+        lib.resolve_position(index, p)
+    except ValueError as e:
+        _bad(str(e) if str(e).startswith("ext_position") else f"ext_position: {e}")
+    return p
 
 
 # ---------------------------------------------------------------- API routes
