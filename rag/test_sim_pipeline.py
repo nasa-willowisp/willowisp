@@ -218,7 +218,7 @@ def test_second_press_removes_and_empty_chat_greets():
     ga = (STATIC / "mir_goal_a.js").read_text()
     assert "if (activeId === id) {" in ga and "ext: null" in ga and "In Setup ✓" in ga and "onClear:" in ga
     main = (STATIC / "mir_main.js").read_text()
-    assert "window.MirGoalA.onClear(" in main and 'examples: ["How should I design my fire extinguisher?"' in main   # a greeting line, the demo question first
+    assert "window.MirGoalA.onClear(" in main and "examples:" not in main   # a greeting line only, no example questions
     qa = (STATIC / "mir_qa.js").read_text()
     assert 'hi.className = "mqa-hi"' in qa and "opts.examples" in qa and 'thread.querySelector(".mqa-hi")' in qa
     assert "welcome: opts.welcome, examples: opts.examples" in (STATIC / "sim_shell.js").read_text()
