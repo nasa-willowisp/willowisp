@@ -80,6 +80,7 @@ import time
 import logging
 from collections import defaultdict, deque
 from pathlib import Path
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -879,12 +880,28 @@ def _local_next(n: str | None) -> str:
     return n
 
 
+def _next_with_q(nxt: str | None, q: str | None) -> str | None:
+    """next=<url> with a separate q=<question> folded into it, unless next already carries a q.
+    The Start tile sends the question inside next; this carries one given beside it."""
+    q = (q or "").strip()
+    if not q or not nxt or "q" in parse_qs(urlsplit(nxt).query):
+        return nxt
+    return nxt + ("&" if "?" in nxt else "?") + "q=" + quote(q, safe="")
+
+
 @router.get("/mir/flyin")
 def mir_flyin(request: Request):
+    nxt = request.query_params.get("next") or "/mir/main"
+    merged = _next_with_q(nxt, request.query_params.get("q"))
     p = flyin_path()
     if p is None:
-        return RedirectResponse(_local_next(request.query_params.get("next")), status_code=307,
-                                headers=NO_CACHE)
+        return RedirectResponse(_local_next(merged), status_code=307, headers=NO_CACHE)
+    if merged != nxt and _local_next(merged) == merged:
+        # the fly-in page only reads next: put q inside it, drop the loose q
+        pairs = [(k, merged if k == "next" else v) for k, v in request.query_params.multi_items() if k != "q"]
+        if not any(k == "next" for k, _ in pairs):
+            pairs.append(("next", merged))
+        return RedirectResponse("/mir/flyin?" + urlencode(pairs, quote_via=quote), status_code=307, headers=NO_CACHE)
     return _html(p)
 
 

@@ -107,3 +107,33 @@ def test_tile_url_with_autoplay_serves_or_falls_back(env):
     mp.setenv("WILLOWISP_FLYIN", str(f))
     r = _client().get(url, follow_redirects=False)
     assert r.status_code == 200 and "flyin" in r.text
+
+
+def test_flyin_fallback_carries_q_beside_next(env):
+    r = _client().get("/mir/flyin?autoplay=1&clean=1&next=/mir/main&q=fire%20in%20Kvant", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main?q=fire%20in%20Kvant"
+
+
+def test_flyin_q_beside_next_joins_existing_query(env):
+    r = _client().get("/mir/flyin", params={"next": "/mir/main?s=abc", "q": "a&b"}, follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main?s=abc&q=a%26b"
+
+
+def test_flyin_q_inside_next_wins_over_q_beside_it(env):
+    r = _client().get("/mir/flyin", params={"next": "/mir/main?q=one", "q": "two"}, follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main?q=one"
+
+
+def test_flyin_page_gets_q_inside_next(env):
+    tmp, mp = env
+    f = tmp / "mir_fire_flyin.html"
+    f.write_text(PAGE)
+    mp.setenv("WILLOWISP_FLYIN", str(f))
+    r = _client().get("/mir/flyin?autoplay=1&clean=1&next=/mir/main&q=fire", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == "/mir/flyin?autoplay=1&clean=1&next=%2Fmir%2Fmain%3Fq%3Dfire"
+
+
+def test_flyin_empty_q_is_ignored(env):
+    r = _client().get("/mir/flyin?next=/mir/main&q=%20", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main"

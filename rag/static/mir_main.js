@@ -30,7 +30,7 @@
       <span class="lab">Extinguisher</span><span class="mm-chips" id="devices" role="group" aria-label="Extinguisher position"></span>
       <span class="fixed">fan on &middot; CO&#8322; ${FIXED.ext_flow_l_s} L/s &middot; ${FIXED.hrr_kw} kW &middot; ${FIXED.discharge_start_s} s</span>
     </section>
-    <section class="sim-plot panel" id="runPlot" aria-label="Heat release"></section>`;
+    <section class="sim-plot panel" id="runPlot" aria-label="Plot"></section>`;
   const $ = (id) => document.getElementById(id);
   const chips = $("devices"), head = $("runHead"), plot = $("runPlot");
   const settingText = (s) => (s.devices.ext ? s.devices.ext.position : "No extinguisher");
@@ -101,7 +101,8 @@
     const s = SimState.get();
     if (s.run && viewing && viewing.id === s.run) {
       const e = SimState.saved().find((x) => x.run.id === s.run);
-      return (e ? "EXP" + e.n : viewing.label) + " · " + (viewing.ext ? viewing.ext.position : "none");
+      // the run's own label already names its position, so it stands alone when the run is not saved
+      return e ? "EXP" + e.n + " · " + (viewing.ext ? viewing.ext.position : "none") : viewing.label;
     }
     const x = s.devices.ext;
     return x ? `${x.position} · CO₂ ${x.flow_l_s} L/s · fan ${s.devices.fan_on ? "on" : "off"}` : "No extinguisher";
