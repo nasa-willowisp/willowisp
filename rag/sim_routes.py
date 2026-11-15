@@ -711,6 +711,12 @@ def mir_doe(request: Request):
     return _page_or_404(request, PAGES["doe"])
 
 
+@router.get("/mir/dashboard")
+def mir_dashboard(request: Request):
+    """Sim + Dashboard: the sweep's best runs beside the PSI tests behind them (same URL params as DoE)."""
+    return _page_or_404(request, "mir_dashboard.html")
+
+
 def _page_or_404(request: Request, name):
     path = STATIC_DIR / name
     if path.is_file():
