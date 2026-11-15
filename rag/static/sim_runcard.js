@@ -51,15 +51,15 @@
   }
   function fields(run, control, opts) {
     const p = run.params || {}, ext = p.ext, cp = control && control.id !== run.id ? control.params || null : null;
-    // two lines: the run and its extinguisher, then the cabin and the fire
+    // two lines: the run and its extinguisher, then its timing, the cabin and the fire
     const line1 = [
       field("Experiment name", nameOf(run, opts)),
       field("Extinguisher position", positionText(run, opts)),
       field("Agent", ext ? AGENT[ext.agent] || ext.agent || DASH : "none"),
       field("Flow", ext && fin(ext.flow_l_s) ? ext.flow_l_s + " L/s" : DASH),
-      field("Discharge start", ext && fin(ext.start_s) ? ext.start_s + " s" : DASH),
     ];
     const rows = [
+      field("Discharge start", ext && fin(ext.start_s) ? ext.start_s + " s" : DASH),
       field("Fan", p.fan_on === false ? "off" : "on"),
       field("Core hatch", hatchText(p.core_hatch)),
     ];

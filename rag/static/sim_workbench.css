@@ -27,7 +27,7 @@
 .sw-res[open] > .sw-tiles { margin-top: 4px; }
 .sw-fields-grid { display: grid; gap: 3px; }
 /* two lines of labelled values (the run and its extinguisher; the cabin and the fire), wrapping only on a narrow pane */
-.sw-fl { display: flex; flex-wrap: wrap; gap: 2px 18px; min-width: 0; }
+.sw-fl { display: flex; flex-wrap: wrap; gap: 2px 16px; min-width: 0; }
 .sw-f { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 1px 0; }
 .sw-f .k { flex: none; font-size: 11.5px; color: var(--muted); }
 .sw-f .v { min-width: 0; font: 600 12.5px/1.4 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
