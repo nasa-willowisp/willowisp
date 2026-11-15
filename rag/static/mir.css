@@ -13,18 +13,18 @@
    Scoped to the page, so dialogs and bars added inside or beside the shell inherit it; other pages keep ww.css.
    Plan names: --bg, --paper (= --panel), --ink, --muted, --line, --soft, --ember (= --accent, --fire), --o2 (= --agent). */
 html:has(> body > .sim-shell) {   /* on the root, so scripts reading documentElement's tokens (Plotly in mir_doe.js) get them too */
-  color-scheme: light;
-  --bg: #f3f5f6; --paper: #ffffff; --panel: #ffffff; --soft: #e6ebee; --sunk: #f3f5f6;
-  --ink: #18222b; --ink-2: #3a4651; --muted: #5a6873; --faint: #8b98a2;
-  --line: #c9d2d8; --line-2: #c9d2d8; --grid: #e6ebee;
-  --ember: #c8501e; --ember-soft: #f6e1d6;
-  --accent: #c8501e; --accent-soft: #f6e1d6; --accent-line: #e2a98f;
-  --fire: #c8501e; --fire-soft: #f6e1d6; --fire-line: #e2a98f;
-  --o2: #2a64a0; --o2-soft: #dce8f4;
-  --agent: #2a64a0; --agent-soft: #dce8f4; --agent-line: #9fbcdc;
-  --ok: #2e7d5b; --ok-soft: #ddefe6; --warn: #a66a00; --warn-soft: #f5e9cf; --reduced: #a66a00;
-  --series-1: #2a64a0; --series-2: #c8501e; --series-3: #2e7d5b; --neutral: #5a6873;
-  --viewer-bg: #e6ebee;                                            /* the 3D scene (sim_viewer.js passes it as ?bg=) */
+  color-scheme: dark;   /* the sim screens are black (owner's request, 2026-11-15): page, panels, chat and the 3D scene */
+  --bg: #050608; --paper: #101217; --panel: #101217; --soft: #1b1e25; --sunk: #0b0d11;
+  --ink: #eceef2; --ink-2: #c6cad3; --muted: #8b919e; --faint: #5e6470;
+  --line: #242832; --line-2: #2e333e; --grid: #1c2028;
+  --ember: #ff8a4c; --ember-soft: #351a0d;
+  --accent: #ff8a4c; --accent-soft: #351a0d; --accent-line: #6b3519;
+  --fire: #ff7a3d; --fire-soft: #3a1d10; --fire-line: #6b3218;
+  --o2: #5cb4ff; --o2-soft: #0f2639;
+  --agent: #5cc8ff; --agent-soft: #10283a; --agent-line: #1f4a66;
+  --ok: #4cd08a; --ok-soft: #0f2a1c; --warn: #ffc65c; --warn-soft: #33280f; --reduced: #ffc65c;
+  --series-1: #5cb4ff; --series-2: #ff7a3d; --series-3: #4cd08a; --neutral: #8b919e;
+  --viewer-bg: #050608;                                            /* the 3D scene (sim_viewer.js passes it as ?bg=) */
   --shadow: none;
   --radius: 8px; --r-ctl: 6px;
   --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
@@ -40,7 +40,7 @@ body:has(> .sim-shell) :focus-visible { outline: 2px solid var(--o2); outline-of
 body:has(> .sim-shell) .mir-btn { background: var(--paper); border-color: var(--line); }
 body:has(> .sim-shell) .mir-btn:hover:not([disabled]) { border-color: var(--muted); }
 body:has(> .sim-shell) .mir-btn.primary, body:has(> .sim-shell) .mir-btn.fire { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-body:has(> .sim-shell) .mir-btn.primary:hover:not([disabled]), body:has(> .sim-shell) .mir-btn.fire:hover:not([disabled]) { background: #2c3a46; border-color: #2c3a46; }
+body:has(> .sim-shell) .mir-btn.primary:hover:not([disabled]), body:has(> .sim-shell) .mir-btn.fire:hover:not([disabled]) { background: var(--ink-2); border-color: var(--ink-2); }
 body:has(> .sim-shell) .mir-chip { border-color: var(--line); color: var(--ink-2); }
 body:has(> .sim-shell) .mir-chip[aria-pressed="true"], body:has(> .sim-shell) .mir-chip.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 body:has(> .sim-shell) .mir-chip.agent[aria-pressed="true"] { background: var(--o2); border-color: var(--o2); color: var(--paper); }
@@ -178,7 +178,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-runbox { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .sim-runbox .mir-btn.fire { height: 34px; padding: 0 12px; justify-content: center; width: 100%; border-radius: var(--r-ctl, 6px);
   background: var(--ink); border-color: var(--ink); color: var(--paper); font: 600 13px/1 var(--mono); letter-spacing: .02em; }
-.sim-runbox .mir-btn.fire:hover:not([disabled]) { background: #2c3a46; border-color: #2c3a46; }
+.sim-runbox .mir-btn.fire:hover:not([disabled]) { background: var(--ink-2); border-color: var(--ink-2); }
 .sim-runbox .mir-btn.fire:active:not([disabled]) { transform: translateY(1px); }
 .sim-mode { display: flex; flex-direction: column; gap: 4px; font: 500 11.5px/1.4 var(--mono); color: var(--ink-2); }
 .sim-mode label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
@@ -216,7 +216,7 @@ body:has(> .sim-shell) { margin: 0; }
   background: var(--paper); color: var(--ink-2); font: 500 14px/1 var(--mono); cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
 .sim-rail-btn:hover { border-color: var(--muted); color: var(--ink); }
 .sim-rail-btn.run { background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 11px; }
-.sim-rail-btn.run:hover { background: #2c3a46; border-color: #2c3a46; color: var(--paper); }
+.sim-rail-btn.run:hover { background: var(--ink-2); border-color: var(--ink-2); color: var(--paper); }
 .sim-rail-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 .sim-rail-btn.sim-unfold { height: 22px; margin-bottom: 2px; border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
 .sim-rail-btn.sim-unfold:hover { background: var(--sunk); color: var(--ink); }
@@ -343,7 +343,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-chat .mqa-ans strong { font-weight: 600; }
 .sim-chat .mqa-cite { border-radius: 999px; padding: 0 6px; }
 .sim-chat .mqa-explore { border-radius: var(--r-ctl, 6px); border-color: var(--ink); background: var(--ink); color: var(--paper); font: 600 12px/1.5 var(--mono); padding: 5px 12px; }
-.sim-chat .mqa-explore:hover { background: #2c3a46; border-color: #2c3a46; }
+.sim-chat .mqa-explore:hover { background: var(--ink-2); border-color: var(--ink-2); }
 .sim-chat .mqa-err { border-left: 2px solid var(--warn); padding: 2px 0 2px 10px; font-size: 13px; }
 .sim-chat .mqa-foot { padding: 10px 14px 14px; gap: 8px; }
 .sim-chat .mqa-ctx { font-size: 11px; color: var(--ink-2); }
@@ -353,7 +353,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-chat .mqa-form textarea { font: 400 13px/1.45 var(--mono); }
 .sim-chat .mqa-form textarea::placeholder { color: var(--faint); }
 .sim-chat .mqa-btn { background: var(--ink); border-color: var(--ink); color: var(--paper); width: 30px; height: 30px; }
-.sim-chat .mqa-btn:hover { background: #2c3a46; border-color: #2c3a46; }
+.sim-chat .mqa-btn:hover { background: var(--ink-2); border-color: var(--ink-2); }
 .sim-chat .mqa-btn:disabled { opacity: .4; }
 
 @media (max-width: 960px) {   /* chat drops under the centre; the page scrolls */

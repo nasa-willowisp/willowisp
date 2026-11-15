@@ -23,6 +23,7 @@ import logging
 import math
 import re
 import queue
+from functools import lru_cache
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from . import chat, config, goal_a, sim_candidates, sim_routes as SR, tower
@@ -189,6 +190,82 @@ def question_is_on_fire(q: str) -> bool:
     return bool(FIRE_WORDS.search(q or ""))
 
 
+# ---------------------------------------------------------------- Lab links on chart points (a click opens the test's replay)
+
+def _norm(t) -> str:
+    t = str(t if t is not None else "")
+    if re.fullmatch(r"\d+\.0", t):
+        t = t[:-2]
+    return re.sub(r"\W", "", t).upper()
+
+
+@lru_cache(maxsize=1)
+def lab_index() -> dict:
+    """{accession: (lab dataset key, {normalised alias: lab test id})} for the Lab datasets that animate a test (/play)."""
+    root = config.ROOT / "graph"
+    try:
+        js = (root / "datasets.js").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    starts = [(m.start(), m.group(1)) for m in re.finditer(r'(?:^\s*"|D\[")(psi-\d+|saffire)"', js, re.M)]
+    out = {}
+    for i, (pos, key) in enumerate(starts):
+        blk = js[pos: starts[i + 1][0] if i + 1 < len(starts) else len(js)]
+        acc, diag = re.search(r'\bid: "([^"]+)"', blk), re.search(r'diagram: "([a-z_]+)"', blk)
+        if not acc or not diag:
+            continue
+        try:
+            ids = [t["id"] for t in json.loads((root / "data" / f"{key}.json").read_text(encoding="utf-8"))["tests"] if t.get("id")]
+        except (OSError, ValueError, KeyError):
+            continue
+        alias = {_norm(t): t for t in ids}
+        if key == "psi-69":   # FLEX: the tables number tests FLEX-001 / 1; the Lab uses the run identifier
+            import csv
+            try:
+                with open(config.ROOT / "data_preprocessed" / "psi-69_preprocess.csv", encoding="utf-8-sig", newline="") as f:
+                    for r in csv.DictReader(f):
+                        if r.get("test_id") in alias.values() and r.get("flex_no"):
+                            alias[_norm(r["flex_no"])] = r["test_id"]
+                            num = re.sub(r"\D", "", r["flex_no"]).lstrip("0")
+                            if num:
+                                alias.setdefault(num, r["test_id"])
+            except OSError:
+                pass
+        for a in acc.group(1).replace("PSI-", "").split("/"):
+            out[f"PSI-{a}"] = (key, alias)
+    return out
+
+
+def _lab(acc, test):
+    hit = lab_index().get(str(acc or ""))
+    if not hit:
+        return None
+    t = hit[1].get(_norm(test))
+    return {"d": hit[0], "t": t} if t else None
+
+
+def add_lab_links(spec):
+    """Each point of a chart spec gets "lab": {d, t} (the Lab dataset and test id /play animates) when the Lab has it."""
+    if not isinstance(spec, dict):
+        return spec
+    t = spec.get("type")
+    if t == "flammability_map":
+        for p in spec.get("points") or []:
+            p["lab"] = _lab("PSI-25", p.get("test"))
+    elif t == "evidence_map":
+        for p in spec.get("points") or []:
+            p["lab"] = _lab(p.get("inv"), p.get("test"))
+    elif t == "conditions_map":
+        for p in spec.get("tests") or []:
+            p["lab"] = _lab(p.get("investigation"), p.get("test_id"))
+    elif t == "conditions_3d":
+        for p in spec.get("points") or []:
+            p["lab"] = _lab(spec.get("investigation"), p.get("id"))
+    elif t == "answer_path" and spec.get("evidence"):
+        add_lab_links(spec["evidence"])
+    return spec
+
+
 # ---------------------------------------------------------------- the final agent
 
 def _final_tool() -> dict:
@@ -202,7 +279,7 @@ def _final_tool() -> dict:
                              "required": ["on_topic", "summary", "answer", "candidate_question", "candidates", "show_graph", "show_dag"],
                              "properties": {
                                  "on_topic": {"type": "boolean", "description": "False when the question is not about fire, combustion or spacecraft safety"},
-                                 "summary": {"type": "string", "description": "At most TWO short sentences, at most 30 words in all, one line of plain text (no bullets), e.g. 'PSI has no test of this exact case, but BASS and FLEX point to ...'; may **bold** one key fact"},
+                                 "summary": {"type": "string", "description": "At most TWO short sentences, at most 30 words, one line, positive: e.g. 'No exact match in PSI, but nearby BASS and FLEX tests point to these candidates ...'; may **bold** one key fact"},
                                  "answer": {"type": "string", "description": "The researcher's answer, formatted for reading (same content and citations)"},
                                  "candidate_question": {"type": "boolean"},
                                  "candidates": {"type": "array", "maxItems": sim_candidates.MAX_CANDS, "items": point},
@@ -222,8 +299,10 @@ def _final_system(index) -> str:
         "that this assistant answers from NASA's PSI combustion data, leave everything else empty and show nothing.\n"
         "- Answer from the PSI data only. Never quote simulation results, run ids (R08, ext360 ...), KPIs or preset ids (P1-P7). "
         "When PSI has no number for something, say so.\n"
-        "- summary: at most two SHORT sentences (30 words in all, no bullets, no line breaks) that answer directly, e.g. \"PSI has no test of this exact case, "
-        "but BASS and FLEX point to a gentle CO2 flow beside the candle.\" Details go in the answer, not the summary.\n"
+        "- summary: at most two SHORT sentences (30 words in all, no bullets, no line breaks), positive and useful: lead with what PSI "
+        "DOES offer. When no test matches exactly, say so briefly and turn to the nearby evidence, e.g. \"No exact match in PSI, "
+        "but nearby BASS and FLEX tests point to these candidates: a gentle CO2 flow beside the candle.\" Never open with a "
+        "warning or a list of what is missing. Details go in the answer, not the summary.\n"
         "- answer: the RESEARCHER'S answer, made easy to read, not rewritten: keep every sentence's content, number, caveat and "
         "citation [n] exactly; **bold** the key numbers, gases, places and study names; at most two ==highlights== on the "
         "takeaways; break long paragraphs into short ones or bullets. Add no facts, numbers or citations. It is shown last, "
@@ -391,5 +470,6 @@ def run(client, model, question, hits, goal, search, connect, source_card):
         note = "The final step could not run; this is the researcher's answer as written."
         out = {"on_topic": True, "summary": (path or {}).get("bottom_line") or "", "answer": ans["text"], "graph": graph, "path": path,
                "candidates": _place_all(index, sim_candidates._cards_in(ans["cards"], index))}
+    add_lab_links(out["graph"]); add_lab_links(out["path"])
     out.update(candidate_question=bool(out["candidates"]), sources=sources if out["on_topic"] else [], note=note, mock=mock)
     yield "final", out

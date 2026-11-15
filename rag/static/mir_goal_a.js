@@ -63,7 +63,21 @@
 .fx-box{border:1px solid var(--line-2);border-radius:10px;padding:10px 12px;background:var(--panel);min-width:0;overflow:hidden}
 .fx-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}.fx-h b{font-size:13px}.fx-h span{font:11px var(--mono);color:var(--muted)}
 .fx-plot{min-height:200px}
-.fx-dag .path{font-size:12.5px}`;
+.fx-dag .path{font-size:12.5px}
+dialog.rp{width:min(760px,94vw);height:min(620px,90vh);padding:0;border:1px solid var(--line-2);border-radius:12px;background:var(--panel);color:var(--ink);flex-direction:column;overflow:hidden}
+dialog.rp[open]{display:flex;animation:rp-in .18s ease-out}
+dialog.rp::backdrop{background:rgba(0,0,0,.6)}
+@keyframes rp-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+.rp-h{display:flex;align-items:baseline;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}.rp-h b{font-size:14px}
+.rp-sub{font:12px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.rp-x{background:none;border:0;color:var(--muted);font-size:20px;cursor:pointer;line-height:1}.rp-x:hover{color:var(--ink)}
+.rp-body{flex:1;min-height:0;position:relative}.rp-f{width:100%;height:100%;border:0;display:block;background:var(--panel)}
+.rp-miss{padding:40px;text-align:center;color:var(--muted)}
+.rp-foot{display:flex;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);flex-wrap:wrap}
+.rp-tests{display:flex;gap:4px;flex-wrap:wrap;align-items:center;flex:1;font:11px var(--mono);color:var(--muted)}
+.rp-tests button{border:1px solid var(--line-2);background:transparent;color:var(--ink-2);border-radius:999px;padding:1px 8px;font:11px var(--mono);cursor:pointer}
+.rp-tests button.on{border-color:var(--accent);color:var(--accent)}
+.rp-lab{border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--ink);border-radius:7px;padding:5px 11px;font:600 12px var(--sans);cursor:pointer}`;
   function style() {
     if (document.getElementById("ga-style")) return;
     const st = document.createElement("style"); st.id = "ga-style"; st.textContent = CSS; document.head.appendChild(st);
@@ -213,18 +227,7 @@
     if (f.graph) drawGraph(host, f.graph, f.candidates || []);
     if (f.path) drawDag(host, f.path);
   }
-  // the candidates on the chart, where their setup gives a value: a labelled star each, over the PSI tests
-  function markCandidates(el, cands) {
-    const pts = cands.filter((c) => c.graph && isFinite(c.graph.x) && isFinite(c.graph.y));
-    if (!pts.length || !window.Plotly) return;
-    const plot = el.classList.contains("js-plotly-plot") ? el : el.querySelector(".js-plotly-plot");
-    if (!plot || (plot.data || []).some((t) => t.type === "scatter3d")) return;
-    const col = getComputedStyle(document.documentElement).getPropertyValue("--fire").trim() || "red";
-    Plotly.addTraces(plot, { type: "scatter", mode: "markers+text", name: "Candidates", x: pts.map((c) => c.graph.x), y: pts.map((c) => c.graph.y),
-      text: pts.map((c) => c.id), textposition: "top center", textfont: { size: 12, color: col },
-      marker: { symbol: "star", size: 15, color: col, line: { width: 1, color: "white" } },
-      customdata: pts.map((c) => [c.name, c.graph.basis || ""]), hovertemplate: "<b>%{text} · %{customdata[0]}</b><br>%{customdata[1]}<extra></extra>" });
-  }
+
   const plotly = () => (window.Plotly ? Promise.resolve(window.Plotly) : Promise.reject(new Error("chart library did not load")));
   function figure(host, title, meta) {
     const box = document.createElement("div"); box.className = "fx-box";
@@ -233,19 +236,116 @@
     host.appendChild(box);
     return box.querySelector(".fx-plot");
   }
+  // ---------------------------------------------------------------- the chat's charts
+  // One renderer for every chart the assistant draws: tests at the same spot with the same outcome become one bubble
+  // (sized by how many), a few clear colours, candidates as stars, and a click opens the test's Lab replay (/play).
+  const tok = (n, d) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || d;
+  const FLAM = { burning: ["kept burning", "--fire"], quenched_below: ["went out (lower flow)", "--o2"], extinguished: ["went out", "--o2"],
+    blowoff: ["blown out", "--warn"], no_sustained_flame: ["no flame", "--muted"] };
+  const OUTC = { burned: ["kept burning", "--fire"], out: ["went out", "--o2"], none: ["no flame", "--muted"], other: ["ending not recorded", "--faint"] };
+  const PALETTE = ["--o2", "--fire", "--ok", "--warn", "--accent", "--muted"];
+  // a chart spec -> {x, y titles, ylog, points [{x, y, cls, name, tip, lab}], classes [[cls, label, token]]}
+  function unify(g) {
+    if (g.type === "flammability_map") return { x: "Air speed past the flame, cm/s", y: "O₂, %",
+      pts: (g.points || []).map((p) => ({ x: p.air_speed_cm_s, y: p.o2_pct, cls: p.state, name: `BASS-II ${p.test}`, tip: p.sample_label || "", lab: p.lab })),
+      classes: Object.keys(FLAM).map((k) => [k, FLAM[k][0], FLAM[k][1]]) };
+    if (g.type === "evidence_map") return { x: "O₂ around the flame, %", y: "Pressure, kPa", ylog: true,
+      pts: (g.points || []).filter((p) => p.p > 0).map((p) => ({ x: p.o2, y: p.p, cls: p.out, name: `${p.acronym} ${p.test}`, tip: [p.fuel, p.outcome].filter(Boolean).join(" · "), lab: p.lab })),
+      classes: Object.keys(OUTC).map((k) => [k, OUTC[k][0], OUTC[k][1]]) };
+    if (g.type === "conditions_map") {
+      const ph = [...new Set((g.tests || []).map((t) => t.fuel_phase || "unknown"))];
+      return { x: "O₂, %", y: "Pressure, kPa", ylog: true,
+        pts: (g.tests || []).filter((t) => t.o2_pct != null && t.pressure_kpa > 0).map((t) => ({ x: t.o2_pct, y: t.pressure_kpa, cls: t.fuel_phase || "unknown", name: `${t.acronym} ${t.test_id}`, tip: [t.fuel, t.outcome].filter(Boolean).join(" · "), lab: t.lab })),
+        classes: ph.map((k, i) => [k, k + " fuel", PALETTE[i % PALETTE.length]]) };
+    }
+    if (g.type === "conditions_3d" && g.axes && !g.axes.z) {
+      const cs = [...new Set((g.points || []).map((p) => (p.c == null ? "—" : String(p.c))))].slice(0, 6);
+      const ax = (a) => g.axes[a].title + (g.axes[a].unit ? ", " + g.axes[a].unit : "");
+      return { x: ax("x"), y: ax("y"),
+        pts: (g.points || []).map((p) => ({ x: p.x, y: p.y, cls: p.c == null ? "—" : String(p.c), name: `${g.acronym} ${p.id}`, tip: p.tip || "", lab: p.lab })),
+        classes: cs.map((k, i) => [k, k, PALETTE[i % PALETTE.length]]) };
+    }
+    return null;
+  }
+  function bubbles(pts) {   // tests at the same rounded spot and outcome -> one bubble
+    const m = new Map();
+    for (const p of pts) {
+      if (!isFinite(p.x) || !isFinite(p.y)) continue;
+      const k = `${p.cls}|${+(+p.x).toPrecision(3)}|${+(+p.y).toPrecision(3)}`;
+      if (!m.has(k)) m.set(k, { x: +p.x, y: +p.y, cls: p.cls, tests: [] });
+      m.get(k).tests.push(p);
+    }
+    return [...m.values()];
+  }
+  function drawChart(el, g, cands, height) {
+    const u = unify(g);
+    if (!u || !window.Plotly) return false;
+    const ink = tok("--ink-2", "#ccc"), grid = tok("--grid", "#222"), panel = tok("--panel", "#111");
+    const bs = bubbles(u.pts), traces = [];
+    for (const [cls, label, t] of u.classes) {
+      const b = bs.filter((x) => x.cls === cls);
+      if (!b.length) continue;
+      const c = tok(t, "#888"), n = b.reduce((a, x) => a + x.tests.length, 0);
+      traces.push({ type: "scatter", mode: "markers", name: `${label} (${n})`, x: b.map((x) => x.x), y: b.map((x) => x.y),
+        marker: { size: b.map((x) => Math.min(24, 6 + 3.2 * Math.sqrt(x.tests.length))), color: c, opacity: 0.78, line: { width: 1, color: panel } },
+        customdata: b.map((x) => x.tests), text: b.map((x) => x.tests.length > 1 ? `${x.tests.length} tests` : x.tests[0].name + (x.tests[0].tip ? "<br>" + esc(x.tests[0].tip) : "")),
+        hovertemplate: `%{text}<br>${esc(label)}<br><i>click to replay</i><extra></extra>` });
+    }
+    const st = (cands || []).filter((c) => c.graph && isFinite(c.graph.x) && isFinite(c.graph.y));
+    if (st.length) {
+      const fire = tok("--fire", "#f60");
+      traces.push({ type: "scatter", mode: "markers+text", name: "candidates", x: st.map((c) => c.graph.x), y: st.map((c) => c.graph.y),
+        text: st.map((c) => c.id), textposition: "top center", textfont: { size: 11, color: fire },
+        marker: { symbol: "star", size: 14, color: fire, line: { width: 1, color: panel } }, customdata: st.map(() => null),
+        hovertext: st.map((c) => `<b>${esc(c.id)} · ${esc(c.name)}</b><br>${esc(c.graph.basis || "")}`), hoverinfo: "text" });
+    }
+    const axis = { gridcolor: grid, zerolinecolor: grid, linecolor: grid, tickfont: { size: 10.5, color: ink }, titlefont: { size: 11.5, color: ink }, automargin: true };
+    const lay = { height: height || 300, margin: { l: 46, r: 8, t: 6, b: 40 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+      font: { family: "IBM Plex Sans, system-ui, sans-serif", color: ink, size: 11.5 }, hovermode: "closest",
+      hoverlabel: { bgcolor: panel, bordercolor: grid, font: { color: tok("--ink", "#fff"), size: 12 } },
+      legend: { orientation: "h", x: 0, y: -0.24, yanchor: "top", font: { size: 10.5, color: ink } },
+      xaxis: Object.assign({ title: { text: u.x } }, axis), yaxis: Object.assign({ title: { text: u.y }, type: u.ylog ? "log" : "linear" }, axis) };
+    lay.height += 30;
+    Plotly.react(el, traces, lay, { displayModeBar: false, responsive: true });
+    el.on("plotly_click", (ev) => { const pt = ev.points && ev.points[0]; if (pt && Array.isArray(pt.customdata)) replay(pt.customdata); });
+    return true;
+  }
+  // the replay popup: the Lab's animation of one test (/play), with the other tests of the bubble beside it
+  function replay(tests) {
+    style();
+    const list = tests.filter((x) => x.lab).concat(tests.filter((x) => !x.lab));
+    const dlg = document.createElement("dialog"); dlg.className = "rp";
+    dlg.innerHTML = `<div class="rp-h"><b></b><span class="rp-sub"></span><button type="button" class="rp-x" aria-label="Close">×</button></div>
+      <div class="rp-body"><iframe class="rp-f" title="Test replay"></iframe><div class="rp-miss" hidden>The Lab has no replay for this test.</div></div>
+      <div class="rp-foot"><div class="rp-tests"></div><button type="button" class="rp-lab">Open its dataset in the Lab ↗</button></div>`;
+    document.body.appendChild(dlg);
+    const $ = (c) => dlg.querySelector(c);
+    const show = (t) => {
+      $(".rp-h b").textContent = t.name; $(".rp-sub").textContent = t.tip || "";
+      const ok = !!t.lab;
+      $(".rp-f").hidden = !ok; $(".rp-miss").hidden = ok; $(".rp-lab").hidden = !ok;
+      if (ok) $(".rp-f").src = `/play?d=${encodeURIComponent(t.lab.d)}&t=${encodeURIComponent(t.lab.t)}`;
+      $(".rp-lab").onclick = () => { dlg.close(); if (window.SimLabTabs) SimLabTabs.open(t.lab.d, t.name); else window.open("/lab?d=" + encodeURIComponent(t.lab.d), "_blank", "noopener"); };
+      dlg.querySelectorAll(".rp-tests button").forEach((b) => b.classList.toggle("on", b.dataset.k === t.name));
+    };
+    if (list.length > 1) $(".rp-tests").innerHTML = `<span>${list.length} tests here:</span>` + list.slice(0, 24).map((t) => `<button type="button" data-k="${esc(t.name)}">${esc(t.name.split(" ").pop())}</button>`).join("");
+    dlg.querySelectorAll(".rp-tests button").forEach((b) => { b.onclick = () => show(list.find((t) => t.name === b.dataset.k)); });
+    const close = () => { dlg.close(); dlg.remove(); };
+    $(".rp-x").onclick = close; dlg.addEventListener("close", () => dlg.remove());
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); });
+    show(list[0]);
+    dlg.showModal();
+  }
   function drawGraph(host, g, cands) {
-    if (!window.WW) return;
+    if (!window.WW && !unify(g)) return;
     const n = (g.points || g.tests || g.rows || []).length, marked = (cands || []).filter((c) => c.graph).length;
-    const el = figure(host, g.title || "PSI test data", `${g.acronym ? g.acronym + " · " : ""}${n} tests` + (marked ? ` · ★ = candidates (${marked})` : ""));
+    const el = figure(host, g.title || "PSI test data", `${g.acronym ? g.acronym + " · " : ""}${n} tests · click a bubble to replay` + (marked ? ` · ★ candidates` : ""));
     plotly().then(() => {
+      if (drawChart(el, g, cands, 300)) return;
       if (g.type === "conditions_3d") return WW.experimentChart(el, g, { height: 280 });
-      if (g.type === "evidence_map") return WW.evidenceMap(el, g, { height: 300, compact: true });
-      if (g.type === "flammability_map") return WW.flammabilityMap(el, g.points, { height: 300, highlight_o2: g.highlight_o2 });
-      if (g.type === "conditions_map") return WW.conditionsMap(el, g.tests, { height: 300 });
       if (g.type === "o2_limits") return WW.o2Limits(el, g.rows, { highlight_o2: g.highlight_o2 });
       el.textContent = "This chart type cannot be drawn here.";
-    }).then(() => { try { markCandidates(el, cands || []); } catch (e) { console.error(e); } })
-      .catch((e) => { el.textContent = e.message; });
+    }).catch((e) => { el.textContent = e.message; });
   }
   // a PSI study clicked in the diagram: its Lab dataset in a tab beside Main (mir_main.js: SimLabTabs), else its page
   function openStudy(u) {
@@ -262,8 +362,8 @@
     try { WWPath.answerPath(box.lastElementChild, p, { vertical: true, onCite: () => {}, onStudy: openStudy }); } catch (e) { box.remove(); return; }
     const ev = p.evidence;
     if (ev && ev.points && ev.points.length && window.WW) {
-      const el = figure(host, "The tests behind it", `${ev.points.length} tests from ${ev.groups.length} experiment${ev.groups.length > 1 ? "s" : ""} · ringed = used`);
-      plotly().then(() => WW.evidenceMap(el, ev, { height: 300, compact: true })).catch(() => {});
+      const el = figure(host, "The tests behind it", `${ev.points.length} tests from ${ev.groups.length} experiment${ev.groups.length > 1 ? "s" : ""} · click a bubble to replay`);
+      plotly().then(() => { if (!drawChart(el, Object.assign({ type: "evidence_map" }, ev), [], 280)) WW.evidenceMap(el, ev, { height: 300, compact: true }); }).catch(() => {});
     }
   }
 

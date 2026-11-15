@@ -106,7 +106,8 @@ def test_page_wiring():
     assert "pipeline: !!window.MirGoalA" in main and "window.MirGoalA.drawFinal(host, f)" in main
     ga = (STATIC / "mir_goal_a.js").read_text()
     assert "WWPath.answerPath" in ga and "WW.experimentChart" in ga and "function drawFinal" in ga
-    assert "markCandidates(el, cands || [])" in ga and "onStudy: openStudy" in ga and "SimLabTabs.open(key" in ga
+    assert "drawChart(el, g, cands, 300)" in ga and "onStudy: openStudy" in ga and "SimLabTabs.open(key" in ga
+    assert "function bubbles(pts)" in ga and "function replay(tests)" in ga and "/play?d=" in ga
     assert "function logLine(msg)" in qa and "Worked for" in qa
     assert "window.SimLabTabs = " in main and 'sh.setView("lab")' in main
     assert "typeof opts.onStudy" in (STATIC / "path.js").read_text()
@@ -186,3 +187,28 @@ def test_summary_is_one_short_paragraph():
 def test_the_summary_box_is_not_an_answer_box():
     qa = (STATIC / "mir_qa.js").read_text()
     assert 'sum.className = "mqa-sum";' in qa and '"mqa-ans mqa-sum"' not in qa
+
+
+def test_chart_points_link_to_their_lab_replay():
+    from rag import chat, testdb
+    con = testdb.connect()
+    _, ev = chat.run_tool(con, "show_flammability_map", {"title": "t"})
+    g = P.add_lab_links(ev[0][1])
+    assert all(p["lab"] and p["lab"]["d"] == "psi-25" for p in g["points"])
+    _, ev = chat.run_tool(con, "show_evidence_map", {"title": "t", "selectors": [{"investigation": "FLEX"}]})
+    g = P.add_lab_links(ev[0][1])
+    linked = [p for p in g["points"] if p["lab"]]
+    assert len(linked) > 0.9 * len(g["points"]) and all(p["lab"]["d"] == "psi-69" and "_" in p["lab"]["t"] for p in linked)   # FLEX-001 -> 20CAL08_...
+    assert P._lab("PSI-999", "x") is None and P.add_lab_links(None) is None
+
+
+def test_summary_is_positive():
+    s = P._final_system({"geometry": {"candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y"}})
+    assert "No exact match in PSI, but nearby" in s and "Never open with a warning" in s
+
+
+def test_sim_pages_are_black():
+    css = (STATIC / "mir.css").read_text()
+    block = css[css.index("html:has(> body > .sim-shell) {"):]
+    block = block[:block.index("}")]
+    assert "color-scheme: dark" in block and "--bg: #050608" in block and "--viewer-bg: #050608" in block
