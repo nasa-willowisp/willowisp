@@ -276,8 +276,13 @@
   // Every report is kept on the server (data/answer_cache/reports); the left list shows the latest ones (GET /api/sim/reports).
   const repBox = document.createElement("div");
   repBox.className = "sim-report";
-  repBox.innerHTML = `<button type="button" class="sim-report-btn" id="reportBtn"><span>★</span> Final report</button>
-    <div class="sim-report-note" id="reportNote">Your finished runs, compared with NASA PSI flight data.</div>`;
+  // the three steps of a visit: ask first (the chat glows until then), run a setting, then the Final report button appears
+  repBox.innerHTML = `<ol class="sim-steps" id="simSteps" aria-label="How to use this page">
+      <li data-s="ask"><b>1</b><span>Ask the assistant first<small>right panel · it finds the PSI evidence and places candidates in 3D</small></span></li>
+      <li data-s="run"><b>2</b><span>Run a setting<small>a candidate, or your own change in Setup</small></span></li>
+      <li data-s="report"><b>3</b><span>Final report<small>appears once you have finished a run</small></span></li></ol>
+    <button type="button" class="sim-report-btn" id="reportBtn" hidden><span>★</span> Final report</button>
+    <div class="sim-report-note" id="reportNote" hidden></div>`;
   (sh.root.querySelector(".sim-left") || sh.root).appendChild(repBox);
   const repBtn = repBox.querySelector("#reportBtn"), repNote = repBox.querySelector("#reportNote");
   // the report covers the runs of this visit only: jobs created since the visit began (sessionStorage keeps the start
@@ -287,9 +292,26 @@
   try { const v = +sessionStorage.getItem(VISIT_KEY); if (v > 0) visitStart = v; else sessionStorage.setItem(VISIT_KEY, String(visitStart)); } catch (e) { /* this page load */ }
   const currentRuns = () => { const seen = new Set();
     return SimJobs.list().filter((j) => j.status === "done" && j.run && (j.created || 0) >= visitStart && !seen.has(j.run) && seen.add(j.run)).map((j) => ({ id: j.run, name: j.name })); };
-  const repHint = () => { const n = currentRuns().length;
-    repNote.className = "sim-report-note"; repNote.textContent = n ? `Covers the ${n} run${n > 1 ? "s" : ""} you finished in this visit.` : "Run a setting: the report covers the runs you finish in this visit."; };
-  SimJobs.on(() => { if (!repBtn.disabled) repHint(); });
+  const ASKED_KEY = "sim-visit-asked", qa = sh.chat || document.getElementById("qa");
+  let asked = false;
+  try { asked = sessionStorage.getItem(ASKED_KEY) === "1"; } catch (e) { /* this page load */ }
+  const badge = document.createElement("div");
+  badge.className = "sim-ask-badge"; badge.textContent = "Start here · ask a question first";
+  if (qa) qa.prepend(badge);
+  const repHint = () => {
+    if (!asked && qa && qa.querySelector(".mqa-q")) { asked = true; try { sessionStorage.setItem(ASKED_KEY, "1"); } catch (e) { /* memory */ } }
+    const n = currentRuns().length;
+    if (qa) qa.classList.toggle("sim-ask-first", !asked);
+    badge.hidden = asked;
+    const st = { ask: asked ? "done" : "now", run: n ? "done" : asked ? "now" : "next", report: n ? "now" : "next" };
+    repBox.querySelectorAll(".sim-steps li").forEach((li) => { li.className = st[li.dataset.s]; });
+    repBtn.hidden = !n;
+    if (repBtn.disabled) return;   // a report is being written: its note stays
+    repNote.hidden = !n;
+    repNote.className = "sim-report-note"; repNote.textContent = n ? `Covers the ${n} run${n > 1 ? "s" : ""} you finished in this visit.` : "";
+  };
+  SimJobs.on(() => repHint());
+  if (qa && window.MutationObserver) new MutationObserver(() => { if (!asked) repHint(); }).observe(qa, { childList: true, subtree: true });
   repHint();
   repBtn.addEventListener("click", async () => {
     const runs = currentRuns();
