@@ -1114,6 +1114,8 @@ def mount(app, page=None):
     app.include_router(router)
     from . import sim_candidates   # noqa: PLC0415  the chat answer's candidates (/api/sim/candidates); it imports this module
     app.include_router(sim_candidates.router)
+    from . import sim_result   # noqa: PLC0415  the Result window (/mir/result, /api/sim/result)
+    app.include_router(sim_result.router)
 
 
 # ---------------------------------------------------------------- standalone
