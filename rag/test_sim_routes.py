@@ -260,6 +260,108 @@ def test_bundle_sweep(bundle):
     assert any(m.get("ext_agent") == "He" for m in d["missing"])
 
 
+# ------------------------------------------------------------------ exact run (POST /api/sim/run)
+
+P3_PINNED = {"atmosphere": "cabin", "fan_on": True, "hrr_kw": 20, "ext_position": "P3",
+             "ext_agent": "CO2", "ext_flow_l_s": 20, "discharge_start_s": 60}
+NONE_PINNED = {"atmosphere": "cabin", "fan_on": True, "hrr_kw": 20, "ext_position": "none"}
+NOT_SIMULATED = {"status": "not_simulated", "match": None, "run": None}
+
+
+def _rewrite_index(client, index):
+    p = client.bundle / "index.json"
+    p.write_text(json.dumps(index))
+    st = p.stat()
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 9_000_000_000))
+
+
+@need_mock
+@need_lib
+def test_exact_run_mock_hit(empty_env):
+    r = empty_env.post("/api/sim/run", json=P3_PINNED)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["status"] == "done" and d["match"] == "exact" and d["mock"] is True
+    assert d["run"]["id"] == "ext_P3_CO2_q20" and "series" not in d["run"]
+    assert r.headers.get("x-sim-mock") == "1"
+
+
+@need_mock
+@need_lib
+def test_exact_run_mock_control(empty_env):
+    d = empty_env.post("/api/sim/run", json=NONE_PINNED).json()
+    assert d["status"] == "done" and d["run"]["id"] == "ext_control"
+
+
+@need_lib
+def test_exact_run_bundle_hit_and_control(bundle):
+    r = bundle.post("/api/sim/run", json=P3_PINNED)
+    assert r.status_code == 200 and r.json()["run"]["id"] == "ext_P3_CO2_q20"
+    assert r.json()["mock"] is False and "x-sim-mock" not in r.headers
+    assert bundle.post("/api/sim/run", json=NONE_PINNED).json()["run"]["id"] == "ext_control"
+
+
+@need_lib
+@pytest.mark.parametrize("change", [
+    {"ext_position": "P1"},          # the library has no P1 run
+    {"ext_agent": "N2"},
+    {"fan_on": False},
+    {"hrr_kw": 40},
+    {"atmosphere": "moon"},
+])
+def test_exact_run_not_cached(bundle, change):
+    r = bundle.post("/api/sim/run", json=dict(P3_PINNED, **change))
+    assert r.status_code == 200, r.text
+    assert {k: r.json()[k] for k in NOT_SIMULATED} == NOT_SIMULATED
+
+
+@need_lib
+def test_exact_run_pending_run_is_not_simulated(bundle):
+    pending = _run("ext_P1_CO2_q20", "extinguisher", ext=_ext("P1", "CO2", 20), status="pending")
+    _rewrite_index(bundle, dict(FAKE_INDEX, runs=FAKE_INDEX["runs"] + [pending]))
+    d = bundle.post("/api/sim/run", json=dict(P3_PINNED, ext_position="P1")).json()
+    assert {k: d[k] for k in NOT_SIMULATED} == NOT_SIMULATED
+
+
+@need_lib
+def test_exact_run_nothing_done(bundle):
+    runs = [dict(r, status="pending") for r in FAKE_INDEX["runs"]]
+    _rewrite_index(bundle, dict(FAKE_INDEX, runs=runs))
+    d = bundle.post("/api/sim/run", json=P3_PINNED).json()
+    assert {k: d[k] for k in NOT_SIMULATED} == NOT_SIMULATED
+
+
+@need_lib
+def test_exact_run_free_factors(bundle):
+    d = bundle.post("/api/sim/run", json={"ext_position": "p3"}).json()
+    assert d["status"] == "done" and d["run"]["id"] == "ext_P3_CO2_q20"
+    assert bundle.post("/api/sim/run", json={}).json()["run"]["id"] == "ext_control"
+
+
+def test_exact_run_mock_header_on_not_simulated(empty_env):
+    r = empty_env.post("/api/sim/run", json=dict(P3_PINNED, ext_agent="He", ext_flow_l_s=2,
+                                                 discharge_start_s=150, fan_on=False, hrr_kw=40))
+    assert r.status_code == 200 and r.headers.get("x-sim-mock") == "1"
+    assert r.json()["mock"] is True
+
+
+@pytest.mark.parametrize("body, needle", [
+    ({"colour": "red"}, "unknown"),
+    ({"ext_position": "P9"}, "ext_position"),
+    ({"fan_on": "maybe"}, "fan_on"),
+    ({"hrr_kw": "abc"}, "hrr_kw"),
+    ({"ext_flow_l_s": 0}, "ext_flow_l_s"),
+    ({"ext_agent": "Halon"}, "ext_agent"),
+    ({"atmosphere": "mars"}, "atmosphere"),
+    ([1, 2], "object"),
+    ("P3", "object"),
+])
+def test_exact_run_bad_body(bundle, body, needle):
+    r = bundle.post("/api/sim/run", json=body)
+    assert r.status_code == 400
+    assert needle in r.json()["detail"]
+
+
 def test_viewer_redirect(bundle):
     r = bundle.get("/mir/viewer", follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == "/mir/viewer/"
