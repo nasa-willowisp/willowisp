@@ -31,6 +31,9 @@
       <button class="btn hist" id="hist-btn" type="button" aria-haspopup="dialog">◷ History</button>
       <button class="btn fold" id="fold" type="button" title="Fold this column to a rail" aria-label="Fold the experiment column">«</button>
     </div>
+    <div class="eyebrow dev-h">setup <small>faded = no library run for this mix</small></div>
+    <div class="dev" id="dev"></div>
+    <hr>
     <label class="f"><span>run name</span><input type="text" id="run-name" placeholder="burn-1" maxlength="60" autocomplete="off"></label>
     <div class="mode" role="radiogroup" aria-label="What to run">
       <label><input type="radio" name="mode" value="current" checked> current setup</label>
@@ -61,9 +64,13 @@
         <div class="scene-msg" id="scene-msg">click a P spot to set the nozzle · drag to orbit</div>
         <div class="loading" id="scene-loading">Loading the Kvant-1 model…</div></div>
     </section>
-    <section class="pane" id="pane-dev">
-      <div class="pane-h">Devices<div class="meta">faded = no library run for this mix</div></div>
-      <div class="pane-b"><div class="dev" id="dev"></div></div>
+    <section class="pane" id="pane-graph">
+      <div class="pane-h">Simulation next to measurement <span class="meta" style="margin-left:0">· flame-side gas against the FLEX droplet tests · a dot per finished run</span>
+        <div class="plot-ctl" style="margin-left:auto"><label>agent <select class="sel" id="mflex-agent"><option value="all">all</option><option value="CO2">CO₂</option><option value="N2">N₂</option><option value="He">He</option></select></label>
+          <label>fuel <select class="sel" id="mflex-fuel"><option value="all">both</option><option value="Heptane">heptane</option><option value="Methanol">methanol</option></select></label>
+          <label>p <select class="sel" id="mflex-p"><option value="1">1 atm</option><option value="all">all</option></select></label></div></div>
+      <div class="pane-b"><svg class="plot-svg" id="mflex-svg"></svg></div>
+      <div class="pane-f"><div class="legend" id="mflex-legend"></div><span id="mflex-note" style="margin-left:auto"></span></div>
     </section>
 
     <!-- 4a: a run's result in place of the two panes above -->

@@ -122,7 +122,7 @@
       if (lr && lr.has_flow) await fetch(`/api/sim/library/${lr.id}/flow`, { method: "HEAD" }); tick(1);
     } catch { /* the panes say what is missing when the run opens */ }
     await new Promise((res) => setTimeout(res, 350));
-    delete S.loading[r.id]; renderRuns(); renderRail();
+    delete S.loading[r.id]; renderRuns(); renderRail(); drawMainFlex();
     if (!quiet) toast(`${r.name} finished`, "Open", () => (r.kind === "sweep" ? openSweep(r.id) : openRun(r.id)));
   }
   function syncRunButton() {
@@ -145,13 +145,13 @@
   const unfold = () => { document.body.classList.remove("folded"); try { localStorage.setItem("mir-fold", "0"); } catch {} refit(); };
   $("#fold").onclick = () => { document.body.classList.add("folded"); try { localStorage.setItem("mir-fold", "1"); } catch {} refit(); };
   $("#unfold").onclick = unfold;
-  try { if (localStorage.getItem("mir-fold") === "1") document.body.classList.add("folded"); const w = +localStorage.getItem("mir-left-w"); if (w >= 140 && w <= 320) document.documentElement.style.setProperty("--left-w", w + "px"); } catch {}
+  try { if (localStorage.getItem("mir-fold") === "1") document.body.classList.add("folded"); const w = +localStorage.getItem("mir-left-w"); if (w >= 220 && w <= 420) document.documentElement.style.setProperty("--left-w", w + "px"); } catch {}
   (function grip() { const g = $("#grip"); let x0 = 0, w0 = 0;
     g.addEventListener("pointerdown", (e) => { g.setPointerCapture(e.pointerId); g.classList.add("on"); x0 = e.clientX; w0 = $("#left").getBoundingClientRect().width; });
-    g.addEventListener("pointermove", (e) => { if (!g.classList.contains("on")) return; const w = Math.max(140, Math.min(320, w0 + e.clientX - x0)); document.documentElement.style.setProperty("--left-w", w + "px"); refit(); });
+    g.addEventListener("pointermove", (e) => { if (!g.classList.contains("on")) return; const w = Math.max(220, Math.min(420, w0 + e.clientX - x0)); document.documentElement.style.setProperty("--left-w", w + "px"); refit(); });
     const up = () => { if (!g.classList.contains("on")) return; g.classList.remove("on"); try { localStorage.setItem("mir-left-w", String(Math.round($("#left").getBoundingClientRect().width))); } catch {} };
     g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up); })();
-  const refit = () => { for (const s of [S.scene, S.res, S.map]) if (s) s.refresh(); drawPlot(); drawScatter(); drawSweepFlex(); };
+  const refit = () => { for (const s of [S.scene, S.res, S.map]) if (s) s.refresh(); drawPlot(); drawScatter(); drawSweepFlex(); drawMainFlex(); };
 
   // ---------------------------------------------------------------- devices (one state with the 3D view)
   const LV = { spot: ["P1", "P2", "P3", "P4", "P5", "P6"], agent: ["CO2", "N2", "He"], flow: [2, 6, 20, 60] };
@@ -195,7 +195,8 @@
     }
     const add = document.createElement("div"); add.className = "add"; add.innerHTML = `<b>+ Add device</b><small>greyed: one extinguisher and a fixed fire in this build</small>`; d.append(add);
   }
-  function set(patch) { if ("spot" in patch && !("nozzle" in patch)) { patch.nozzle = null; if (S.scene) S.scene.setCustom(null); } Object.assign(S.setup, patch); renderDevices(); syncRunButton(); syncScene(); if (S.view.kind === "main") syncContext(); }
+  function set(patch) { if ("spot" in patch && !("nozzle" in patch)) { patch.nozzle = null; if (S.scene) S.scene.setCustom(null); } Object.assign(S.setup, patch); renderDevices(); syncRunButton(); syncScene(); if (S.view.kind === "main") syncContext();
+    if ("agent" in patch && patch.agent) { $("#mflex-agent").value = patch.agent; drawMainFlex(); } }
   const coordLine = (s) => `nozzle xyz ${s.nozzle ? s.nozzle.xyz.map((v) => (+v).toFixed(2)).join(" ") : ""} m, aim ${s.nozzle ? s.nozzle.aim : ""}, ${s.nozzle ? s.nozzle.label : ""} · library match ${s.spot} · ${AG[s.agent] || s.agent} ${s.flow} L/s · frame: x along Kvant-1 from the core hatch toward Soyuz, z up`;
   const copyText = (t) => { navigator.clipboard?.writeText(t).then(() => toast("copied: " + t.slice(0, 60) + "…")).catch(() => prompt("copy", t)); };
   // The LLM proposes explicit coordinates; the server checks each against the voxel grid and names the nearest preset.
@@ -223,8 +224,12 @@
   function tip(id) { const t = $("#spot-tip"); if (!id || !S.lib.nozzles[id]) { t.hidden = true; return; } const n = S.lib.nozzles[id]; t.hidden = false; t.innerHTML = `<b>${esc(id)} · ${esc(n.label)}</b><span class="d">${esc(n.about)}</span><span class="d">blows ${esc(n.dir)}</span>`; }
 
   // ---------------------------------------------------------------- the centre: main / run / sweep
-  const show = (ids) => { for (const id of ["pane-3d", "pane-dev", "pane-res", "pane-plot", "pane-sweep"]) $("#" + id).classList.toggle("hid", !ids.includes(id)); $("#centre").classList.toggle("sweep-view", ids.includes("pane-sweep")); };
-  function showMain() { S.view = { kind: "main", id: null }; show(["pane-3d", "pane-dev"]); $("#showing").textContent = ""; history.replaceState(null, "", "/mir"); renderRuns(); syncContext(); if (S.scene) S.scene.refresh(); setBack(); }
+  const show = (ids) => { for (const id of ["pane-3d", "pane-graph", "pane-res", "pane-plot", "pane-sweep"]) $("#" + id).classList.toggle("hid", !ids.includes(id)); $("#centre").classList.toggle("sweep-view", ids.includes("pane-sweep")); };
+  function showMain() { S.view = { kind: "main", id: null }; show(["pane-3d", "pane-graph"]); $("#showing").textContent = ""; history.replaceState(null, "", "/mir"); renderRuns(); syncContext(); if (S.scene) S.scene.refresh(); drawMainFlex(); setBack(); }
+  // the graph under the 3D view: every finished run as a dot on FLEX's axes; the newest run is highlighted
+  function drawMainFlex() { if ($("#pane-graph").classList.contains("hid")) return; const all = (S.store.runs || []).filter((r) => r.kind === "run" && r.status === "done" && !S.loading[r.id]).sort((a, b) => a.created - b.created);
+    const newest = all.filter((r) => !r.seed).slice(-1).map((r) => r.id);
+    drawFlex($("#mflex-svg"), $("#mflex-legend"), $("#mflex-note"), { agent: $("#mflex-agent").value, fuel: $("#mflex-fuel").value, p: $("#mflex-p").value, runs: all, highlight: newest }); }
   const openCurrent = () => (S.view.kind === "run" ? openRun(S.view.id) : S.view.kind === "sweep" ? openSweep(S.view.id) : showMain());
 
   async function openRun(id) {
@@ -504,9 +509,7 @@
   const renderMd = (text) => { const mark = (h) => h.replace(/==(?=\S)([^=<>\n]{2,160}?)==/g, "<mark>$1</mark>"); const cites = (h) => h.replace(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, (m0, inner) => inner.split(/\s*,\s*/).flatMap((p) => { const r = p.split(/\s*[–-]\s*/).map(Number); return r.length === 2 && r[1] >= r[0] && r[1] - r[0] < 20 ? Array.from({ length: r[1] - r[0] + 1 }, (_, k) => r[0] + k) : r; }).map((n) => `<button class="cite" data-n="${n}" type="button">${n}</button>`).join(""));
     return window.marked && window.DOMPurify ? cites(mark(DOMPurify.sanitize(marked.parse(text)))) : cites(esc(text).replace(/\n/g, "<br>")); };
   function addMsg(role, html, ctx) { const m = document.createElement("div"); m.className = "msg " + (role === "user" ? "q" : "a"); m.innerHTML = role === "user" ? esc(html) + (ctx ? `<span class="ctxl">${esc(ctx)}</span>` : "") : html; $("#msgs").append(m); $("#msgs").scrollTop = 1e9; return m; }
-  function renderConversation() { const box = $("#msgs"); box.innerHTML = ""; const conv = S.store.conversation || [];
-    if (!conv.length) { box.innerHTML = `<div class="chat-empty"><b>Ask about what is on screen.</b> Each question goes out with the current setup (the chip below), and the answer cites the PSI tests. Try: <i>Where should the nozzle go?</i></div>`; return; }
-    for (const m of conv) { if (m.role === "user") addMsg("user", m.text, m.context); else { const el = addMsg("assistant", `<div class="alab">A</div>${renderMd(m.text)}`); wireCites(el, m.sources || []); } } }
+  function renderConversation() { const box = $("#msgs"); box.innerHTML = `<div class="chat-empty"><b>Ask about what is on screen.</b> Each question goes out with the current setup (the chip below), and the answer cites the PSI tests. Try: <i>Where should the nozzle go?</i></div>`; }
   function wireCites(el, sources) { el.addEventListener("click", (e) => { const c = e.target.closest("button.cite, .srcs button"); if (!c) return; const s = sources.find((x) => x.n === +c.dataset.n); if (s) openSource(s); }); }
   async function ask(question) {
     if (!question || S.busy) return; S.busy = true; $("#chat-send").disabled = true; $("#chat-q").value = ""; autosize(); lastQuestion = question;
@@ -568,7 +571,10 @@
     const q = new URLSearchParams(location.search), runId = q.get("run"), first = q.get("q");
     if (runId && runOf(runId)) { const r = runOf(runId); r.kind === "sweep" ? openSweep(runId) : openRun(runId); } else showMain();
     if (first) { history.replaceState(null, "", location.pathname + (runId ? `?run=${runId}` : "")); ask(first); }
-    window.addEventListener("resize", () => { drawPlot(); drawScatter(); drawSweepFlex(); });
+    window.addEventListener("resize", () => { drawPlot(); drawScatter(); drawSweepFlex(); drawMainFlex(); });
+    ["#mflex-agent", "#mflex-fuel", "#mflex-p"].forEach((id) => { $(id).onchange = drawMainFlex; });
+    if (window.ResizeObserver) { let t = 0; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(drawMainFlex, 120); }).observe($("#pane-graph")); }
+    setTimeout(drawMainFlex, 400);
   }
   init();
 })();
