@@ -111,10 +111,14 @@ p { margin: 0 0 10px; }
   aside { grid-row: 2; border-right: 0; border-top: 1px solid var(--rule); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   .hud { max-width: 190px; font-size: 12px; }
 }
-.ptag { position: absolute; z-index: 1; pointer-events: auto; cursor: pointer; font: 500 11px var(--f-mono); color: var(--ink);
-  background: color-mix(in srgb, var(--panel) 80%, transparent); border: 1px solid var(--rule); padding: 0 5px; border-radius: 3px; line-height: 16px;
-  white-space: nowrap; transform: translate(-50%, -130%); }
-.ptag[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.lbl3d, .ptag { position: absolute; z-index: 1; font: 600 11px var(--f-body); color: var(--ink); background: none; border: 0; padding: 0; margin: 0;
+  line-height: 14px; white-space: nowrap; transform: translate(-50%, -130%);
+  text-shadow: -1px -1px 0 var(--bg), 1px -1px 0 var(--bg), -1px 1px 0 var(--bg), 1px 1px 0 var(--bg), 0 0 3px var(--bg), 0 0 5px var(--bg); }
+.lbl3d { pointer-events: none; }
+.ptag { pointer-events: auto; cursor: pointer; }
+.lbl3d[data-c]::before, .ptag[data-c]::before { content: "\25CF\00a0"; color: var(--c); text-shadow: none; }
+.ptag[aria-pressed="true"] { --c: var(--accent); }
+.ptag[aria-pressed="true"]::before { content: "\25CF\00a0"; color: var(--accent); text-shadow: none; }
 .ptag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* HUD controls in the style of the sim screens' field map (rag/static/sim_fields.js): a quantity select, pill chips that
    are dark when on (Cutaway, Labels), an icon button for Reset view, and ▶ / ❚❚ for play */
@@ -636,10 +640,10 @@ grid.material.transparent = true; grid.material.opacity = 0.22; grid.position.se
 const labels = [];
 function label(text, pos, cls) {
   const d = document.createElement('div'); d.textContent = text;
-  d.style.cssText = 'position:absolute;pointer-events:none;font:500 11px var(--f-mono);color:var(--ink);background:color-mix(in srgb,var(--panel) 80%,transparent);padding:1px 5px;border-radius:3px;white-space:nowrap;transform:translate(-50%,-130%)';
+  d.className = 'lbl3d';
   el.parentElement.appendChild(d); labels.push({ d, pos, grp: cls }); return d;
 }
-label('TGK candle', jetO.clone(), bc);
+label('Fire', jetO.clone(), bc);
 // extinguisher preset positions (display markers). Not in the embed: the parent page treats the nozzle as a free point
 // (mir:setPosition + mir:setJet), so there are no preset spheres, P tags or picking there.
 const extMarks = new THREE.Group(); scene.add(extMarks);
@@ -659,7 +663,7 @@ if (PAR.extinguisher && PAR.extinguisher.presets && !EMBED) {
     const sph = new THREE.Mesh(new THREE.SphereGeometry(act ? 0.09 : 0.06, 16, 12), new THREE.MeshBasicMaterial({ color: '#e8590c' }));
     sph.position.copy(p3); extMarks.add(sph); extSph[id] = sph;
     extMarks.add(new THREE.ArrowHelper(W(...dir).normalize(), p3, 0.4, 0xe8590c, 0.1, 0.06));
-    if (!EMBED) { label(act ? id + ' (active)' : id, W(pos[0], pos[1], pos[2] + 0.14), extMarks); return; }
+    if (!EMBED) { label(id, W(pos[0], pos[1], pos[2] + 0.14), extMarks); return; }
     // embed: a larger invisible hit sphere and a tag button, both pick the preset
     const hit = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
     hit.position.copy(p3); hit.userData.preset = id; extMarks.add(hit); extHits.push(hit);
@@ -696,7 +700,7 @@ function setCandidates(list, active) {
     sph.position.copy(p3); candMarks.add(sph);
     candMarks.add(new THREE.ArrowHelper(W(...dir).normalize(), p3, on ? 0.6 : 0.45, new THREE.Color(col), 0.12, 0.07));
     const b = document.createElement('button'); b.type = 'button'; b.className = 'ptag';
-    b.textContent = c.id + (c.label ? ' · ' + c.label : '');
+    b.textContent = c.id;
     b.style.background = col; b.style.color = '#fff'; b.style.borderColor = col; if (on) b.style.outline = '2px solid ' + col;
     b.setAttribute('aria-label', 'Candidate ' + c.id); b.setAttribute('aria-pressed', String(on));
     b.addEventListener('click', () => { setCandidates(candList, c.id); post({ type: 'mir:pickCandidate', id: c.id }); });
@@ -902,19 +906,19 @@ if (EMBED) {
   renderer.domElement.addEventListener('pointermove', e => { if (e.buttons) return; renderer.domElement.style.cursor = placeOn ? 'crosshair' : presetAt(e) ? 'pointer' : ''; });
 }
 label('vent duct', W(mm(P.fan_x.value), 0, fanZ + 0.15), bc);
-label('OPEN → core module', W(xOpen, 0, rOpen), bc);
+label('Core opening', W(xOpen, 0, rOpen), bc);
 if (VZ) label('Vozdukh grills', W((VZ.intake_xz_m[0] + VZ.return_xz_m[0]) / 2, sideY(VZ.side), VZ.intake_xz_m[1] - 0.2), bc);
-if (EL) label('Elektron heat', W(EL.center_xz_m[0], sideY(EL.side), EL.center_xz_m[1] - 0.35), bc);
+if (EL) label('Elektron', W(EL.center_xz_m[0], sideY(EL.side), EL.center_xz_m[1] - 0.35), bc);
 if (PAR.interior_items && PAR.interior_items.some(i => i.name.startsWith('STOW_'))) label('stowage', W(2.15, -1.35, 0.6), null);
 if (PAR.gyrodynes) label('gyrodynes', W(2.35, 0, 1.85), null);
 if (PAR.parameters.kv_interior_mode && PAR.parameters.kv_interior_mode.value === 'traced') label('control station', W(1.4, 0, -1.0), null);
 if (PAR.parameters.kv_pit_half_width && PAR.parameters.kv_pit_half_width.value > 0) label('work pit', W(2.9, 0, -1.55), null);
 label('Soyuz TM-24', W(7.9, 0, 1.25), null);
 if (CON.boundaries.soyuz_hose) { label('hose in', W(5.1, 0, 0.75), bc); label('hose out', W(6.9, 0, 0.35), bc); }
-if (CON.boundaries.soyuz_dm_hatch) label('descent module (hatch ' + CON.boundaries.soyuz_dm_hatch.state + ')', W(10.0, 0, 1.15), null);
-label('Kvant-1 LO', W(3.0, 0, 2.0), null);
+if (CON.boundaries.soyuz_dm_hatch) label('Descent module', W(10.0, 0, 1.15), null);
+label('Kvant-1', W(3.0, 0, 2.0), null);
 label('PK', W(4.85, 0, 1.1), null);
-label('Mir core', W(-3.3, 0, 2.2), null);
+label('Core module', W(-3.3, 0, 2.2), null);
 
 // toggles
 const TOG = [
@@ -1489,8 +1493,8 @@ const AV = (() => {
       const closed = state === 'closed', col = closed ? '#ff7a3d' : '#4cd08a';
       ring.material.color.set(col); leaf.material.color.set(col); leaf.material.opacity = closed ? 0.85 : 0.35;
       hinge.rotation.y = closed ? 0 : -1.25;
-      l.d.textContent = name + ' \u00b7 ' + (closed ? 'closed' : 'open');
-      l.d.style.borderLeft = '3px solid ' + col;
+      l.d.textContent = name;
+      l.d.dataset.c = ''; l.d.style.setProperty('--c', col);
     };
     return Object.assign(set, { lab: l, at: W(x0, 0, 0), r });   // mir:glow uses the label and the opening's centre
   }
@@ -1509,8 +1513,7 @@ const AV = (() => {
   const foot = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.08, 28), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
   foot.rotation.x = -Math.PI / 2; G.add(foot);
   const distLab = lab('', new THREE.Vector3(), 'lead'), hLab = lab('', new THREE.Vector3(), 'lead'), callout = lab('', new THREE.Vector3(), 'callout');
-  callout.d.style.whiteSpace = 'pre'; callout.d.style.textAlign = 'center';
-  const fireLab = labels.find(l => l.d.textContent === 'TGK candle'); if (fireLab) fireLab.d.textContent = 'Fire (O\u2082 candle)';
+  const fireLab = labels.find(l => l.d.textContent === 'Fire');
 
   // ---- key items: the fire and the cabin fan glow (sprites drawn over everything, so neither the cutaway nor the
   // equipment hides them), and their labels lead: bold, larger, a coloured left border, never dimmed
@@ -1544,8 +1547,8 @@ const AV = (() => {
   const LBL_T = 'translate(-50%,-130%)';
   function keyLabel(l, col) {
     if (!l) return; const st = l.d.style;
-    st.font = '700 13px var(--f-body)'; st.padding = '2px 7px'; st.lineHeight = '17px'; st.borderLeft = '4px solid ' + col;
-    st.opacity = '1'; st.zIndex = '1'; st.color = 'var(--ink)'; st.background = 'color-mix(in srgb, var(--panel) 92%, transparent)';
+    l.d.dataset.c = ''; st.setProperty('--c', col);
+    st.font = '700 13px var(--f-body)'; st.opacity = '1'; st.zIndex = '1'; st.color = 'var(--ink)';
   }
   if (fireLab) { fireLab.d.dataset.av = 'key'; keyLabel(fireLab, FIRE_COL); }
   keyLabel(fanLab, FAN_COL);
@@ -1572,7 +1575,7 @@ const AV = (() => {
   };
   GLOW.burn = GLOW.fire; GLOW.agent = GLOW.ext;
   function applyGlow() {
-    if (glowLab) { const st = glowLab.d.style; st.boxShadow = ''; st.transform = LBL_T; st.zIndex = glowLab.d.dataset.z0 || ''; glowLab = null; }
+    if (glowLab) { const st = glowLab.d.style; st.transform = LBL_T; st.zIndex = glowLab.d.dataset.z0 || ''; glowLab = null; }
     const t = glowWhat ? GLOW[glowWhat]() : null;
     hiGlow.visible = hiRing.visible = !!t;
     if (!t) return;
@@ -1582,7 +1585,7 @@ const AV = (() => {
     hiGlow.material.color.set(t.col); hiRing.material.color.set(t.col);
     if (t.lab) {
       const st = t.lab.d.style; t.lab.d.dataset.z0 = st.zIndex;
-      st.boxShadow = '0 0 0 2px ' + t.col + ', 0 0 14px ' + t.col; st.transform = LBL_T + ' scale(1.15)'; st.zIndex = '2';
+      st.transform = LBL_T + ' scale(1.15)'; st.zIndex = '2';
       glowLab = t.lab;
     }
   }
@@ -1661,30 +1664,18 @@ const AV = (() => {
   function update() { updateNozzle(); paintKeys(); applyGlow(); }   // applyGlow last: the nozzle may have moved
   function updateNozzle() {
     coreDoor(info.core === 'closed' ? 'closed' : 'open'); soyuzDoor(info.soyuz === 'closed' ? 'closed' : 'open');
-    fanLab.d.textContent = 'Fan \u00b7 ' + (info.fan ? 'on' : 'off');
     station.mats.forEach(m => m.color.set(m.userData.dark ? (spaceOn ? 0x0f1114 : 0x7d858c) : (spaceOn ? 0x16191d : 0xc4cacf)));   // a backdrop: darker than Kvant-1
     [toFire, drop, foot].forEach(o => o.material.color.set(ink()));
     const X = window.__ext, on = info.nozzleOn && X;
     nozzleEls.forEach(o => { o.visible = !!on; });
-    [distLab, hLab].forEach(l => { l.grp = on ? leadVis : { visible: false }; }); callout.grp = on ? G : { visible: false };
+    [distLab, hLab].forEach(l => { l.grp = { visible: false }; }); callout.grp = on ? G : { visible: false };
     if (!on) return;
     const r = X.evaluate(X.state.uvw, X.state.aim), p = W(...r.pos);
     setSeg(toFire, p, jetO);
-    const dist = p.distanceTo(jetO);
-    distLab.pos.copy(p).lerp(jetO, 0.35); distLab.d.textContent = dist.toFixed(1) + ' m to fire';
-    const b = below(p);
-    if (b) {
-      setSeg(drop, p, b.point); foot.position.copy(b.point).add(new THREE.Vector3(0, 0.01, 0));
-      const onFloor = /FLOOR|HULL|INTERIOR/.test(b.name || '');
-      hLab.pos.copy(p).lerp(b.point, 0.5); hLab.d.textContent = (p.y - b.point.y).toFixed(1) + ' m above ' + (onFloor ? 'floor' : 'equipment');
-    } else { drop.visible = foot.visible = false; hLab.grp = { visible: false }; }
+    
+    drop.visible = foot.visible = false;   // the height ruler is gone: names only
     callout.pos.copy(p).add(new THREE.Vector3(0, 0.6, 0));
-    if (narrow || wide) { callout.d.textContent = 'Nozzle' + (info.agent ? ' \u00b7 ' + (AG[info.agent] || info.agent) + (info.flow ? ' ' + info.flow + ' L/s' : '') : ''); return; }
-    const aim = (r.ax[1] > 0 ? '+' : '-') + 'xyz'[r.ax[0]];
-    const bits = ['Nozzle'];
-    if (info.agent) bits.push((AG[info.agent] || info.agent) + (info.flow ? ' ' + info.flow + ' L/s' : ''));
-    if (typeof info.start_s === 'number') bits.push('from ' + info.start_s + ' s');
-    callout.d.textContent = bits.join(' \u00b7 ') + '\naim ' + aim.replace('-', '\u2212') + ', ' + AIMW[aim];
+    callout.d.textContent = 'Nozzle';
   }
   // follow the nozzle and the jet the parent sets (window.__ext is the extinguisher model above)
   const X = window.__ext;
@@ -1710,7 +1701,7 @@ const AV = (() => {
   labels.forEach(l => {
     if (l.d.dataset.av || l.grp === G) return;
     // said again by the agent view (the fan, the Soyuz hatch door): hidden here
-    if (/^vent duct$|^descent module \(hatch/.test(l.d.textContent)) { l.grp = { visible: false }; return; }
+    if (/^vent duct$|^descent module$/.test(l.d.textContent)) { l.grp = { visible: false }; return; }
     l.d.style.opacity = '0.6'; l.grp = unlessNarrow(l.grp);
   });
   queueMicrotask(() => { if (!framed && el.clientWidth > 0) { framed = homed = true; frameView(); } update(); });   // homed: the sim team's observer then leaves the camera alone
