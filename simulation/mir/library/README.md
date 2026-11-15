@@ -49,14 +49,19 @@ Build the real bundle (outside git; `data/` is ignored):
 
 ```bash
 cd <repo>   # this checkout
-<venv>/bin/python simulation/mir/library/export.py --geo ~/ws/0_misc/school/nasa_apps/local_dev/modeling/mir_geometry --out data/sim
+G=~/ws/0_misc/school/nasa_apps/local_dev/modeling/mir_geometry
+<venv>/bin/python simulation/mir/library/export.py --geo $G --flow $G/viewer/flow_ext360 --out data/sim
 # serve it: the app reads <repo>/data/sim by default, or WILLOWISP_SIM_DIR=<dir>
 ```
 
-It reads `runs/ext360_*/` (`kvant1_<id>_hrr.csv`, `_devc.csv`, `.out`), copies flow files listed
-in `<geo>/viewer/flow/index.json` for these ids (run `postprocess_flow.py` first to get 3-D flow)
-and the fly-in page. Runs still writing show as `running`, missing ones as `pending`; rerun the
-command when they finish. `--mock` rewrites `mock/index.json` (8 synthetic runs, same shape).
+It reads `runs/ext360_*/` (`kvant1_<id>_hrr.csv`, `_devc.csv`, `.out`), copies the flow files
+listed in `<flow>/index.json` for these ids (`--flow`, default `<geo>/viewer/flow`; the ext360
+flow from `postprocess_flow.py` is in `viewer/flow_ext360`) to `<out>/viewer/flow/`, and then
+writes the v4.1 viewer page (`geometry_v41/make_viewer.py`) to `<out>/viewer/index.html`: the
+router serves flow files only next to the page it serves. With no flow files it writes no page
+and the router assembles the current one. It also copies the fly-in page. Runs still writing show
+as `running`, missing ones as `pending`; rerun the command when they finish. `--mock` rewrites
+`mock/index.json` (8 synthetic runs, same shape, no flow).
 
 ## 1. What this is
 
@@ -87,7 +92,7 @@ served instead.
 
 ```
 <bundle>/index.json                  run library, schema "willowisp.mir.library/1"
-<bundle>/viewer/index.html           built 3-D viewer
+<bundle>/viewer/index.html           v4.1 viewer page (written only with flow files)
 <bundle>/viewer/flow/index.json      which runs have 3-D results
 <bundle>/viewer/flow/flow_<id>.b64.txt
 <bundle>/flyin.html                  fly-in page (about 9.6 MB, three.js from cdn.jsdelivr.net)
@@ -97,18 +102,15 @@ Build (Eric, on the machine with the FDS runs):
 
 | Step | Command | Writes |
 |---|---|---|
-| 1. probe numbers | `python simulation/mir/analysis/probes.py` | `simulation/mir/analysis/out/results.json` |
-| 2. 3-D flow | `python simulation/mir/analysis/flow3d.py` | `simulation/mir/viewer/dist/flow/` |
-| 3. viewer page | `python simulation/mir/viewer/build.py` | `simulation/mir/viewer/dist/index.html` |
-| 4. bundle | `python simulation/mir/library/export.py --out data/sim` | `data/sim/` (layout above) |
+| 1. FDS runs | `runs/ext360_*/` in `<geo>` (the mir_geometry folder) | CSVs and `.out` per run |
+| 2. 3-D flow | `postprocess_flow.py` in `<geo>` | `<geo>/viewer/flow_ext360/` |
+| 3. bundle | `python simulation/mir/library/export.py --geo <geo> --flow <geo>/viewer/flow_ext360 --out data/sim` | `data/sim/` (layout above, viewer page included) |
 | mock only | `python simulation/mir/library/export.py --mock` | `simulation/mir/library/mock/index.json` (deterministic) |
-
-`python simulation/mir/run.py analyze viewer` does steps 1-3.
 
 Notes that matter for teammates:
 - `data/` and `viewer/dist/` are gitignored. **A git pull never brings the bundle.** On a machine
-  without one you get the mock index, `/mir/viewer/` 404s unless you built the viewer yourself,
-  and `/mir/flyin` 404s.
+  without one you get the mock index, `/mir/viewer/` serves the v4.1 page assembled from the
+  committed template (no 3-D results), and `/mir/flyin` 404s.
 - `export.py` copies the fly-in from a path on Eric's Mac (`--flyin` overrides) only if that path
   exists. An export on another machine prints one "fly-in page ... skipped" line and the bundle has
   no `flyin.html`.
