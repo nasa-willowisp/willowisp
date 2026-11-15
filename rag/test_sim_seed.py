@@ -10,6 +10,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -86,7 +87,7 @@ ctx.globalThis = ctx; ctx.window = ctx; vm.createContext(ctx);
 const run = (f) => vm.runInContext(fs.readFileSync({json.dumps(str(STATIC))} + '/' + f, 'utf8'), ctx);
 ['sim_state.js', 'sim_library.js', 'sim_jobs.js', 'sim_tabs.js'].forEach(run);
 Object.assign(ctx.SimJobs, {{
-  mountForm: () => ({{ render() {{}}, reset() {{}}, name: () => '', setName() {{}}, input: {{ parentNode: el(), focus() {{}} }} }}),
+  mountForm: () => ({{ render() {{}}, reset() {{}}, name: () => '', setName() {{}}, input: {{ parentNode: el(), focus() {{}}, addEventListener() {{}}, classList: {{ add() {{}}, remove() {{}} }}, value: '' }} }}),
   mountList: () => ({{ render() {{}}, tick() {{}} }}),
 }});
 ctx.SimShell = {{ mount: () => ({{ root: el(), centre: el(), list: el(), runBtn: el(), setStatus() {{}}, setView(v) {{ views.push(v); }}, refreshContext() {{}}, setMock() {{}} }}) }};
@@ -105,7 +106,11 @@ run('mir_main.js');
   process.exit(0);
 }})();
 """
-    out = subprocess.run([NODE, "-e", src], capture_output=True, text=True, timeout=30)
+    # the script carries a whole run index: from a file, since Windows caps a command line at 32 767 characters
+    with tempfile.TemporaryDirectory() as tmp:
+        js = Path(tmp) / "main_seed.js"
+        js.write_text(src, encoding="utf-8")
+        out = subprocess.run([NODE, str(js)], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
