@@ -68,6 +68,7 @@ def empty_env(tmp_path, monkeypatch):
     """No bundle (-> mock index), no built viewer, no main.html."""
     monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
     monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41_dist")
     monkeypatch.setattr(sim_routes, "MAIN_HTML", tmp_path / "no_main.html")
     return TestClient(sim_routes.make_app())
 
@@ -92,6 +93,7 @@ def bundle(tmp_path, monkeypatch):
         pass
     monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
     monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41_dist")
     monkeypatch.setattr(sim_routes, "MAIN_HTML", tmp_path / "no_main.html")
     client = TestClient(sim_routes.make_app())
     client.bundle = b
@@ -287,6 +289,7 @@ def test_viewer_falls_back_to_dist(tmp_path, monkeypatch):
     (dist / "flow" / "index.json").write_text("{}")
     monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
     monkeypatch.setattr(sim_routes, "DIST_VIEWER", dist)
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41_dist")
     c = TestClient(sim_routes.make_app())
     assert "dist viewer" in c.get("/mir/viewer/").text
     assert c.get("/mir/viewer/flow/index.json").status_code == 200
@@ -327,6 +330,185 @@ def test_traversal_blocked(bundle, path):
         return
     assert r.status_code in (400, 404), (path, r.status_code, r.text[:80])
     assert "SECRET" not in r.text and '"secret"' not in r.text
+
+
+# ------------------------------------------------------------------ v4.1 viewer
+
+def _viewer(d: Path, title: str, index=None):
+    (d / "flow").mkdir(parents=True, exist_ok=True)
+    (d / "index.html").write_text(f"<!doctype html><title>{title}</title>")
+    if index is not None:
+        (d / "flow" / "index.json").write_text(index if isinstance(index, str) else json.dumps(index))
+    return d
+
+
+@pytest.fixture
+def v41(tmp_path, monkeypatch):
+    """No bundle; a v4.1 build in a temp dir; committed detail/ -> a temp dir."""
+    dist = _viewer(tmp_path / "v41_dist", "v41 viewer")
+    detail = tmp_path / "committed_detail"
+    detail.mkdir()
+    (detail / "soyuz_dm.json").write_text('{"committed": true}')
+    (detail / "soyuz_dm.b64.txt").write_text("Q09NTUlUVEVE")
+    (tmp_path / "secret.json").write_text('{"secret": 3}')
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
+    monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "V41_DIST", dist)
+    monkeypatch.setattr(sim_routes, "V41_DETAIL", detail)
+    monkeypatch.setattr(sim_routes, "MAIN_HTML", tmp_path / "no_main.html")
+    client = TestClient(sim_routes.make_app())
+    client.dist, client.detail = dist, detail
+    return client
+
+
+def test_viewer_dir_order(tmp_path, monkeypatch):
+    b = tmp_path / "bundle"
+    _viewer(b / "viewer", "bundle viewer")
+    v41 = _viewer(tmp_path / "v41", "v41 viewer")
+    v2 = _viewer(tmp_path / "v2", "v2 viewer")
+    monkeypatch.setattr(sim_routes, "V41_DIST", v41)
+    monkeypatch.setattr(sim_routes, "DIST_VIEWER", v2)
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
+    c = TestClient(sim_routes.make_app())
+    assert "bundle viewer" in c.get("/mir/viewer/").text
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
+    assert "v41 viewer" in c.get("/mir/viewer/").text
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41")
+    assert "v2 viewer" in c.get("/mir/viewer/").text
+
+
+def test_not_built_names_v41_command(empty_env):
+    r = empty_env.get("/mir/viewer/")
+    assert r.status_code == 404
+    assert ("python3 simulation/mir/geometry_v41/make_viewer.py --out "
+            "simulation/mir/geometry_v41/viewer/dist") in r.text
+
+
+def test_detail_falls_back_to_committed(v41):
+    r = v41.get("/mir/viewer/detail/soyuz_dm.json")
+    assert r.status_code == 200 and r.json() == {"committed": True}
+    assert r.headers["content-type"].startswith("application/json")
+    assert "max-age=3600" in r.headers["cache-control"]
+    r = v41.get("/mir/viewer/detail/soyuz_dm.b64.txt")
+    assert r.status_code == 200 and r.text == "Q09NTUlUVEVE"
+    assert r.headers["content-type"].startswith("text/plain")
+    assert v41.get("/mir/viewer/detail/soyuz_dm.bin").status_code == 404
+
+
+def test_detail_from_viewer_dir_first(v41):
+    (v41.dist / "detail").mkdir()
+    (v41.dist / "detail" / "soyuz_dm.json").write_text('{"built": true}')
+    (v41.dist / "detail" / "soyuz_dm.bin").write_bytes(b"\x00\x01")
+    assert v41.get("/mir/viewer/detail/soyuz_dm.json").json() == {"built": True}
+    r = v41.get("/mir/viewer/detail/soyuz_dm.bin")
+    assert r.status_code == 200 and r.content == b"\x00\x01"
+    assert r.headers["content-type"] == "application/octet-stream"
+    # names the viewer dir lacks still fall back
+    assert v41.get("/mir/viewer/detail/soyuz_dm.b64.txt").text == "Q09NTUlUVEVE"
+
+
+def test_detail_unknown_name(v41):
+    (v41.detail / "other.json").write_text("{}")
+    for name in ("other.json", "soyuz_dm.txt", "index.html", "soyuz_dm.JSON"):
+        assert v41.get(f"/mir/viewer/detail/{name}").status_code == 404, name
+
+
+def test_detail_no_viewer(empty_env, tmp_path, monkeypatch):
+    detail = tmp_path / "d"
+    detail.mkdir()
+    (detail / "soyuz_dm.json").write_text("{}")
+    monkeypatch.setattr(sim_routes, "V41_DETAIL", detail)
+    assert empty_env.get("/mir/viewer/detail/soyuz_dm.json").status_code == 404
+
+
+def test_detail_symlink_escape_refused(v41, tmp_path):
+    (v41.dist / "detail").mkdir()
+    try:
+        (v41.dist / "detail" / "soyuz_dm.json").symlink_to(tmp_path / "secret.json")
+        (v41.detail / "soyuz_dm.b64.txt").unlink()
+        (v41.detail / "soyuz_dm.b64.txt").symlink_to(tmp_path / "secret.json")
+    except OSError:
+        pytest.skip("no symlinks")
+    for name in ("soyuz_dm.json", "soyuz_dm.b64.txt"):
+        r = v41.get(f"/mir/viewer/detail/{name}")
+        assert "secret" not in r.text, name
+    # the json symlink is skipped, the committed file answers instead
+    assert v41.get("/mir/viewer/detail/soyuz_dm.json").json() == {"committed": True}
+    assert v41.get("/mir/viewer/detail/soyuz_dm.b64.txt").status_code == 404
+
+
+@pytest.mark.parametrize("path", [
+    "/mir/viewer/detail/../secret.json",
+    "/mir/viewer/detail/..%2Fsecret.json",
+    "/mir/viewer/detail/..%2F..%2Fsecret.json",
+    "/mir/viewer/detail/%2e%2e%2fsecret.json",
+    "/mir/viewer/detail/%2Fetc%2Fpasswd",
+    "/mir/viewer/detail/..%5Csecret.json",
+    "/mir/viewer/detail/soyuz_dm.json%00",
+    "/mir/viewer/detail/..",
+])
+def test_detail_traversal_blocked(v41, path):
+    r = v41.get(path, follow_redirects=False)
+    if r.status_code == 307:
+        assert r.headers["location"] == "/mir/viewer/", path
+        return
+    assert r.status_code in (400, 404), (path, r.status_code)
+    assert "secret" not in r.text
+
+
+def test_empty_flow_index_with_viewer(v41):
+    r = v41.get("/mir/viewer/flow/index.json")
+    assert r.status_code == 200 and r.json() == {}
+    assert r.headers["content-type"].startswith("application/json")
+    assert r.headers["cache-control"] == "no-cache"
+    assert v41.get("/mir/viewer/flow/flow_missing.b64.txt").status_code == 404
+    assert v41.get("/mir/viewer/flow/other.json").status_code == 404
+
+
+def test_plus_ids(v41):
+    name = "flow_ext_u-1p2_v+0p4_w+0p3.b64.txt"
+    (v41.dist / "flow" / name).write_text("UExVUw==")
+    for path in (name, name.replace("+", "%2B")):
+        r = v41.get(f"/mir/viewer/flow/{path}")
+        assert r.status_code == 200 and r.text == "UExVUw==", path
+
+
+def test_plus_run_id(bundle):
+    r = bundle.get("/api/sim/run/ext_u-1p2_v%2B0p4_w%2B0p3")
+    assert r.status_code == 404  # passes the id rule, just not in the library
+    r = bundle.get("/api/sim/run/bad%20id")
+    assert r.status_code == 400 and "'+'" in r.json()["detail"]
+
+
+def test_api_viewer_built(v41):
+    idx = {"ext_u-1p2_v+0p4_w+0p3": {"frames": 3}, "baseline": True, "empty": None,
+           "zero": 0, "bad id": {"frames": 1}, "../x": True}
+    (v41.dist / "flow" / "index.json").write_text(json.dumps(idx))
+    r = v41.get("/api/sim/viewer")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    assert r.json() == {"built": True, "scenarios": ["baseline", "ext_u-1p2_v+0p4_w+0p3"]}
+
+
+@pytest.mark.parametrize("index", [None, "{not json", "[1, 2]", '"x"'])
+def test_api_viewer_bad_or_missing_index(v41, index):
+    if index is not None:
+        (v41.dist / "flow" / "index.json").write_text(index)
+    r = v41.get("/api/sim/viewer")
+    assert r.status_code == 200 and r.json() == {"built": True, "scenarios": []}
+
+
+def test_api_viewer_not_built(empty_env, tmp_path):
+    r = empty_env.get("/api/sim/viewer")
+    assert r.status_code == 200 and r.json() == {"built": False, "scenarios": []}
+    assert r.headers["cache-control"] == "no-cache"
+    assert str(tmp_path) not in r.text and str(ROOT) not in r.text
+
+
+def test_viewer_answers_have_no_absolute_paths(v41, tmp_path):
+    for url in ("/api/sim/viewer", "/mir/viewer/detail/soyuz_dm.bin", "/mir/viewer/detail/x.json",
+                "/mir/viewer/flow/flow_missing.b64.txt", "/mir/viewer/flow/index.json"):
+        r = v41.get(url)
+        assert str(tmp_path) not in r.text and str(ROOT) not in r.text, url
 
 
 def test_flyin(bundle):
@@ -409,6 +591,7 @@ def test_no_absolute_paths_in_errors(tmp_path, monkeypatch):
     (b / "index.json").write_text("{not json")
     monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
     monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41_dist")
     c = TestClient(sim_routes.make_app())
     for url in ("/api/sim/library", "/mir/flyin", "/mir/viewer/"):
         r = c.get(url)
