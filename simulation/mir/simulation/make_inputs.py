@@ -16,7 +16,24 @@ cell faces found by walking the grid, so they always sit on a solid face.
 Extinguisher runs (scenarios with extinguisher.enabled, the ext_* sweep): local extinction on,
 a finer mesh slab around the fire (extinguisher.fire_zone_mesh), and an agent nozzle at one of
 the positions P1-P6. --reuse-grid skips the voxelisation (the grid only changes with the CAD).
+
+Goal A cases (goal_a_conditions / write_goal_a, CLI --goal-a): one run from a normalised setup dict
+(see rag/goal_a.py): continuous discharge from ignition to T_END, any agent / flow level, a preset
+nozzle (P1-P6) or an explicit xyz + aim, fan on/off, core hatch closed (sealed Kvant-1 with a small
+leak), and a velocity device at the flame base. The ext_* scenarios and their burst discharge are
+unchanged.
+
+    python simulation/mir/simulation/make_inputs.py --goal-a '{"nozzle": {"spot": "P5"}, ...}' --out case.fds
+
+TODO / doubts (Goal A):
+  - The explicit nozzle body and vent are placed on the local grid (0.1 m inside the fire-zone slab,
+    0.2 m outside); a body that straddles the x = 1.8 / 3.8 mesh boundary is not special-cased.
+  - Hatch closed: &ZONE LEAK_AREA 0.001 m2 is ESTIMATED and not run through FDS here; check that the
+    pressure zone is recognised (the OPEN vent stays on the core side, outside the sealed zone).
+  - The fan duct vent sits on the bulkhead at x = 0; with the hatch closed the fan is simply off.
+  - A flow above what the nozzle cell can pass is not limited; the mass flux is flow / vent area.
 """
+import copy
 import json
 import math
 import os
@@ -261,20 +278,37 @@ def write_fds(path, scenario, C, V, P):
     if agent:
         D = E["discharge"]
         t0, dur, rr = v(D["start_s"]), v(D["duration_s"]), v(D["ramp_s"])
-        vents, brackets, _ = nozzle(V, P, E)
+        X = E.get("explicit_nozzle")
+        if X:
+            vents, brackets = explicit_nozzle(V, E, X["xyz"], X["aim"])
+            label = "explicit nozzle (%g,%g,%g) aim %s" % (*X["xyz"], X["aim"])
+        else:
+            vents, brackets, _ = nozzle(V, P, E)
+            pos = E["positions"][E["position"]]
+            label = "%s %s (%s)" % (E["position"], pos["label"], pos["dir"])
         area = sum(vent_area(xb) for xb in vents)
         mdot = agent_mass_flow(C)
-        pos = E["positions"][E["position"]]
-        for t, f in ((t0, 0), (t0 + rr, 1), (t0 + dur, 1), (t0 + dur + rr, 0)):
-            L.append(f"&RAMP ID='AGENT', T={t:.1f}, F={f}. /")
+        cont = bool(E.get("continuous"))
+        if cont:
+            # Goal A: on from ignition to the end of the run (unlimited supply, no stop)
+            t_end = v(T["t_end_s"])
+            for t, f in ((t_ign, 0), (t_ign + rr, 1), (t_end, 1)):
+                L.append(f"&RAMP ID='AGENT', T={t:.1f}, F={f}. /")
+            dur = t_end - t_ign
+            note = ", continuous from ignition"
+        else:
+            for t, f in ((t0, 0), (t0 + rr, 1), (t0 + dur, 1), (t0 + dur + rr, 0)):
+                L.append(f"&RAMP ID='AGENT', T={t:.1f}, F={f}. /")
+            note = " for %g s" % dur
         L.append("&SURF ID='AGENT', SPEC_ID(1)='AGENT', MASS_FLUX(1)=%.5f, RAMP_MF(1)='AGENT', TMP_FRONT=%g, COLOR='CYAN' /"
-                 "  %s %s: %.1f g/s over %.3f m2 for %g s (%.0f g)" % (
-                     mdot / area, v(D["temperature_c"]), E["agent"], E["flow"], mdot * 1000, area, dur, mdot * 1000 * dur))
+                 "  %s %s: %.1f g/s over %.3f m2%s (%.0f g)" % (
+                     mdot / area, v(D["temperature_c"]), E["agent"], E["flow"], mdot * 1000, area, note, mdot * 1000 * dur))
+        if cont:
+            L.append("! agent mass used = flow x time: %.5f kg/s x %g s = %.3f kg" % (mdot, dur, mdot * dur))
         for xb in brackets:
             L.append("&OBST XB=%.2f,%.2f,%.2f,%.2f,%.2f,%.2f, SURF_ID='PANEL' /  nozzle bracket" % xb)
         for xb in vents:
-            L.append("&VENT XB=%.2f,%.2f,%.2f,%.2f,%.2f,%.2f, SURF_ID='AGENT' /  %s %s (%s)" % (
-                *xb, E["position"], pos["label"], pos["dir"]))
+            L.append("&VENT XB=%.2f,%.2f,%.2f,%.2f,%.2f,%.2f, SURF_ID='AGENT' /  %s" % (*xb, label))
     devices = [(dev, C["outputs"]["quantities"]) for dev in C["outputs"]["devices"]]
     if ext:
         q_extra = [q for q in E["probe_quantities"] if agent or ":AGENT" not in q]
@@ -290,6 +324,9 @@ def write_fds(path, scenario, C, V, P):
                 qty = "VOLUME FRACTION"
             L.append("&DEVC ID='%s_%s', QUANTITY='%s'%s, XYZ=%.2f,%.2f,%.2f /" % (
                 dev["id"], tag, qty, spec, *dev["xyz"]))
+    if E.get("goal_a"):
+        fb = next(p for p in E["probes"] if p["id"] == "flame_base")
+        L.append("&DEVC ID='flame_base_velocity', QUANTITY='VELOCITY', XYZ=%.2f,%.2f,%.2f /  jet speed at the flame, m/s" % tuple(fb["xyz"]))
     for s in C["outputs"]["slices"]:
         for qty in ("TEMPERATURE", "VISIBILITY", "VELOCITY"):
             L.append(f"&SLCF PB{s['axis'].upper()}={s['at']}, QUANTITY='{qty}'"
@@ -297,11 +334,113 @@ def write_fds(path, scenario, C, V, P):
         L.append(f"&SLCF PB{s['axis'].upper()}={s['at']}, QUANTITY='VOLUME FRACTION', SPEC_ID='O2_JET' /")
         if agent:
             L.append(f"&SLCF PB{s['axis'].upper()}={s['at']}, QUANTITY='VOLUME FRACTION', SPEC_ID='AGENT' /")
+    if E.get("hatch_closed"):
+        L.append("! core hatch closed: the hatch throat slab is solid, the Kvant-1 side is a sealed pressure zone")
+        L += hatch_obst_lines(V)
+        L.append("&ZONE ID='KVANT', XYZ=3.0,0.0,0.0, LEAK_AREA(0)=0.001 /  sealed module, small leak to ambient so "
+                 "pressure stays bounded, ESTIMATED")
     L.append("! ---- geometry: solid cells of the voxelised gas domain (dx = %.2f m)" % dx)
     L += obst_lines(V)
     L.append("&TAIL /")
     open(path, "w").write("\n".join(L) + "\n")
     return len(L)
+
+
+HATCH_X = (-0.2, 0.0)       # the core-module hatch throat: gas cells with centres at x = -0.1
+
+
+def hatch_obst_lines(V):
+    """&OBST lines that close the hatch throat slab (the open cells of the slab at x in [-0.2, 0])."""
+    dx = V["dx"]
+    i0 = round((HATCH_X[0] - V["x0"]) / dx)
+    i1 = round((HATCH_X[1] - V["x0"]) / dx)
+    W = dict(V, fluid=np.ones_like(V["fluid"]))     # obst_lines emits the non-fluid cells: the slab's gas cells
+    W["fluid"][:, :, i0:i1] = ~V["fluid"][:, :, i0:i1]
+    return [ln + "  core hatch closed" for ln in obst_lines(W)]
+
+
+def local_dx(V, E, x):
+    """Cell size at x: the fire-zone dx inside the fire-zone slab, else the screening dx."""
+    Z = E["fire_zone_mesh"]
+    return value(Z["dx_m"]) if Z["x0_m"] <= x < Z["x1_m"] else V["dx"]
+
+
+def explicit_nozzle(V, E, xyz, aim):
+    """One-cell nozzle at xyz aiming along aim ('+x'...'-z'): (vent XBs, body OBST XBs).
+
+    The point is snapped to the local grid: the cell containing it across the aim axis, the nearest
+    grid line along it. The body cell sits behind that line, the vent is on its face pointing at aim."""
+    axis, sgn = "xyz".index(aim[1]), 1 if aim[0] == "+" else -1
+    f = local_dx(V, E, xyz[0])
+    o = (V["x0"], V["y0"], V["z0"])
+    lo, hi = [0.0] * 3, [0.0] * 3
+    for a in range(3):
+        if a == axis:
+            plane = o[a] + round((xyz[a] - o[a]) / f) * f
+            lo[a], hi[a] = (plane - f, plane) if sgn > 0 else (plane, plane + f)
+        else:
+            lo[a] = o[a] + math.floor((xyz[a] - o[a]) / f + 1e-9) * f
+            hi[a] = lo[a] + f
+    plane = hi[axis] if sgn > 0 else lo[axis]
+    front = [(lo[a] + hi[a]) / 2 for a in range(3)]
+    front[axis] = plane + sgn * V["dx"] / 2
+    k, j, i = cell_index(V, front)
+    if not (0 <= i < V["nx"] and 0 <= j < V["ny"] and 0 <= k < V["nz"]) or not V["fluid"][k, j, i]:
+        raise ValueError(f"explicit nozzle {xyz} aim {aim}: the cell in front of the vent is not gas")
+    vent = [(lo[a], hi[a]) for a in range(3)]
+    vent[axis] = (plane, plane)
+    flat = lambda r: tuple(c for ab in r for c in ab)      # noqa: E731
+    return [flat(vent)], [flat(list(zip(lo, hi)))]
+
+
+def goal_a_conditions(C0, setup):
+    """Conditions for one Goal A run: extinguisher enabled, extinction on, fire-zone mesh, t_end 360 s
+    (the ext_* sweep base), then the setup applied on top. C0 is scenarios.load()."""
+    C = copy.deepcopy(C0)
+    for dotted, val in C["sweeps"]["base_changes"].items():
+        node = C
+        keys = dotted.split(".")
+        for k in keys[:-1]:
+            node = node[k]
+        tgt = node[keys[-1]]
+        if isinstance(tgt, dict) and "value" in tgt:
+            tgt["value"] = val
+        else:
+            node[keys[-1]] = val
+    E = C["extinguisher"]
+    E["goal_a"] = True
+    mode = setup.get("mode", "discharge")
+    closed = setup.get("hatch") == "closed" or mode == "hatch_closed"
+    if closed:
+        E["hatch_closed"] = True
+    if closed or not setup.get("fan_on", True) or mode == "fan_off":
+        C["boundaries"]["cabin_fan"]["volume_flow_m3_s"] = 0.0
+    nz, agent, flow = setup.get("nozzle"), setup.get("agent"), setup.get("flow_l_s")
+    if mode == "none" or not (nz and agent and flow):
+        E["position"] = E["agent"] = E["flow"] = None
+        return C
+    E["agent"], E["flow"], E["continuous"] = agent, f"q{int(flow)}", True
+    spot, xyz, aim = nz.get("spot"), nz.get("xyz"), nz.get("aim")
+    if spot:
+        E["position"] = spot
+        if xyz is None and (aim is None or aim == E["positions"][spot]["dir"]):
+            return C
+    if xyz is None:                              # preset with a different aim: aim from the preset's own outlet
+        E["explicit_nozzle"] = {"xyz": None, "aim": aim, "preset": spot}
+    else:
+        E["explicit_nozzle"] = {"xyz": [float(c) for c in xyz], "aim": aim or "+x"}
+    return C
+
+
+def write_goal_a(path, name, setup, C0, V, P):
+    """Write one Goal A case. For a preset with another aim the preset outlet's centre is the point."""
+    C = goal_a_conditions(C0, setup)
+    X = C["extinguisher"].get("explicit_nozzle")
+    if X and X["xyz"] is None:
+        vents, _, _ = nozzle(V, P, C["extinguisher"] | {"position": X["preset"]})
+        b = np.array(vents, dtype=float)
+        X["xyz"] = [float((b[:, 2 * a].min() + b[:, 2 * a + 1].max()) / 2) for a in range(3)]
+    return write_fds(path, name, C, V, P)
 
 
 def vent_area(xb):
@@ -358,7 +497,26 @@ def load_grid(path, dx):
     return dict(fluid=F, nx=nx, ny=ny, nz=nz, x0=x0, y0=y0, z0=z0, dx=dx)
 
 
+def load_context():
+    """(C0, V, P) from the stored grid: no CadQuery needed."""
+    raw = json.load(open(os.path.join(MIR, "geometry", "parts.json")))
+    P = {k: v["value"] for k, v in raw["parameters"].items()}
+    report = json.load(open(os.path.join(CAD, "report.json")))
+    C0 = load(os.path.join(HERE, "conditions.json"))
+    V = load_grid(os.path.join(INPUTS, "fds_grid.npz"), C0["mesh"]["dx_m"])
+    V["tgk_box"] = force_solid_box(V, report["parts"]["TGK_HOUSING"]["bbox_mm"])
+    return C0, V, P
+
+
 def main():
+    if "--goal-a" in sys.argv[1:]:
+        a = sys.argv[1:]
+        setup = json.loads(a[a.index("--goal-a") + 1])
+        out = a[a.index("--out") + 1] if "--out" in a else "goal_a.fds"
+        C0, V, P = load_context()
+        n = write_goal_a(out, os.path.splitext(os.path.basename(out))[0], setup, C0, V, P)
+        print(f"{out} ({n} lines)")
+        return
     reuse = "--reuse-grid" in sys.argv[1:]
     raw = json.load(open(os.path.join(MIR, "geometry", "parts.json")))
     P = {k: v["value"] for k, v in raw["parameters"].items()}

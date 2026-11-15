@@ -357,3 +357,20 @@ table.sweep select:disabled { border-color: transparent; background: none; appea
   .charts2 { grid-template-columns: 1fr; }
   .drawer { width: min(320px, 90vw); }
 }
+
+/* Goal A: KPI target bar and the agent's setup cards */
+.kpibar { flex: none; border-bottom: 1px solid var(--line); padding: 8px 10px; display: grid; gap: 5px; font: 11px var(--mono); color: var(--ink-2); }
+.kpibar .kh { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; } .kpibar .kh b { color: var(--accent); font-weight: 600; } .kpibar .kh span { color: var(--muted); font-size: 10.5px; }
+.kpibar .kt { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.kpibar input { width: 46px; background: var(--sunk); border: 1px solid var(--line-2); border-radius: 4px; color: var(--ink); font: 11px var(--mono); padding: 1px 4px; }
+.kres { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 1.4em; } .kres .kl { color: var(--muted); } .kres .kl.bad { color: var(--warn); }
+.kp { border: 1px solid var(--line-2); border-radius: 999px; padding: 0 7px; font: 10.5px var(--mono); white-space: nowrap; }
+.kp.pass { color: var(--ok); border-color: #2c6b52; } .kp.fail { color: var(--warn); border-color: #7a3a30; } .kp.na { color: var(--muted); }
+.cards { margin-top: 10px; display: grid; gap: 6px; } .cards .ch { font: 10.5px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.card { border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 9px; background: var(--sunk); display: grid; gap: 4px; }
+.card.on { border-color: var(--accent-line); background: var(--accent-soft); } .card.refused { opacity: .75; }
+.card .cn { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; } .card .cn span { font: 11px var(--mono); color: var(--ink-2); }
+.card .cw { font-size: 12px; color: var(--ink-2); } .card .cf { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 10.5px var(--mono); color: var(--muted); }
+.card .cf .ok { color: var(--ok); } .card .cf .new { color: #e3b04f; } .card .cf .warn { color: #e3b04f; } .card .cf .bad { color: var(--warn); }
+.card .apply { justify-self: start; border: 1px solid var(--ink); background: var(--ink); color: var(--bg); border-radius: 5px; padding: 3px 10px; font: 500 11.5px var(--mono); }
+.card .apply:disabled { background: var(--panel); color: var(--muted); border-color: var(--line-2); }

@@ -33,6 +33,9 @@ Shared demo workspace (data/sim/store.json; one workspace for everyone, so judge
                                       explicit nozzle coordinates from the LLM, checked against the voxel grid (simulation/inputs/fds_grid.npz)
   GET  /api/sim/coordinates           every saved run's nozzle coordinate, for the simulation team
   GET  /api/sim/flex                  FLEX (PSI-69) droplet tests on the axes the simulation shares: O2 fraction vs diluent added beyond air
+  POST /api/sim/validate              {edits, targets?, name?} -> Goal A card check (rag/goal_a.py): {accepted: true, setup, geometry,
+                                      library: {kind: exact|nearest|none, run, differences}, kpi, fds_minutes, apply} or {accepted: false, reason}
+  POST /api/sim/kpi                   {targets?} -> every Goal A library run with all KPI fields and the server's pass / fail
   POST /api/sim/reset                 team-only (this machine): back to the seeded demo workspace
 """
 import functools
@@ -100,7 +103,7 @@ def mir_asset(name: str):
 
 FLOW_L_S = {"q2": 2, "q6": 6, "q20": 20, "q60": 60}
 LEVELS = {"spot": ["P1", "P2", "P3", "P4", "P5", "P6"], "agent": ["CO2", "N2", "He"], "flow": [2, 6, 20, 60],
-          "fan": [True, False], "fire": [20, 40], "discharge": ["standard", "late"]}
+          "fan": [True, False], "fire": [20, 40], "discharge": ["standard", "late", "continuous"]}
 
 
 def _conditions() -> dict:
@@ -147,6 +150,8 @@ def _built_library() -> dict:
             setup = {"spot": e.get("position"), "agent": e.get("agent"), "flow": FLOW_L_S.get(e.get("flow")),
                      "fan": True, "fire": 20, "discharge": "standard"}
             runs.append({"id": name, "setup": setup, "stage": "stage 1 · before the auto-ignition fix",
+                         # the stage-1 burst (60 s start, 20 s): never an exact match under the Goal A timing rule
+                         "timing": "none" if not setup["spot"] else "burst 60 s start, 20 s",
                          "metrics": _metrics(s), "has_series": False, "has_flow": False})
     if SCENARIOS.is_file():
         d = json.loads(SCENARIOS.read_text())
@@ -156,7 +161,7 @@ def _built_library() -> dict:
             if not s or not s.get("completed"):
                 continue
             setup = {"spot": None, "agent": None, "flow": None, "fan": True, "fire": 20, "discharge": "standard", **ch}
-            runs.append({"id": name, "setup": setup, "stage": "scenario sweep · extinction off",
+            runs.append({"id": name, "setup": setup, "stage": "scenario sweep · extinction off", "goal_a": False,
                          "metrics": _metrics(s), "has_series": False, "has_flow": False})
     for r in runs:  # files the simulation team may have copied in since
         r["has_series"] = (SIMDATA / r["id"] / "series.json").is_file()
@@ -191,6 +196,8 @@ def distance(a: dict, b: dict) -> float:
         if a.get("discharge", "standard") != b.get("discharge", "standard"):
             d += 1
     if bool(a.get("fan", True)) != bool(b.get("fan", True)):
+        d += 2
+    if (a.get("hatch") or "open") != (b.get("hatch") or "open"):
         d += 2
     if (a.get("fire") or 20) != (b.get("fire") or 20):
         d += 1
@@ -295,6 +302,7 @@ class Nozzle(BaseModel):
     aim: str = Field("auto", pattern=r"^(auto|[+-][xyz])$")
     label: str | None = Field(None, max_length=80)
     source: str | None = Field(None, max_length=80)
+    preset: str | None = Field(None, max_length=4)   # a preset spot aimed another way: the spot it sits at
 
 
 class Setup(BaseModel):
@@ -303,7 +311,9 @@ class Setup(BaseModel):
     flow: int | None = None
     fan: bool = True
     fire: int = 20
-    discharge: str = "standard"
+    discharge: str = "standard"      # "continuous" for Goal A runs (from ignition to the end)
+    hatch: str = Field("open", pattern="^(open|closed)$")   # the core-module hatch (Goal A response mode "hatch_closed")
+    mode: str | None = Field(None, pattern="^(discharge|none|fan_off|hatch_closed)$")
     nozzle: Nozzle | None = None     # the exact coordinate asked for, when one was placed; the library match uses `spot`
 
 
@@ -323,7 +333,7 @@ def _check(s: Setup):
     if s.spot is not None and s.flow not in LEVELS["flow"]:
         raise HTTPException(400, f"flow must be one of {LEVELS['flow']} L/s")
     if s.fire not in LEVELS["fire"] or s.discharge not in LEVELS["discharge"]:
-        raise HTTPException(400, "fire must be 20 or 40 kW; discharge standard or late")
+        raise HTTPException(400, "fire must be 20 or 40 kW; discharge standard, late or continuous")
 
 
 @router.get("/api/sim/store")
@@ -441,6 +451,7 @@ class Message(BaseModel):
     text: str = Field(min_length=1, max_length=20000)
     context: str | None = Field(None, max_length=600)
     run: str | None = None
+    cards: list[dict] | None = Field(None, max_length=4)   # the Goal A setup cards proposed with this answer
 
 
 @router.post("/api/sim/conversation")
@@ -777,3 +788,37 @@ def flex_points() -> dict:
 @router.get("/api/sim/flex")
 def api_flex():
     return flex_points()
+
+
+# ---------------------------------------------------------------- Goal A: the agent's setup cards (rag/goal_a.py)
+
+def goal_a_ctx(targets: dict | None = None, lib: dict | None = None) -> dict:
+    """Everything rag.goal_a needs from the simulation side: library, presets, the geometry check, FLEX points."""
+    ext = _conditions().get("extinguisher", {})
+    return {"lib": lib or library(), "presets": _presets(), "targets": targets, "check_point": check_point,
+            "nearest_spot": nearest_spot, "flex_points": flex_points(),
+            "flex_notes": {k: v.get("flex") for k, v in ext.get("agents", {}).items()}}
+
+
+class ValidateReq(BaseModel):
+    edits: dict
+    targets: dict | None = None
+    name: str | None = Field(None, max_length=60)
+
+
+@router.post("/api/sim/validate")
+def api_validate(req: ValidateReq):
+    from . import goal_a
+    c = goal_a_ctx(req.targets)
+    return goal_a.validate(req.edits, c["lib"], c["presets"], req.targets, c["check_point"], c["nearest_spot"], req.name)
+
+
+class KpiReq(BaseModel):
+    targets: dict | None = None
+
+
+@router.post("/api/sim/kpi")
+def api_kpi(req: KpiReq):
+    from . import goal_a
+    c = goal_a_ctx(req.targets)
+    return goal_a.library_table(c["lib"], c["presets"], req.targets)

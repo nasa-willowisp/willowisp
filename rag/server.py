@@ -70,8 +70,10 @@ _day_hits: deque = deque()
 
 def _cache_key(req) -> str:
     q = " ".join(req.question.lower().split()).rstrip("?.! ")
-    return hashlib.sha256(json.dumps([q, req.inv or "", req.include_tests, req.model, state.get("cache_ver", ""), req.context or ""])
-                          .encode()).hexdigest()[:24]
+    key = [q, req.inv or "", req.include_tests, req.model, state.get("cache_ver", ""), req.context or ""]
+    if req.goal:   # only Goal A questions carry it, so the saved answers of every other question keep their keys
+        key.append(req.goal.model_dump())
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:24]
 
 
 # Bump when the shape of chart specs sent to the browser changes, so saved answers with old specs are not replayed.
@@ -196,12 +198,21 @@ def _corpus_stats(invs):
     return out, corpus
 
 
+class GoalContext(BaseModel):
+    """Goal A on the Mir page: the user's KPI targets and the page's current setup (S.setup). The server adds every
+    library run with all KPI fields and its pass / fail (rag.goal_a.context_text), so the page does not have to."""
+    goal: str = Field("A", pattern="^A$")
+    targets: dict | None = None
+    setup: dict | None = None
+
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     inv: str | None = None
     include_tests: bool = True
     model: str = config.LLM_MODEL
     context: str | None = Field(None, max_length=600)   # what the asker is looking at (the Mir Main page's setup or run), for the model only
+    goal: GoalContext | None = None                      # the Mir page's Goal A panel: the agent can then propose setup cards
 
 
 def _sse(event: str, data) -> bytes:
@@ -267,7 +278,8 @@ def ask(req: AskRequest, request: Request):
 
     key = _cache_key(req)
     cached = CACHE_DIR / f"{key}.json"
-    if cached.exists():
+    # Goal A answers depend on the live run library and the KPI targets: never replayed from or written to the cache
+    if cached.exists() and not req.goal:
         def replay():
             yield _sse("cached", {"saved": json.loads(cached.read_text()).get("saved")})
             for ev, data in json.loads(cached.read_text())["events"]:
@@ -290,7 +302,7 @@ def ask(req: AskRequest, request: Request):
         for ev, data in _live_events(req, inv):
             log.append((ev, data)); ok = ok and ev != "error"
             yield _sse(ev, data)
-        if ok and any(ev == "delta" for ev, _ in log):
+        if ok and not req.goal and any(ev == "delta" for ev, _ in log):
             CACHE_DIR.mkdir(exist_ok=True)
             merged = []
             for ev, data in log:  # store deltas merged: smaller files, same replay
@@ -324,9 +336,21 @@ def _live_events(req, inv):
         yield ("error", f"Retrieval failed: {e}")
         return
     yield ("sources", [_source_card(n, h) for n, h in enumerate(hits, 1)])
-    con = testdb.connect() if state["db"] else None
     try:
-        if con:
+        con = testdb.connect() if state["db"] and testdb.DB_PATH.exists() else None
+    except Exception:  # noqa: BLE001 - the database moved or is being replaced (data/ sync): answer without it
+        con = None
+    try:
+        if req.goal:   # Goal A on the Mir page: the tool loop runs with or without the test database
+            from . import goal_a
+            ctx = sim_routes.goal_a_ctx(req.goal.targets)
+            page = goal_a.run_setup({"setup": req.goal.setup, "timing": goal_a.TIMING}, ctx["presets"]) if req.goal.setup else None
+            goal = {"ctx": ctx, "text": goal_a.context_text(ctx["lib"], ctx["presets"], req.goal.targets, page)}
+            def search(query, acc):
+                with _search_lock:
+                    return state["retriever"].search(query, accession=inv or acc, k_docs=6, k_tests=2 if req.include_tests else 0)
+            gen = stream_with_tools(state["client"], con, _with_context(req), hits, model=req.model, search=search, goal=goal)
+        elif con:
             def search(query, acc):   # the model's own follow-up searches; a scope chosen by the visitor stays in force
                 with _search_lock:
                     return state["retriever"].search(query, accession=inv or acc, k_docs=6,
