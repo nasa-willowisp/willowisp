@@ -8,6 +8,7 @@
 &REAC FUEL='ETHYLENE', SOOT_YIELD=0.1, CO_YIELD=0.05, CRITICAL_FLAME_TEMPERATURE=1420, AUTO_IGNITION_TEMPERATURE=200 /  fuel surrogate (real fuel unknown)
 &SPEC ID='O2_JET', FORMULA='O2' /  tracer for the candle's O2 (does not feed the burner; ambient O2 is in lumped AIR)
 &SURF ID='PANEL', DEFAULT=.TRUE., COLOR='GRAY 80' /  adiabatic inert panels
+&SPEC ID='HELIUM' /  primitive species for the agent
 &SPEC ID='AGENT', SPEC_ID(1)='HELIUM', VOLUME_FRACTION(1)=1. /  extinguishing agent: He
 &COMB EXTINCTION_MODEL='EXTINCTION 2' /  local extinction on: critical flame temperature on the REAC line, calibrated to the FLEX N2 limit
 &RAMP ID='FIRE', T=30.0, F=0. /

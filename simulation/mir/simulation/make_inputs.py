@@ -242,7 +242,10 @@ def write_fds(path, scenario, C, V, P):
          "&SPEC ID='O2_JET', FORMULA='O2' /  tracer for the candle's O2 (does not feed the burner; ambient O2 is in lumped AIR)",
          "&SURF ID='PANEL', DEFAULT=.TRUE., COLOR='GRAY 80' /  adiabatic inert panels"]
     if ext and E.get("agent"):
-        L.append(E["agents"][E["agent"]]["fds_spec"] + f"  extinguishing agent: {E['agent']}")
+        ag = E["agents"][E["agent"]]
+        if ag.get("fds_declare"):   # a primitive species outside FDS's default simple chemistry (He, Ar, SF6)
+            L.append(ag["fds_declare"] + "  primitive species for the agent")
+        L.append(ag["fds_spec"] + f"  extinguishing agent: {E['agent']}")
     # the fire vent releases the fuel surrogate (sized to the HRR) and the candle's O2 together
     area = dx * dx
     o2_rate = v(S["o2_jet"]["o2_total_kg"]) / burn

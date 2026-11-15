@@ -38,7 +38,11 @@
   const nearest = (setup) => { let best = null, bd = Infinity; for (const r of S.lib.runs) { const d = distance(setup, r.setup); if (d < bd) { best = r; bd = d; } } return { run: best, d: bd }; };
   const libRun = (id) => S.lib.runs.find((r) => r.id === id);
   const xyzTxt = (xyz) => `(${xyz.map((v) => (+v).toFixed(2)).join(", ")})`;
-  const describe = (s, short) => !s.spot ? (short ? "no discharge" : `no extinguisher · fan ${s.fan ? "on" : "off"} · ${s.fire} kW`)
+  // Goal A runs (FDS jobs) carry the normalised setup {nozzle, agent, flow_l_s, start_s, mode, ...}: map it to the page's shape
+  const pageSetup = (s) => !s || !s.mode || "spot" in s ? s : { spot: s.nozzle ? (s.nozzle.spot || "xyz") : null, agent: s.agent, flow: s.flow_l_s, start_s: s.start_s,
+    fan: s.fan_on, hatch: s.hatch, fire: 20, discharge: "continuous", nozzle: s.nozzle && s.nozzle.xyz ? { xyz: s.nozzle.xyz, aim: s.nozzle.aim } : null };
+  const describe = (s0, short) => { const s = pageSetup(s0); return describe0(s, short); };
+  const describe0 = (s, short) => !s.spot ? (short ? "no discharge" : `no extinguisher · fan ${s.fan ? "on" : "off"} · ${s.fire} kW`)
     : `${s.nozzle ? `${xyzTxt(s.nozzle.xyz)} ${s.nozzle.aim && s.nozzle.aim !== "auto" ? s.nozzle.aim + " " : ""}→ ${s.spot}` : s.spot} · ${AG[s.agent] || s.agent} · ${s.flow} L/s` + (short ? "" : ` · fan ${s.fan ? "on" : "off"}${s.hatch === "closed" ? " · hatch closed" : ""}${s.fire !== 20 ? ` · ${s.fire} kW` : ""}${s.discharge === "late" ? " · late" : ""}`);
   const diffs = (a, b) => { const out = []; if ((a.spot || null) !== (b.spot || null)) out.push(`spot ${a.spot || "none"} → ${b.spot || "none"}`); if (a.spot && b.spot && a.agent !== b.agent) out.push(`agent ${AG[a.agent]} → ${AG[b.agent]}`);
     if (a.spot && b.spot && a.flow !== b.flow) out.push(`flow ${a.flow} → ${b.flow}`); if (!!a.fan !== !!b.fan) out.push(`fan ${a.fan ? "on" : "off"} → ${b.fan ? "on" : "off"}`); if ((a.hatch || "open") !== (b.hatch || "open")) out.push(`hatch ${a.hatch || "open"} → ${b.hatch || "open"}`); if ((a.fire || 20) !== (b.fire || 20)) out.push(`fire ${a.fire} → ${b.fire} kW`);
@@ -99,7 +103,7 @@
     const going = r.status === "queued" || r.status === "running" || S.loading[r.id] || jgo;
     el.innerHTML = `<span class="name">${esc(r.name)}</span><span class="mark${r.status === "done" && !going ? " ok" : ""}">${r.kind === "home" ? "" : going ? "" : r.status === "done" ? (open ? "open" : "✓") : r.status === "cancelled" ? "cancelled" : ""}</span>` +
       (r.kind !== "home" ? `<button class="more" type="button" aria-label="More">⋯</button>` : "") +
-      (jgo ? `<div class="bar"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div><div class="sub">FDS ${j.status}${j.status === "running" ? ` · ${Math.round((j.progress || 0) * 100)} %${j.sim_time_s != null ? ` · t = ${Math.round(j.sim_time_s)} / ${j.t_end_s} s` : ""}` : ` · about ${j.fds_minutes || 25} min`}</div>`
+      (jgo ? `<div class="bar"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div><div class="sub">FDS ${j.status}${j.status === "running" ? ` · ${Math.round((j.progress || 0) * 100)} %${j.sim_time_s != null ? ` · t = ${Math.round(j.sim_time_s)} / ${j.t_end_s} s` : ""}` : ` · about ${j.fds_minutes || 6} min`}</div>`
         : going ? `<div class="bar"><i style="width:${Math.round((S.loading[r.id]?.progress ?? r.progress ?? 0) * 100)}%"></i></div><div class="sub">${r.status === "queued" ? "queued" : "loading result files"} · ${Math.round((S.loading[r.id]?.progress ?? r.progress ?? 0) * 100)} %</div>` : "")
       + (jbad ? `<div class="sub bad" title="${esc(j.message || "")}">FDS ${esc(j.status)}${j.status === "blocked" ? ": FDS is not installed on this server" : ""} · the nearest library run stands in</div>` : "");
     el.onclick = (e) => { if (e.target.closest(".more")) { const b = e.target.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, menuFor(r)); return; }
@@ -127,7 +131,7 @@
     try {
       // the library is a cache: an exact match is reused, anything else becomes an FDS job (rag/sim_jobs.py)
       const job = await api("POST", "/api/sim/jobs", { edits: setupEdits(S.setup), name, targets: S.targets });
-      S.jobs[job.id] = job; if (job.status !== "done") toast(job.status === "blocked" ? `${name}: case written, but FDS is not installed on this server` : `${name}: FDS run queued (about ${job.fds_minutes || 25} min)`);
+      S.jobs[job.id] = job; if (job.status !== "done") toast(job.status === "blocked" ? `${name}: case written, but FDS is not installed on this server` : `${name}: FDS run queued (about ${job.fds_minutes || 6} min)`);
       const res = await api("POST", "/api/sim/runs", { name, kind: "run", setup, job: job.id });
       const r = res.made[0]; $("#run-name").value = ""; syncRunButton();
       await settle(r, job.status !== "done");   // a queued FDS run is not finished: the run list shows its progress
@@ -265,8 +269,8 @@
     $("#showing").textContent = `showing the result of ${r.name}`; renderRuns(); syncContext(); setBack();
     const lr = runLib(r), m = metricsOf(r), jb = jobOf(r);
     const card = $("#run-card");
-    card.innerHTML = `<div><div class="t">${esc(r.name)} · ${esc(describe(r.setup))}</div><div class="s">${lr ? (r.exact ? `<span>exact library run · precomputed</span>` : `<span class="near">asked ${esc(describe(r.setup, true))} → showing ${esc(describe(lr.setup, true))}</span>`) + `<span>${esc(lr.stage)}</span>` : "<span>no library run</span>"}
-      ${m.crew_co2 != null ? `<span>crew CO₂ ${fmt3(m.crew_co2)}</span>` : ""}${m.crew_min_o2 != null ? `<span>crew O₂ min ${fmt3(m.crew_min_o2)}</span>` : ""}<span>Soyuz ${m.soyuz_ok ? "✓" : "✕"}</span></div>
+    card.innerHTML = `<div><div class="t">${esc(r.name)} · ${esc(describe(r.setup))}</div><div class="s">${lr ? (r.exact || (jb && jb.status === "done") ? `<span>${jb && jb.status === "done" && !jb.reused ? "computed for this run by FDS" : "exact library run · precomputed"}</span>` : `<span class="near">asked ${esc(describe(r.setup, true))} → showing ${esc(describe(lr.setup, true))}</span>`) + `<span>${esc(lr.stage)}</span>` : "<span>no library run</span>"}
+      ${m.crew_co2 != null ? `<span>crew CO₂ ${fmt3(m.crew_co2)}</span>` : ""}${m.crew_min_o2 != null ? `<span>crew O₂ min ${fmt3(m.crew_min_o2)}</span>` : ""}${m.soyuz_ok != null ? `<span>Soyuz ${m.soyuz_ok ? "✓" : "✕"}</span>` : ""}${m.jet_speed_at_flame_cm_s != null ? `<span>jet at flame ${fmt3(m.jet_speed_at_flame_cm_s)} cm/s</span>` : ""}${m.agent_kg != null ? `<span>${fmt3(m.agent_kg)} kg agent</span>` : ""}</div>
       ${r.setup.nozzle ? `<div class="s"><span>✦ nozzle asked at <b style="color:var(--accent)">${xyzTxt(r.setup.nozzle.xyz)} m</b>, blows ${esc(r.setup.nozzle.aim)} (${esc(r.setup.nozzle.label || "")}) · the library has no run there yet, so ${esc(lr ? lr.id : "none")} stands in</span><button class="copy" type="button" data-copy>copy coordinate</button></div>` : ""}</div>${badge(m)}`;
     const cp = $("[data-copy]", card); if (cp) cp.onclick = () => copyText(coordLine(r.setup));
     if (jb) card.firstElementChild.insertAdjacentHTML("beforeend", `<div class="s"><span>${jb.reused ? `reused library run ${esc(jb.library_run)}` : jb.status === "done" ? `computed by FDS job ${esc(jb.id)}` : `FDS job ${esc(jb.status)}${jb.message ? " · " + esc(jb.message) : ""}`}</span></div>`);
@@ -553,7 +557,7 @@
     try { const c = await api("POST", "/api/sim/validate", { edits: setupEdits(S.setup), targets: S.targets }); if (seq === checkSeq) { S.check = c; renderKres(); } } catch { /* the bar keeps the last check */ } }
   function renderKres() {
     const box = $("#kres"); if (!box) return;
-    if (S.view.kind === "run") { const r = runOf(S.view.id), k = r && kpiOfRun(r.library_run);
+    if (S.view.kind === "run") { const r = runOf(S.view.id), lr = r && runLib(r), k = lr && kpiOfRun(lr.id);
       box.innerHTML = k ? `<span class="kl">${esc(r.name)} · library run ${esc(k.id)} (${esc(k.timing)})</span>${kpiChips(k.kpi)}` : `<span class="kl">no KPI values for this run</span>`; return; }
     const c = S.check; if (!c) { box.innerHTML = ""; return; }
     if (!c.accepted) { box.innerHTML = `<span class="kl bad">setup refused: ${esc(c.reason)}</span>`; return; }

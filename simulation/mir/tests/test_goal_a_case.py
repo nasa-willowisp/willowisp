@@ -186,3 +186,19 @@ def test_old_burst_behaviour_unchanged(tmp_path):
     L = path.read_text().splitlines()
     assert ramp(L) == [(60.0, 0), (61.0, 1), (80.0, 1), (81.0, 0)]
     assert not any("flame_base_velocity" in ln or ln.startswith("&ZONE") for ln in L)
+
+
+@pytest.mark.parametrize("agent,prim", [("He", "HELIUM"), ("Ar", "ARGON"), ("SF6", "SULFUR HEXAFLUORIDE")])
+def test_primitive_species_declared_before_agent(tmp_path, agent, prim):
+    """FDS 6.11 stops with ERROR(168) 'Sub-species 1 not found' unless a primitive outside the default simple chemistry
+    is declared before the lumped AGENT (checked with FDS 6.11.1 on 2026-11-15)."""
+    L = build(tmp_path, setup(agent=agent))
+    i = next(k for k, l in enumerate(L) if l.startswith(f"&SPEC ID='{prim}' /"))
+    j = next(k for k, l in enumerate(L) if l.startswith("&SPEC ID='AGENT'"))
+    assert i < j
+
+
+def test_co2_n2_need_no_declaration(tmp_path):
+    for agent in ("CO2", "N2"):
+        L = build(tmp_path, setup(agent=agent))
+        assert not any(l.startswith("&SPEC ID='CARBON DIOXIDE' /") or l.startswith("&SPEC ID='NITROGEN' /") for l in L)

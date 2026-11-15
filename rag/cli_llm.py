@@ -29,6 +29,7 @@ MODEL = os.environ.get("WILLOWISP_CLI_MODEL", "sonnet" if CLI == "claude" else "
 EFFORT = os.environ.get("WILLOWISP_CLI_EFFORT", "medium")
 TIMEOUT = 600
 MARK = "<tool_calls>"
+INVALID = "invalid_tool_call"   # a <tool_calls> block that was not valid JSON (see rag.chat)
 
 TOOL_GUIDE = """
 
@@ -108,9 +109,14 @@ def _split_tools(text: str):
     body = body[:body.find("</tool_calls>")] if "</tool_calls>" in body else body
     try:
         calls = json.loads(body.strip())
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as e:
         m = re.search(r"\[.*\]", body, re.S)
-        calls = json.loads(m.group(0)) if m else []
+        try:
+            calls = json.loads(m.group(0)) if m else []
+        except json.JSONDecodeError:
+            # hand the error back as a tool call the loop answers with an error, so the model resends valid JSON
+            return text[:i].rstrip(), [Block(type="tool_use", id=f"toolu_{uuid.uuid4().hex[:16]}", name=INVALID,
+                                             input={"error": f"{e.msg} at char {e.pos}", "near": body[max(0, e.pos - 60):e.pos + 20]})]
     if isinstance(calls, dict):
         calls = [calls]
     uses = [Block(type="tool_use", id=f"toolu_{uuid.uuid4().hex[:16]}", name=str(c.get("name")),

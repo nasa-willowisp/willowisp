@@ -584,6 +584,11 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
                         text = "No new excerpts: the best matches for that query are already among the excerpts you have."
                     if args.get("investigation") and not acc:
                         text = f"(Unknown investigation {args['investigation']!r}; searched all investigations.)\n" + text
+                elif u.name == "invalid_tool_call":   # rag.cli_llm: the <tool_calls> block was not valid JSON
+                    results.append({"type": "tool_result", "tool_use_id": u.id, "is_error": True,
+                                    "content": f"Your <tool_calls> block was not valid JSON ({args.get('error')}, near {args.get('near')!r}). "
+                                               "Send the same calls again as valid JSON (escape quotes inside strings) and write no other text."})
+                    continue
                 elif u.name in goal_tools:
                     text, events = goal_a.run_tool(u.name, args, goal["ctx"])
                     for ev in events:

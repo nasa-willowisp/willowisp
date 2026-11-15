@@ -151,7 +151,7 @@ def _built_library() -> dict:
                      "fan": True, "fire": 20, "discharge": "standard"}
             runs.append({"id": name, "setup": setup, "stage": "stage 1 · before the auto-ignition fix",
                          # the stage-1 burst (60 s start, 20 s): never an exact match under the Goal A timing rule
-                         "timing": "none" if not setup["spot"] else "burst 60 s start, 20 s",
+                         "timing": "stage 1 (before the AIT fix)" if not setup["spot"] else "burst 60 s start, 20 s",
                          "metrics": _metrics(s), "has_series": False, "has_flow": False})
     if SCENARIOS.is_file():
         d = json.loads(SCENARIOS.read_text())

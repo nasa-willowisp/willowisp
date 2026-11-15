@@ -31,9 +31,9 @@ AIMS = ("+x", "-x", "+y", "-y", "+z", "-z")
 MODES = ("discharge", "none", "fan_off", "hatch_closed")
 TIMING = "continuous"          # the Goal A timing rule; library runs under any other rule never match exactly
 DEFAULT_TARGETS = {"knockdown_pct": 50.0, "crew_co2_pct": 3.0, "crew_min_o2_pct": 17.0}
-# ESTIMATED: wall time of one extinguisher case (fire-zone mesh, 360 s simulated) on a 10-core laptop; replace with the
-# measured time once the regenerated library is run.
-FDS_MINUTES_PER_RUN = 25
+# Measured 2026-11-15: one Goal A case (fire-zone mesh, 360 s simulated, 2 MPI processes, FDS 6.11.1) took about 5 min
+# of wall time on Eric's Mac; rounded up for a busy machine.
+FDS_MINUTES_PER_RUN = 6
 QUICK_FLOWS = (2, 6, 20, 60)   # the stage-1 flow levels, offered as shortcuts; flow itself is any number within the bounds
 NOZZLE_AREA_M2 = 0.01          # one fire-zone cell (simulation/mir/simulation/conditions.json extinguisher.nozzle_cell_m)
 
@@ -193,6 +193,8 @@ def differences(a: dict, b: dict) -> list[str]:
     out = []
     if a["mode"] != b["mode"]:
         out.append(f"mode {a['mode']} vs {b['mode']}")
+    if a["mode"] == b["mode"] == "none" and a["timing"] != b["timing"] and "none" not in (a["timing"], b["timing"]):
+        out.append(f"timing {a['timing']} vs {b['timing']}")   # a baseline from an older model run is evidence only
     if a["mode"] != "none" and b["mode"] != "none":
         na, nb = a["nozzle"], b["nozzle"]
         if na["xyz"] is not None or nb["xyz"] is not None:
@@ -249,8 +251,9 @@ def targets_of(t: dict | None) -> dict:
 
 
 def baseline_hrr(runs: list[dict]) -> tuple[float | None, str | None]:
-    """Heat release of the no-discharge baseline (fan on, hatch open), the reference for knockdown."""
-    for r in runs:
+    """Heat release of the no-discharge baseline (fan on, hatch open), the reference for knockdown. A Goal A run
+    (current model, timing rule) wins over an older one."""
+    for r in sorted(runs, key=lambda r: r["goal_a_setup"]["timing"] != TIMING):
         s = r["goal_a_setup"]
         if s["mode"] == "none" and s["fan_on"] and s["hatch"] == "open":
             m = r.get("metrics") or {}

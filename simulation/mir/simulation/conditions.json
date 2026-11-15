@@ -333,7 +333,9 @@
     "psi": {
      "flex": "PSI-69",
      "source": "FLEX (PSI-69) NASA PSI experimental table, data_preprocessed/psi-69_preprocess.csv"
-    }
+    },
+    "fds_declare": "&SPEC ID='HELIUM' /",
+    "fds_declare_note": "FDS 6.11 needs the primitive species declared before the lumped AGENT (ERROR(168) 'Sub-species 1 not found' otherwise); CO2 and N2 are in the default simple chemistry"
    },
    "Ar": {
     "label": "argon",
@@ -347,7 +349,9 @@
     "crew_note": "inert; harms only by displacing O2 (an inergen component)",
     "psi": null,
     "psi_note": "no PSI test used argon as the diluent: the agent must say its effect is not backed by PSI data",
-    "fds_species": "ARGON (FDS predefined species table, FDS User Guide)"
+    "fds_species": "ARGON (FDS predefined species table, FDS User Guide)",
+    "fds_declare": "&SPEC ID='ARGON' /",
+    "fds_declare_note": "FDS 6.11 needs the primitive species declared before the lumped AGENT (ERROR(168) 'Sub-species 1 not found' otherwise); CO2 and N2 are in the default simple chemistry"
    },
    "SF6": {
     "label": "sulfur hexafluoride",
@@ -361,7 +365,9 @@
     "crew_note": "inert as a gas, but decomposes in flame into toxic HF and sulfur fluorides; dense, pools in a cabin",
     "psi": null,
     "psi_note": "no PSI test used SF6: not backed by PSI data",
-    "fds_species": "SULFUR HEXAFLUORIDE (FDS predefined species table, FDS User Guide); check the name on the first run"
+    "fds_species": "SULFUR HEXAFLUORIDE (FDS predefined species table, FDS User Guide); check the name on the first run",
+    "fds_declare": "&SPEC ID='SULFUR HEXAFLUORIDE' /",
+    "fds_declare_note": "FDS 6.11 needs the primitive species declared before the lumped AGENT (ERROR(168) 'Sub-species 1 not found' otherwise); CO2 and N2 are in the default simple chemistry"
    }
   },
   "positions": {
