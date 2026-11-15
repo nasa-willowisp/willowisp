@@ -65,11 +65,11 @@ def run_entry(r: dict, short: str, ref: bool = False) -> dict:
 
 
 def _flex_series(runs: list) -> list:
-    """The FLEX tests to draw beside the runs: up to four per agent the candidates use, in the runs' order."""
+    """The FLEX tests to draw beside the runs: up to three per agent the candidates use, in the runs' order."""
     out = []
     for agent in dict.fromkeys(r["agent"] for r in runs if not r["ref"] and r["agent"]):
         try:
-            out += flex_series.nearest(agent, 4)
+            out += flex_series.nearest(agent, 3)
         except Exception as e:   # noqa: BLE001  the result still shows without them
             SR.log.warning("result: FLEX series for %s: %s", agent, e)
     return out

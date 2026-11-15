@@ -43,6 +43,15 @@ b { color: var(--ink); font-weight: 600; }
 .pill.v-out { color: var(--good); border-color: rgba(82, 209, 138, .45); } .pill.v-out i { background: var(--good); box-shadow: 0 0 10px var(--good); }
 .pill.v-partial { color: var(--warn); border-color: rgba(255, 190, 85, .45); } .pill.v-partial i { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
 .pill.v-burning { color: var(--bad); border-color: rgba(255, 99, 120, .45); } .pill.v-burning i { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+.best { border: 1px solid rgba(255, 122, 46, .45); border-radius: 12px; background: rgba(14, 17, 22, .92); padding: 14px 16px; display: grid; gap: 8px; max-width: 860px; }
+.best .k { font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--fire-2); }
+.best h2 { font-size: clamp(19px, 2.4vw, 24px); font-weight: 600; }
+.best .where { font: 13px/1.5 var(--mono); color: var(--ink-2); }
+.best .why { font-size: 14px; color: var(--ink); }
+.best .stats { display: flex; flex-wrap: wrap; gap: 6px; }
+.best .stats span { font: 12px var(--mono); color: var(--ink-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+.best .stats b { color: var(--ink); }
+.best .alt { font: 12px var(--mono); color: var(--muted); }
 .summary { font-size: 16px; line-height: 1.6; color: var(--ink); max-width: 68ch; }
 .note { font: 12px/1.5 var(--mono); color: var(--warn); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-top: 6px; }
@@ -114,6 +123,7 @@ ul.cav { margin: 0; padding-left: 18px; display: grid; gap: 5px; color: var(--in
     <div class="title" id="title"></div>
     <h1 class="headline" id="headline"></h1>
     <div class="pills" id="pills"></div>
+    <div class="best" id="best" hidden></div>
     <p class="summary" id="summary"></p>
     <p class="note" id="note" hidden></p>
     <div class="kpis" id="kpis"></div>
@@ -145,7 +155,7 @@ ul.cav { margin: 0; padding-left: 18px; display: grid; gap: 5px; color: var(--in
 
     <section id="ts-sec" hidden>
       <div class="sh"><span class="k">Over time</span><h2>How the flame dies, in orbit and in the cabin</h2>
-        <p>For each agent in your runs, up to four FLEX flights with that agent nearest cabin air, read from their flight plots, beside the heat release of all your runs. A 3 mm droplet burns for seconds and the cabin fire for minutes: compare the shapes.</p></div>
+        <p>The heat release of all your runs, then for each agent up to three FLEX flights with that agent nearest cabin air, read from their flight plots, beside your runs with the same agent. A 3 mm droplet burns for seconds and the cabin fire for minutes: compare the shapes.</p></div>
       <div id="ts"></div>
     </section>
 
@@ -193,6 +203,18 @@ ul.cav { margin: 0; padding-left: 18px; display: grid; gap: 5px; color: var(--in
     $("pills").innerHTML = `<span class="pill ${V[0]}"><i></i>${V[1]}</span><span class="pill">${R.length} run${R.length > 1 ? "s" : ""} · ${D.flex.length} FLEX tests</span>` +
       `<span class="pill">${D.writer === "ai" ? "Written by Claude" : "Written from the numbers"}</span>`;
     $("summary").textContent = D.summary || "";
+    if (D.best) {
+      const B = D.best, br = R.find((r) => r.id === B.id) || {}, bm = br.metrics || {};
+      $("best").innerHTML = `<span class="k">Best place found</span><h2><span style="color:${br.color || "inherit"}">◆</span> ${esc(B.short)} · ${AG[B.agent] || esc(B.agent || "")} ${fl(B.flow_l_s)} L/s</h2>
+        <div class="where">${esc(B.place && B.place.text || "")}${B.place && B.place.xyz ? ` · x, y, z = ${B.place.xyz.map((v) => (+v).toFixed(1)).join(", ")} m` : ""}</div>
+        <div class="why">It ${esc(B.why)}.</div>
+        <div class="stats"><span>heat release left <b>${kw(bm.mean_hrr_after_discharge_kw)}</b></span><span>lowest <b>${kw(bm.min_hrr_after_discharge_kw)}</b></span>
+          <span>crew hatch max <b>${bm.core_hatch_max_temp_c == null ? "—" : (+bm.core_hatch_max_temp_c).toFixed(0) + " °C"}</b></span>
+          <span>module centre max <b>${bm.module_center_max_temp_c == null ? "—" : (+bm.module_center_max_temp_c).toFixed(0) + " °C"}</b></span>
+          <span>agent at flame <b>${pct(bm.flame_base_max_agent)}</b></span><span>crew CO₂ <b>${pct(bm.core_hatch_max_co2)}</b></span></div>
+        ${B.coolest ? `<div class="alt">Coolest crew position: ${esc(B.coolest.short)} (${(+B.coolest.core_hatch_max_temp_c).toFixed(0)} °C at the core hatch).</div>` : ""}`;
+      $("best").hidden = false;
+    }
     if (D.note) { $("note").hidden = false; $("note").textContent = D.note; }
     const best = R.slice().sort((a, b) => (a.metrics.mean_hrr_after_discharge_kw ?? 1e9) - (b.metrics.mean_hrr_after_discharge_kw ?? 1e9))[0];
     const reach = R.slice().sort((a, b) => (b.metrics.flame_base_max_agent || 0) - (a.metrics.flame_base_max_agent || 0))[0];
@@ -288,7 +310,7 @@ ul.cav { margin: 0; padding-left: 18px; display: grid; gap: 5px; color: var(--in
 
   // ---- FLEX histories beside the runs, per agent
   function lines(svg, o) {
-    const W = 460, H = 230, L = 46, Rr = o.y2 ? 46 : 14, T = 12, B = 34;
+    const W = o.W || 460, H = o.H || 230, L = 46, Rr = o.y2 ? 46 : 14, T = 12, B = 34;
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
     const all = o.series.filter((q) => !q.y2).flatMap((q) => q.pts);
     const xmax = o.xmax || Math.max(1, ...o.series.flatMap((q) => q.pts.map((p) => p[0])));
@@ -313,26 +335,35 @@ ul.cav { margin: 0; padding-left: 18px; display: grid; gap: 5px; color: var(--in
   }
   function series(D, R) {
     const TS = D.flex_series || [];
-    if (!TS.length && !R.length) return;
     const host = $("ts"), smooth = (s) => s.map((p, i) => { const w = s.slice(Math.max(0, i - 2), i + 3); return [p[0], w.reduce((a, q) => a + q[1], 0) / w.length]; });
     const AGC = { CO2: css("--co2"), N2: css("--n2"), He: css("--he") };
-    const dil = (t) => t.co2 ? `${t.co2} % CO₂` : t.he ? `${t.he} % He` : "N₂ balance";
-    const pair = document.createElement("div"); pair.className = "pair"; host.appendChild(pair);
-    if (TS.length) {
+    const t0 = R.find((r) => r.start_s != null), disc = [{ x: t0 ? t0.start_s : 60, label: "discharge" }];
+    // all runs: one heat-release chart
+    const all = document.createElement("div"); all.className = "fig";
+    all.innerHTML = `<h3 style="font:600 13px var(--sans);margin:0 0 2px">Heat release, all runs</h3><div class="legend" style="margin:4px 0">${R.map((r) => `<span><i style="background:${r.color}"></i>${esc(r.short)} · ${AG[r.agent] || ""} ${fl(r.flow_l_s)} L/s</span>`).join("")}</div><div class="scroll"><svg></svg></div>`;
+    host.appendChild(all);
+    const sv = all.querySelector("svg"); sv.style.minWidth = "560px";
+    lines(sv, { series: R.map((r) => ({ pts: smooth(r.hrr), color: r.color, w: 1.7 })), xLabel: "Time, s", yLabel: "Heat release, kW", ymax: 30, vmarks: disc, W: 940, H: 300 });
+    // per agent: FLEX flights beside the runs with that agent
+    const dashes = ["", "5 3", "2 3"];
+    for (const agent of [...new Set(TS.map((t) => t.agent))]) {
+      const tests = TS.filter((t) => t.agent === agent), runs = R.filter((r) => r.agent === agent), c = AGC[agent] || css("--ink");
+      const dil = (t) => agent === "CO2" ? `${t.co2} % CO₂` : agent === "He" ? `${t.he} % He` : "N₂ balance";
+      const head = document.createElement("div"); head.className = "agent-h";
+      head.innerHTML = `<b style="color:${c}">${AG[agent]}</b><span>${tests.length} FLEX flight${tests.length > 1 ? "s" : ""} · ${runs.length} of your runs</span>`;
+      host.appendChild(head);
+      const pair = document.createElement("div"); pair.className = "pair"; host.appendChild(pair);
       const fx = document.createElement("div"); fx.className = "fig";
-      const dashes = ["", "6 3", "2 3", "8 3 2 3"], n = {};
-      const ser = TS.map((t) => { const k = n[t.agent] = (n[t.agent] || 0) + 1; return { t, dash: dashes[(k - 1) % dashes.length] }; });
-      fx.innerHTML = `<h3>FLEX in orbit · flame diameter, ${TS.length} flights</h3><div class="sub">` +
-        ser.map(({ t, dash }) => `<span style="color:${AGC[t.agent]}">${dash ? "╌" : "━"}</span> ${esc(t.test.id.split("_")[0])} · ${esc(t.test.fuel)} · ${t.test.o2} % O₂ · ${dil(t.test)} · ${esc(t.test.endMode || "")}`).join("<br>") + `</div><svg></svg>`;
+      fx.innerHTML = `<h3>FLEX in orbit · flame diameter (droplet size, grey)</h3><div class="sub">${tests.map((t, i) => `${["solid", "dashed", "dotted"][i] || "dashed"}: ${esc(t.test.id.split("_")[0])} · ${esc(t.test.fuel)} · ${t.test.o2} % O₂ · ${dil(t.test)} · ${esc(t.test.endMode || "")}`).join("<br>")}</div><svg></svg>`;
       pair.appendChild(fx);
-      lines(fx.querySelector("svg"), { series: ser.filter(({ t }) => t.series && t.series.flame).map(({ t, dash }) => ({ pts: t.series.flame, color: AGC[t.agent] || css("--ink"), dash, endMark: true, w: 1.6 })),
-        xLabel: "Time, s", yLabel: "Flame diameter, mm", robust: true });
+      const ser = [];
+      tests.forEach((t, i) => { const s = t.series || {}, dash = dashes[i] || "5 3"; if (s.flame) ser.push({ pts: s.flame, color: c, dash, endMark: true }); if (s.d2) ser.push({ pts: s.d2, color: css("--muted"), dash, w: 1.1, opacity: .8, y2: true }); });
+      lines(fx.querySelector("svg"), { series: ser, xLabel: "Time, s", yLabel: "Flame diameter, mm", y2: "Droplet (D/D₀)²", y2max: 1.1, robust: true });
+      const sx = document.createElement("div"); sx.className = "fig";
+      sx.innerHTML = `<h3>Your ${AG[agent]} runs in Kvant-1 · heat release</h3><div class="sub">${runs.map((r) => `<span style="color:${r.color}">■</span> ${esc(r.short)}: ${fl(r.flow_l_s)} L/s, peak ${pct(r.metrics.flame_base_max_agent)} at the flame base`).join("<br>")}</div><svg></svg>`;
+      pair.appendChild(sx);
+      lines(sx.querySelector("svg"), { series: runs.map((r) => ({ pts: smooth(r.hrr), color: r.color })), xLabel: "Time, s", yLabel: "Heat release, kW", ymax: 30, vmarks: disc });
     }
-    const sx = document.createElement("div"); sx.className = "fig";
-    sx.innerHTML = `<h3>Your runs in Kvant-1 · heat release, all runs</h3><div class="sub">${R.map((r) => `<span style="color:${r.color}">━</span> ${esc(r.short)}: ${AG[r.agent] || ""} ${fl(r.flow_l_s)} L/s · mean ${kw(r.metrics.mean_hrr_after_discharge_kw)} after discharge`).join("<br>")}</div><svg></svg>`;
-    pair.appendChild(sx);
-    const t0 = R.find((r) => r.start_s != null);
-    lines(sx.querySelector("svg"), { series: R.map((r) => ({ pts: smooth(r.hrr), color: r.color, w: 1.6 })), xLabel: "Time, s", yLabel: "Heat release, kW", ymax: 30, vmarks: [{ x: t0 ? t0.start_s : 60, label: "discharge" }] });
     $("ts-sec").hidden = false;
   }
 

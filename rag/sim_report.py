@@ -70,6 +70,47 @@ def flex_stats(points: list, agent: str) -> dict:
             "max_agent_pct_still_burned_out": max(burned) if burned else None}
 
 
+def describe_place(xyz, aim) -> dict:
+    """Where a nozzle sits, in words: what it is fixed to and its offset from the candle face (sim_candidates frame)."""
+    out = {"xyz": xyz, "aim": aim, "mount": "", "text": ""}
+    if not (isinstance(xyz, list) and len(xyz) == 3):
+        return out
+    try:
+        from . import sim_candidates as SC   # noqa: PLC0415
+        index, _ = SR.load_index()
+        g = index.get("geometry") or {}
+        u, v, w = SC.world_to_uvw(index, xyz)
+        sides = SC.mount_sides(g, SR._require_library()._cell(g, xyz)) if g.get("fluid_b64") else []
+        back = ("-" if str(aim or "+")[0] == "+" else "+") + str(aim or "+x")[-1]
+        side = back if back in sides else (sides[0] if sides else None)
+        out["mount"] = SC.MOUNT_LABEL.get(side, "in open air")
+        aims = {"+x": "aimed aft", "-x": "aimed forward", "+y": "aimed across the aisle (+y)", "-y": "aimed across the aisle (-y)", "+z": "aimed up", "-z": "aimed down"}
+        part = lambda d, pos, neg: f"{abs(d):.1f} m {pos if d >= 0 else neg}"   # noqa: E731
+        out.update(uvw=[u, v, w], text=f"{out['mount']} · {part(v, 'along the flame jet', 'behind the candle face')}, "
+                                       f"{part(w, 'up', 'down')}, {part(u, 'aft', 'forward')} of the candle · {aims.get(aim, 'aim ' + str(aim))}")
+    except Exception as e:   # noqa: BLE001  the words are a convenience
+        log.info("report: place words: %s", e)
+    return out
+
+
+def best_of(runs: list) -> dict | None:
+    """The best place among the runs: a run that put the fire out (soonest) wins; else the lowest mean heat release after
+    discharge, then the coolest crew position (core-hatch peak temperature). Also the coolest run when it is another one."""
+    if not runs:
+        return None
+    m = lambda r, k, d=1e9: r["metrics"].get(k) if r["metrics"].get(k) is not None else d   # noqa: E731
+    key = lambda r: (0 if r["metrics"].get("t_out_after_discharge_s") is not None else 1, m(r, "t_out_after_discharge_s", 0),
+                     round(m(r, "mean_hrr_after_discharge_kw"), 1), m(r, "core_hatch_max_temp_c"))   # noqa: E731
+    best = min(runs, key=key)
+    cool = min(runs, key=lambda r: m(r, "core_hatch_max_temp_c"))
+    out_ = best["metrics"].get("t_out_after_discharge_s")
+    why = (f"put the fire out {out_:g} s after discharge" if out_ is not None else
+           "left the least fire after discharge" + (" and the coolest crew position" if cool is best else ""))
+    return {"short": best["short"], "id": best["id"], "agent": best["agent"], "flow_l_s": best["flow_l_s"], "why": why,
+            "place": describe_place(best["xyz"], best["aim"]),
+            "coolest": None if cool is best else {"short": cool["short"], "id": cool["id"], "core_hatch_max_temp_c": cool["metrics"].get("core_hatch_max_temp_c")}}
+
+
 def gather(items: list) -> dict:
     lib = _all_runs()
     runs, missing, seen = [], [], set()
@@ -89,10 +130,10 @@ def gather(items: list) -> dict:
     series = []
     for a in agents:
         try:
-            series += flex_series.nearest(a, 4)
+            series += flex_series.nearest(a, 3)
         except Exception as e:   # noqa: BLE001
             log.warning("report: FLEX series for %s: %s", a, e)
-    return {"runs": runs, "missing": missing, "control": control, "caveat": lib["caveat"], "flex": points,
+    return {"runs": runs, "missing": missing, "control": control, "caveat": lib["caveat"], "flex": points, "best": best_of(runs),
             "flex_stats": [flex_stats(points, a) for a in agents], "flex_series": series}
 
 
@@ -110,13 +151,16 @@ def facts(data: dict) -> dict:
                 "peak_hrr_kw": m.get("peak_hrr_kw"), "fire_out_after_discharge_s": m.get("t_out_after_discharge_s"),
                 "peak_agent_at_flame_base_pct": _pct(m.get("flame_base_max_agent")), "agent_used_kg": m.get("agent_kg"),
                 "crew_co2_max_pct": _pct(m.get("core_hatch_max_co2")), "crew_o2_min_pct": _pct(m.get("core_hatch_min_o2")),
-                "module_centre_o2_min_pct": _pct(m.get("module_center_min_o2")), "library_outcome": m.get("outcome")}
+                "module_centre_o2_min_pct": _pct(m.get("module_center_min_o2")), "library_outcome": m.get("outcome"),
+                "crew_hatch_max_temp_c": m.get("core_hatch_max_temp_c"), "module_centre_max_temp_c": m.get("module_center_max_temp_c")}
     ser = [{"agent": s["agent"], "test": s["test"]["id"].split("_")[0], "fuel": s["test"]["fuel"], "o2_pct": s["test"]["o2"],
             "co2_pct": s["test"]["co2"], "he_pct": s["test"]["he"], "end": s["test"]["endMode"], "burn_time_s": s["test"]["tBurn"],
             "flame_seen_until_s": (s["series"].get("flame") or [[None]])[-1][0]} for s in data["flex_series"]]
     return {"fire": "20 kW TGK oxygen candle, Mir Kvant-1 cabin, 21 % O2, 101.3 kPa, 360 s runs",
             "runs": [run(r) for r in data["runs"]], "control": run(data["control"]) if data["control"] else None,
-            "flex_near_cabin_o2": data["flex_stats"], "flex_tests_shown": ser, "library_caveat": data["caveat"]}
+            "flex_near_cabin_o2": data["flex_stats"], "flex_tests_shown": ser, "library_caveat": data["caveat"],
+            "best_place": data["best"] and {"run": data["best"]["short"], "why": data["best"]["why"], "where": data["best"]["place"]["text"],
+                                            "coolest_other_run": data["best"]["coolest"]}}
 
 
 # ---------------------------------------------------------------- the story
@@ -148,7 +192,8 @@ FLEX burned single droplets in a filled chamber, so its agent levels are a refer
 tolerates, not a threshold for this fire. In FLEX a flame "went out" before its fuel was used up for its own reasons
 (radiative or diffusive extinction), often with no agent at all, so do not call those tests suppression; the telling
 number is the agent level at which droplets still burned away. FLEX "N2" tests are air-like N2-balance atmospheres with
-no added agent. Write plain words, never field names from the JSON. Plain, direct sentences; no hype.
+no added agent. best_place is the best place found among the runs (ranked: fire put out, then the least heat
+release left, then the coolest crew position); name it in the summary and build the recommendation from it. Write plain words, never field names from the JSON. Plain, direct sentences; no hype.
 Call write_report exactly once."""
 
 
@@ -233,10 +278,15 @@ def story_numbers(f: dict) -> dict:
             comp.append(t + f". The {s['agent']} runs here peaked at {run_peak} % at the flame base.")
     findings.append({"title": "PSI flames tolerate more agent", "text": comp[0]} if comp else {"title": "No matching FLEX tests", "text": "FLEX has no tests with these agents near cabin oxygen."})
     return {"title": "Final report", "headline": head, "verdict": verdict,
-            "summary": f"{len(runs)} run{'s' if len(runs) > 1 else ''} compared with FLEX flight data. " + findings[0]["text"],
+            "summary": f"{len(runs)} run{'s' if len(runs) > 1 else ''} compared with FLEX flight data. "
+                       + (f"The best place so far is {f['best_place']['run']} ({f['best_place']['where'].split(' · ')[0]}): it {f['best_place']['why']}. " if f.get("best_place") else "")
+                       + findings[0]["text"],
             "findings": findings[:5], "comparison": " ".join(comp) + (" FLEX burned single droplets, so its agent levels are a reference, not a threshold for this fire." if comp else ""),
-            "recommendation": {"title": f"Try {reach['agent']} from {reach['name']}'s place at a higher flow",
-                               "text": f"It brought the most agent to the flame base; check the crew CO2 and O2 at the core hatch as the flow rises."},
+            "recommendation": ({"title": f"Build on {f['best_place']['run']}: {f['best_place']['where'].split(' · ')[0]}",
+                                "text": f"It {f['best_place']['why']}. Try it at a higher flow and check the crew CO2 and O2 at the core hatch as the flow rises."}
+                               if f.get("best_place") else
+                               {"title": f"Try {reach['agent']} from {reach['name']}'s place at a higher flow",
+                                "text": "It brought the most agent to the flame base; check the crew CO2 and O2 at the core hatch as the flow rises."}),
             "caveats": [f["library_caveat"]] if f.get("library_caveat") else []}
 
 
@@ -284,6 +334,20 @@ def create(client, model: str, items: list, question: str = "", live_ok: str | N
     REPORTS.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(report, ensure_ascii=False))
     return report
+
+
+@router.get("/api/sim/reports")
+def list_reports(limit: int = 20):
+    """The saved reports, newest first: {id, created, title, headline, verdict, runs, writer}."""
+    out = []
+    for f in sorted(REPORTS.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:max(1, min(limit, 100))]:
+        try:
+            r = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        out.append({"id": r.get("id"), "created": r.get("created"), "title": r.get("title"), "headline": r.get("headline"),
+                    "verdict": r.get("verdict"), "runs": len(r.get("runs") or []), "writer": r.get("writer")})
+    return SR.SimJSON({"reports": out}, headers=SR.NO_CACHE)
 
 
 @router.get("/api/sim/report/{rid}")

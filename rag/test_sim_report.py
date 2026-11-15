@@ -92,7 +92,7 @@ def test_routes_serve_the_report_and_the_page():
 
 def test_main_has_the_button_and_report_tabs():
     m = (STATIC / "mir_main.js").read_text()
-    assert 'fetch("/api/sim/report"' in m and "★ Final report" in m and '"/mir/report?id="' in m
+    assert 'fetch("/api/sim/report"' in m and "<span>★</span> Final report" in m and '"/mir/report?id="' in m
     assert "@app.post(\"/api/sim/report\")" in (ROOT / "rag" / "server.py").read_text()
 
 
@@ -109,3 +109,34 @@ def test_an_incomplete_story_is_retried_then_filled(monkeypatch):
     assert len(calls) == 2 and "Incomplete" in json.dumps(calls[1][-1]["content"])
     assert r["writer"] == "ai" and r["title"] == STORY["title"]
     assert isinstance(r["findings"], list) and len(r["findings"]) >= 3 and r["recommendation"]["title"] and r["comparison"]
+
+
+def test_the_best_place_leads_even_when_no_run_put_the_fire_out():
+    r = S.create(None, "m", RUNS + [{"id": "ext360_C3_N2q4", "name": "C3"}])
+    b = r["best"]
+    assert b["short"] == "C3" and "least fire" in b["why"]                  # lowest mean heat release after discharge (18.39 kW)
+    assert b["place"]["mount"] == "on the floor equipment" and "aimed up" in b["place"]["text"]
+    assert "best place so far is C3" in r["summary"] and r["recommendation"]["title"].startswith("Build on C3")
+
+
+def test_a_run_that_puts_the_fire_out_wins():
+    mk = lambda short, hrr, out=None, temp=90.0: {"short": short, "id": short, "agent": "CO2", "flow_l_s": 5, "xyz": None, "aim": "+x",   # noqa: E731
+                                                  "metrics": {"mean_hrr_after_discharge_kw": hrr, "t_out_after_discharge_s": out, "core_hatch_max_temp_c": temp}}
+    b = S.best_of([mk("A", 5.0), mk("B", 12.0, out=40.0), mk("C", 6.0, temp=50.0)])
+    assert b["short"] == "B" and "put the fire out 40 s" in b["why"] and b["coolest"]["short"] == "C"
+
+
+def test_every_report_is_kept_and_listed():
+    a = S.create(None, "m", RUNS[:1])
+    b = S.create(None, "m", RUNS[:2])
+    assert S.create(None, "m", RUNS[:1])["id"] == a["id"]   # the same runs replay the saved report
+    c = TestClient(sim_routes.make_app())
+    ids = [x["id"] for x in c.get("/api/sim/reports").json()["reports"]]
+    assert set(ids) == {a["id"], b["id"]}
+
+
+def test_the_page_and_main_show_the_best_place_and_saved_reports():
+    page = (STATIC / "mir_report.html").read_text()
+    assert 'id="best"' in page and "Best place found" in page and "Heat release, all runs" in page
+    m = (STATIC / "mir_main.js").read_text()
+    assert '"/api/sim/reports?limit=8"' in m and "savedReports" in m
