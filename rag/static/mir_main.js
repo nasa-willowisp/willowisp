@@ -1,15 +1,70 @@
-// Main page of the Mir simulation: 3D view, the extinguisher position chips, Run (exact cached run
-// only) and the saved runs (EXP tabs). Built on SimState, SimLibrary and SimRunCard. Behaviour only:
-// it finds its elements by id (devices, runBtn, exp, runOut), so the page's layout can move them.
+// Main page of the Mir simulation: the sim frame (sim_shell.js), then the centre: 3D view (SimViewer), the
+// extinguisher position chips (Devices), and, once a run is open, the run card and its plot in place of
+// Devices. Run reads the cache only; saved runs (EXP entries) are in the shell's left column. Built on
+// SimState, SimLibrary, SimRunCard and SimViewer. A saved run opens without changing the setup;
+// the pinned Main entry returns to the setup view.
 (function () {
   "use strict";
-  const $ = (id) => document.getElementById(id);
-  const esc = SimState.esc;
-  const chips = $("devices"), runBtn = $("runBtn"), out = $("runOut"), exp = $("exp");
-  let seq = 0;   // bumped on every setting change and Run; stale results are dropped
+  const esc = SimState.esc, FIXED = SimState.FIXED;
+  let seq = 0;               // bumped on every setting change and Run; stale results are dropped
+  let viewing = null;        // {id, label, ext} of the run on screen
+  let viewer = null;
 
+  // ---- frame and centre
+  const sh = SimShell.mount(document.body, {
+    onRun: () => runCurrent(),
+    onMain: () => { if (SimState.get().run) SimState.set({ run: null }); return true; },
+    onOpen: (e) => { SimState.set({ run: e.run.id }); return true; },
+    getSettings: () => {
+      const s = SimState.get(), ext = viewing && s.run ? viewing.ext : s.devices.ext;
+      return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: s.devices.fan_on, hrr_kw: FIXED.hrr_kw };
+    },
+  });
+  const centre = sh.centre;
+  centre.innerHTML = `<section class="sim-head panel" id="runHead" aria-label="Run"></section>
+    <div class="mir-viewer" id="viewer"></div>
+    <section class="panel sim-devices" aria-label="Devices">
+      <span class="lab">Extinguisher</span><span class="mm-chips" id="devices" role="group" aria-label="Extinguisher position"></span>
+      <span class="fixed">fan on &middot; CO&#8322; ${FIXED.ext_flow_l_s} L/s &middot; ${FIXED.hrr_kw} kW &middot; ${FIXED.discharge_start_s} s</span>
+    </section>
+    <section class="sim-plot panel" id="runPlot" aria-label="Heat release"></section>`;
+  const $ = (id) => document.getElementById(id);
+  const chips = $("devices"), head = $("runHead"), plot = $("runPlot");
   const settingText = (s) => (s.devices.ext ? s.devices.ext.position : "No extinguisher");
-  const showError = (msg) => { out.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; };
+  const showError = (msg) => { head.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; plot.innerHTML = ""; };
+
+  // ---- 3D view
+  viewer = SimViewer.mount($("viewer"), { q: "both" });
+  viewer.on("pick", (pos) => {
+    const s = SimState.get();
+    if (s.run) { syncViewer(); return; }                       // a run is open: the picked tag snaps back
+    if (pos !== null && !SimLibrary.positions().some((p) => p.id === pos)) { syncViewer(); return; }
+    SimState.set({ devices: { fan_on: s.devices.fan_on, ext: SimState.extAt(pos) }, run: null });
+  });
+  function syncViewer() {
+    const s = SimState.get();
+    if (s.run) {
+      viewer.highlight(viewing && viewing.id === s.run && viewing.ext ? viewing.ext.position : null);
+      viewer.setScenario(viewing && viewing.id === s.run && viewing.flow ? s.run : null);
+    } else {
+      viewer.setScenario(null);
+      viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
+    }
+  }
+
+  // ---- devices
+  // A setting is cached when the index holds a done run with exactly its factors (fixed values included).
+  function isCached(devices) {
+    const idx = SimLibrary.index;
+    if (!idx) return null;
+    const ext = devices.ext;
+    return (idx.runs || []).some((r) => {
+      const p = r.params || {};
+      if (r.status !== "done" || p.atmosphere !== FIXED.atmosphere || p.fan_on !== devices.fan_on || p.hrr_kw !== FIXED.hrr_kw) return false;
+      if (!ext) return !p.ext;
+      return !!p.ext && p.ext.position === ext.position && p.ext.agent === ext.agent && p.ext.flow_l_s === ext.flow_l_s && p.ext.start_s === FIXED.discharge_start_s;
+    });
+  }
 
   function renderChips() {
     const s = SimState.get(), cur = s.devices.ext ? s.devices.ext.position : null;
@@ -18,8 +73,10 @@
     chips.innerHTML = "";
     opts.forEach((o) => {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "mir-chip"; b.textContent = o.text;
+      b.type = "button"; b.className = "mir-chip";
+      b.textContent = o.text;
       if (o.title) b.title = o.title;
+      if (isCached({ fan_on: s.devices.fan_on, ext: SimState.extAt(o.id) }) === false) b.classList.add("faded");
       b.setAttribute("aria-pressed", o.id === cur ? "true" : "false");
       b.onclick = () => {
         const d = SimState.get().devices;
@@ -29,27 +86,45 @@
     });
   }
 
-  function renderTabs() {
-    const cur = SimState.get().run;
-    exp.innerHTML = "";
-    SimState.saved().forEach((e) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "mir-chip"; b.textContent = "EXP" + e.n; b.title = e.run.label;
-      b.setAttribute("aria-pressed", e.run.id === cur ? "true" : "false");
-      b.onclick = () => SimState.set({ devices: e.devices, run: e.run.id });
-      exp.appendChild(b);
-    });
+  // "P2 · cached ✓" / "P3 not simulated yet", from the index; the same line says it after Run on an uncached setting.
+  function renderStatus(afterRun) {
+    const s = SimState.get(), c = isCached(s.devices);
+    if (c === null) { sh.setStatus(""); return; }
+    if (c) sh.setStatus(settingText(s) + " · cached ✓", "ok");
+    else sh.setStatus(settingText(s) + " not simulated yet", afterRun ? "warn" : "");
   }
 
+  function renderContext() {
+    const s = SimState.get();
+    if (s.run && viewing && viewing.id === s.run) {
+      const e = SimState.saved().find((x) => x.run.id === s.run);
+      sh.setContext((e ? "EXP" + e.n : viewing.label) + " · " + (viewing.ext ? viewing.ext.position : "none"));
+    } else {
+      const x = s.devices.ext;
+      sh.setContext(x ? `${x.position} · CO₂ ${x.flow_l_s} L/s · fan ${s.devices.fan_on ? "on" : "off"}` : "No extinguisher");
+    }
+  }
+
+  function renderSaved() {
+    const s = SimState.get();
+    sh.renderSaved({ main: !s.run, run: s.run });
+  }
+
+  // ---- a run in place of Devices
   async function showRun(id) {
     const my = seq;
-    if (!id) { out.innerHTML = ""; return; }
+    if (!id) { viewing = null; head.innerHTML = ""; plot.innerHTML = ""; sh.setView("setup"); syncViewer(); renderContext(); return; }
+    sh.setView("run");
     try {
       const run = await SimLibrary.run(id);
       if (run.status !== "done") { if (SimState.get().run === id) SimState.set({ run: null }); return; }
       const control = await SimLibrary.control(run.params && run.params.atmosphere).catch(() => null);
       if (my !== seq || SimState.get().run !== id) return;
-      SimRunCard.render(out, { run, control, mock: SimLibrary.mock });
+      const e = SimState.saved().find((x) => x.run.id === id);
+      viewing = { id, label: run.label || id, ext: run.params && run.params.ext, flow: !!run.flow };
+      SimRunCard.renderHead(head, { run, mock: SimLibrary.mock, title: (e ? "EXP" + e.n + " · " : "") + (run.label || id) });
+      SimRunCard.renderChart(plot, { run, control });
+      syncViewer(); renderContext();
     } catch (e) {
       if (my !== seq) return;
       if (/^404\b|unknown run id/.test(e.message) && SimState.get().run === id) { SimState.set({ run: null }); return; }   // unknown run in a link
@@ -59,43 +134,46 @@
 
   async function runCurrent() {
     const my = ++seq, s = SimState.get();
-    runBtn.disabled = true;
+    sh.runBtn.disabled = true;
     try {
       const r = await SimLibrary.lookup(s);
       if (my !== seq) return;
       if (r.status === "done" && r.run) {
         SimState.remember(r.run, s.devices);
-        if (SimState.get().run === r.run.id) { showRun(r.run.id); renderTabs(); }
+        if (SimState.get().run === r.run.id) { showRun(r.run.id); renderSaved(); }
         else SimState.set({ run: r.run.id });
       } else {
         SimState.set({ run: null });
-        SimRunCard.notSimulated(out, settingText(s));
+        renderStatus(true);
       }
     } catch (e) {
-      if (my === seq) showError(e.message);
+      if (my === seq) sh.setStatus(e.message, "warn");
     } finally {
-      if (my === seq) runBtn.disabled = false;
+      if (my === seq) sh.runBtn.disabled = false;
     }
   }
 
   SimState.on((s, old) => {
     if (JSON.stringify(s.devices) !== JSON.stringify(old.devices)) {
-      seq++; runBtn.disabled = false; out.innerHTML = "";
-      renderChips();
+      seq++; sh.runBtn.disabled = false;
+      renderChips(); renderStatus();
+      if (!s.run) syncViewer();
     }
     if (s.run !== old.run) showRun(s.run);
-    renderTabs();
+    renderSaved(); renderContext();
   });
-  runBtn.onclick = runCurrent;
 
   SimLibrary.load().then(() => {
+    sh.setMock(SimLibrary.mock);
     const s = SimState.get();
     if (s.devices.ext && !SimLibrary.positions().some((p) => p.id === s.devices.ext.position)) {
       SimState.set({ devices: { fan_on: s.devices.fan_on, ext: null }, run: null });   // a position the index lacks
     }
-    renderChips(); renderTabs();
-    if (SimState.get().run) showRun(SimState.get().run);
+    renderChips(); renderStatus(); renderSaved(); renderContext();
+    showRun(SimState.get().run);
   }, (e) => {
     chips.innerHTML = `<div class="mir-note warn">${esc(e.message)}</div>`;
   });
+  sh.setView(SimState.get().run ? "run" : "setup");
+  syncViewer(); renderSaved(); renderContext();
 })();
