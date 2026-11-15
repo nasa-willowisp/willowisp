@@ -88,7 +88,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
 log = logging.getLogger("willowisp.sim")
 
@@ -993,6 +993,31 @@ def mount(app, page=None):
 
 # ---------------------------------------------------------------- standalone
 
+_ASSET = re.compile(r"(/static/[\w.-]+\.(?:js|css))(?=[\"'])")
+_GRAPH_ASSET = re.compile(r"/graph/([\w./-]+\.(?:js|css|json))(?=[\"'])")
+NEEDS_SERVER = ("Answers, papers, gaps and the explorer need the full Willowisp server "
+                "(the PDF index and test database are not on this machine).")
+
+
+def _standalone_page(name: str) -> Response:
+    """The standalone twin of rag/server.py's _page: an HTML page from rag/static with each /static/ asset
+    URL stamped with that file's modification time."""
+    html = (STATIC_DIR / name).read_text(encoding="utf-8")
+    def stamp(m):
+        f = STATIC_DIR / m.group(1).rsplit("/", 1)[1]
+        return f"{m.group(1)}?v={int(f.stat().st_mtime)}" if f.is_file() else m.group(1)
+    return Response(_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8", headers=NO_CACHE)
+
+
+def _needs_server_page(title: str, status: int = 200) -> Response:
+    body = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{title} · Willowisp</title><link rel="icon" href="data:,"></head>'
+            f'<body style="font-family:system-ui,sans-serif;max-width:34rem;margin:15vh auto;padding:0 1.5rem;line-height:1.5">'
+            f'<h1 style="font-size:1.3rem">{title} needs the full server</h1><p>{NEEDS_SERVER}</p>'
+            f'<p><a href="/">Back to the start screen</a></p></body></html>')
+    return Response(body, status_code=status, media_type="text/html; charset=utf-8", headers=NO_CACHE)
+
+
 def make_app():
     from fastapi import FastAPI
     app = FastAPI(title="Willowisp Mir simulation library")
@@ -1011,16 +1036,63 @@ def make_app():
 
     @app.get("/api/investigations", include_in_schema=False)
     def investigations_stub():
-        return {"investigations": [], "corpus": {"investigations": 0, "documents": 0, "pages": 0, "all_tests": 0}}
+        return {"investigations": [], "corpus": {"investigations": 0, "documents": 0, "pages": 0, "all_tests": 0},
+                "models": [{"id": "claude-sonnet-5-5", "label": "Sonnet 5.5"}], "default_model": "claude-sonnet-5-5"}
+
+    @app.get("/api/answer-eval", include_in_schema=False)
+    def answer_eval_stub():
+        return {}   # the start screen's quality strip stays hidden
+
+    # The start screen, through the same page helper as the Mir pages.
+    @app.get("/", include_in_schema=False)
+    def start_screen():
+        return _standalone_page("index.html")
+
+    # Questions need the RAG stack: answer the Ask page and Main's Q&A with one clean error frame.
+    @app.post("/api/ask", include_in_schema=False)
+    def ask_unavailable():
+        def frames():
+            yield f"event: error\ndata: {json.dumps(NEEDS_SERVER)}\n\n".encode()
+            yield b"event: done\ndata: {}\n\n"
+        return StreamingResponse(frames(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    # Pages that need the PDF index or test database.
+    @app.get("/investigations", include_in_schema=False)
+    def investigations_page():
+        return _needs_server_page("Paper")
+
+    @app.get("/gaps", include_in_schema=False)
+    def gaps_page():
+        return _needs_server_page("Knowledge gaps")
+
+    @app.get("/explore", include_in_schema=False)
+    def explore_page():
+        return _needs_server_page("Explore")
 
     # Read-only copies of rag/server.py's Lab files, Lab page and Tower pages, so the Dashboard's evidence
     # (/graph/data/*.json) and its Lab and Tower links work without the RAG stack.
     graph = ROOT / "graph"
 
+    def graph_stamped(html: str) -> Response:
+        def stamp(m):
+            f = graph / m.group(1)
+            return f"{m.group(0)}?v={int(f.stat().st_mtime)}" if f.is_file() else m.group(0)
+        html = _ASSET.sub(lambda m: f"{m.group(1)}?v={int((STATIC_DIR / m.group(1).rsplit('/', 1)[1]).stat().st_mtime)}", html)
+        return Response(_GRAPH_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8", headers=NO_CACHE)
+
     @app.get("/lab", include_in_schema=False)
     @app.get("/graph", include_in_schema=False)
     def lab_page():
-        return FileResponse(graph / "index.html", media_type="text/html; charset=utf-8", headers=NO_CACHE)
+        return graph_stamped((graph / "index.html").read_text(encoding="utf-8"))
+
+    @app.get("/play", include_in_schema=False)
+    def play_page():
+        """One test's animated diagram by itself; loads the scripts the Lab page loads."""
+        srcs = [s for s in re.findall(r'<script src="(/graph/[\w./-]+\.js)"', (graph / "index.html").read_text(encoding="utf-8"))
+                if not s.endswith("/graph.js")]
+        tags = "\n".join(f'<script src="{s}"></script>' for s in srcs)
+        return graph_stamped((STATIC_DIR / "play.html").read_text(encoding="utf-8").replace("<!--GRAPH-SCRIPTS-->", tags))
 
     @app.get("/graph/{path:path}", include_in_schema=False)
     def graph_file(path: str):
@@ -1034,7 +1106,7 @@ def make_app():
         from . import tower
         p = tower.teardown_file(acc)
         if not p:
-            raise HTTPException(404, "no teardown for this study")
+            return _needs_server_page("This study's teardown", 404)
         return FileResponse(p, media_type="text/html; charset=utf-8")
 
     return app

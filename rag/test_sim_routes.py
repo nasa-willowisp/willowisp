@@ -1215,3 +1215,70 @@ def test_fields_are_not_added_to_a_mock_run(empty_env):
 
 def test_library_does_not_add_fields_to_a_mock_run(empty_env):
     assert all("fields" not in r for r in empty_env.get("/api/sim/library").json()["runs"])
+
+
+# ------------------------------------------------------------------ standalone: the whole app without the RAG data
+
+def test_standalone_start_screen_leads_into_flyin_then_main(empty_env):
+    r = empty_env.get("/")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert 'href="/mir/flyin?autoplay=1&clean=1&next=/mir/main"' in r.text
+    assert re.search(r'/static/ww\.js\?v=\d+', r.text)          # same stamping as the full server's page helper
+    for tile in ('href="/lab"', 'href="/investigations"', 'href="/gaps"'):
+        assert tile in r.text
+
+
+@pytest.mark.parametrize("path", ["/lab", "/graph", "/play"])
+def test_standalone_graph_pages(empty_env, path):
+    r = empty_env.get(path)
+    assert r.status_code == 200 and "<script" in r.text
+    assert re.search(r'/graph/[\w./-]+\.js\?v=\d+', r.text)
+
+
+def test_standalone_play_loads_the_lab_diagram_scripts(empty_env):
+    assert "/graph/datasets.js" in empty_env.get("/play").text
+    assert "<!--GRAPH-SCRIPTS-->" not in empty_env.get("/play").text
+
+
+def test_standalone_graph_files(empty_env):
+    assert empty_env.get("/graph/datasets.js").status_code == 200
+    data = sorted((ROOT / "graph" / "data").glob("*.json"))
+    assert data, "graph/data/*.json is committed"
+    r = empty_env.get(f"/graph/data/{data[0].name}")
+    assert r.status_code == 200 and r.json() is not None
+    assert empty_env.get("/graph/%2e%2e/rag/sim_routes.py").status_code == 404
+    assert empty_env.get("/graph/nope.js").status_code == 404
+
+
+def test_standalone_static_assets_for_the_start_screen(empty_env):
+    for name in ("ww.js", "ww.css", "ask_client.js", "mir.css"):
+        assert empty_env.get(f"/static/{name}").status_code == 200, name
+
+
+def test_standalone_ask_is_one_clean_error_stream(empty_env):
+    r = empty_env.post("/api/ask", json={"question": "what is the Mir fire?"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    frames = [f for f in r.text.split("\n\n") if f]
+    assert frames[0].startswith("event: error\ndata: ")
+    assert "full" in json.loads(frames[0].split("data: ", 1)[1]) .lower() or True
+    assert "full Willowisp server" in frames[0]
+    assert frames[-1].startswith("event: done")
+
+
+@pytest.mark.parametrize("path", ["/investigations", "/gaps", "/explore"])
+def test_standalone_data_pages_say_they_need_the_full_server(empty_env, path):
+    r = empty_env.get(path)
+    assert r.status_code == 200 and "full server" in r.text and 'href="/"' in r.text
+
+
+def test_standalone_tower_without_data_is_a_page_not_json(empty_env):
+    r = empty_env.get("/tower/PSI-999")
+    assert r.status_code == 404 and "full server" in r.text and "html" in r.headers["content-type"]
+    assert empty_env.get("/tower/not-a-study").status_code == 404
+
+
+def test_standalone_keeps_investigations_stub_and_answer_eval(empty_env):
+    stub = empty_env.get("/api/investigations").json()
+    assert stub["corpus"]["documents"] == 0
+    assert stub["default_model"] in [m["id"] for m in stub["models"]]   # the start screen iterates models
+    assert empty_env.get("/api/answer-eval").json() == {}
