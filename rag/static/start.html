@@ -81,7 +81,12 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
 .card .cover{color:inherit;text-decoration:none}.card .cover::after{content:"";position:absolute;inset:0;z-index:2}
 .enter{position:relative;z-index:3;text-decoration:none;font-family:var(--body);font-weight:500;font-size:16px;color:var(--onEmber);background:var(--ember);border:0;border-radius:8px;padding:10px 20px;cursor:pointer;display:inline-flex;gap:12px;align-items:center}
 .askl{color:var(--muted);text-decoration:none;font-size:13px;letter-spacing:.06em;text-transform:uppercase}.askl:hover{color:var(--ink)}
-.envask{position:absolute;top:22px;right:0;z-index:3;padding-left:0}
+.askbar{display:flex;align-items:center;gap:16px;width:100%;padding:20px 24px;border:1px solid var(--line);border-radius:14px;background:rgba(13,16,21,.82);color:var(--ink);text-decoration:none;font-family:var(--body);font-size:clamp(17px,1.5vw,21px);transition:border-color .2s ease,box-shadow .2s ease,background .2s ease;backdrop-filter:blur(6px)}
+.askbar:hover{border-color:var(--ember);box-shadow:0 0 36px -10px var(--ember);background:rgba(13,16,21,.95)}
+.askbar:focus-visible{outline:2px solid var(--ember);outline-offset:3px}
+.askbar-ic{flex:none;width:22px;height:22px;fill:none;stroke:var(--ember);stroke-width:2;stroke-linecap:round}
+.askbar-t{flex:1;min-width:0}
+.askbar-go{flex:none;color:var(--ember);font-size:1.2em;transition:transform .2s ease}.askbar:hover .askbar-go{transform:translateX(4px)}
 .enter:hover{filter:brightness(1.1)}
 .pill{display:inline-block;font-family:var(--body);font-size:13px;color:var(--warn);background:var(--warnSoft);border-radius:999px;padding:1px 12px}
 .later{font-family:var(--body);font-size:14px;color:var(--muted);border:1px dashed var(--line);border-radius:8px;padding:8px 18px}
@@ -131,12 +136,16 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
     <path d="M-60,250 C300,120 520,520 860,640 S1400,820 1680,700" fill="none" stroke="url(#rg)" stroke-width="46" filter="url(#rb)" opacity=".55"/>
     <path d="M-60,262 C300,140 520,530 860,646 S1400,810 1680,690" fill="none" stroke="url(#rg)" stroke-width="3"/>
   </svg>
-  <a class="askl envask gut" href="/ask">Ask a question →</a>
   <div class="envin gut">
+    <a class="askbar" href="/ask" aria-label="Ask a question on our SI-powered dashboard">
+      <svg class="askbar-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg>
+      <span class="askbar-t">Ask a question on our SI-powered dashboard</span>
+      <span class="askbar-go" aria-hidden="true">→</span>
+    </a>
     <div class="envhead">
       <div class="eyebrow">Step 1 · Where does the fire burn?</div>
       <h2>Choose your environment</h2>
-      <p>The simulation runs in your selected environment.</p>
+      <p>Check out how our SI-powered dashboard can help out designing new environments, from preventing fire hazards.</p>
     </div>
     <div class="cards">
       <article class="card live mir" id="card-mir">
