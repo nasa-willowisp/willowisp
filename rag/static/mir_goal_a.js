@@ -67,6 +67,7 @@
 .gc-c{position:relative;border:1px solid var(--line-2);border-radius:10px;padding:10px 11px 10px 14px;background:var(--panel);display:grid;gap:6px;overflow:hidden;transition:border-color .15s,box-shadow .15s}
 .gc-c::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--gc)}
 .gc-c:hover{border-color:var(--gc)}
+.gc-c{cursor:pointer}.gc-c:focus-visible{outline:2px solid var(--gc);outline-offset:2px}
 .gc-c.on{border-color:var(--gc);box-shadow:0 0 0 1px var(--gc)}
 .gc-n{display:flex;gap:7px;align-items:center}
 .gc-id{flex:none;min-width:24px;height:20px;padding:0 6px;border-radius:999px;background:var(--gc);color:var(--paper);font:700 11px/20px var(--mono);text-align:center}
@@ -315,7 +316,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   function drawCands(box, data, t) {
     if (!data || !data.candidate_question || !(data.candidates || []).length) { box.remove(); return; }
     style();
-    box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · ▶ Run starts one now · Modify run puts it in Setup to change first</span></div><div class="gc-row"></div>`;
+    box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · click a card to place it in the geometry · ▶ Run starts one now · Modify run puts it in Setup to change first</span></div><div class="gc-row"></div>`;
     const row = box.querySelector(".gc-row"), list = [];
     data.candidates.forEach((c, n) => {
       const el = document.createElement("div");
@@ -327,6 +328,10 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
         <div class="gc-acts"><button type="button" class="gc-run">&#9654; Run</button><button type="button" class="gc-go">Modify run</button></div>`;
       el.querySelector(".gc-run").onclick = () => runId(c.id);
       el.querySelector(".gc-go").onclick = () => modifyId(c.id);
+      // a click anywhere else on the card places it in the geometry (a second click on the placed card takes it out)
+      el.tabIndex = 0; el.setAttribute("role", "button"); el.title = "Click to place this candidate in the geometry";
+      el.addEventListener("click", (e) => { if (!e.target.closest("button")) applyId(c.id); });
+      el.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); applyId(c.id); } });
       row.appendChild(el);
       list.push({ id: c.id, card: asCard(c), el });
     });

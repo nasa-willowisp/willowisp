@@ -161,6 +161,7 @@ def test_main_wires_the_second_pass():
     # Main now uses the full pipeline (rag/sim_pipeline.py); the second-pass hooks stay available to the chat
     ga = (STATIC / "mir_goal_a.js").read_text()
     assert '"/api/sim/candidates"' in ga and "Modify run" in ga and "modifyId(c.id)" in ga and "runId(c.id)" in ga
+    assert 'if (!e.target.closest("button")) applyId(c.id)' in ga   # a click on the card itself places it in the geometry
 
 
 # ------------------------------------------------------------------ fixed heads: on a surface, never hovering
