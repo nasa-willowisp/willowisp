@@ -36,6 +36,8 @@
     // the assistant (rag/sim_pipeline.py): the answer, answer-path and graph agents in parallel, then one final response
     // drawn as summary, candidates, graph, DAG, answer, citations (mir_goal_a.js draws the middle three)
     pipeline: !!window.MirGoalA,
+    welcome: "Ask anything about fire safety in this module. I search NASA's PSI flight-test data and can place an extinguisher for you.",
+    examples: ["How should I design my fire extinguisher?", "Where should I put the extinguisher?", "Does the cabin fan make the fire worse?"],
     renderFinal: window.MirGoalA ? (host, f) => window.MirGoalA.drawFinal(host, f) : undefined,
   });
   const centre = sh.centre;
@@ -346,6 +348,7 @@
       viewer.setCandidates(one.length ? one : null, id);
     });
     window.MirGoalA.onCards(() => viewer.setCandidates(null));   // a new answer: nothing is placed until a card is pressed
+    window.MirGoalA.onClear(() => { viewer.setCandidates(null); form.reset(); syncViewer(); renderContext(); });   // pressed again: taken out
   }
 
   // ---- reactions

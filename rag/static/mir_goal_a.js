@@ -99,7 +99,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   }
 
   // ---------------------------------------------------------------- state
-  let point = null, applyFn = null, hatch = null, cardsFn = null, shown = [], activeId = null;
+  let point = null, applyFn = null, hatch = null, cardsFn = null, clearFn = null, shown = [], activeId = null;
 
   // the page's devices as the Goal A page setup the server reads (rag/goal_a.run_setup): the nozzle as a point
   function goalSetup() {
@@ -150,11 +150,21 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   // the candidates for the 3D view: [{id, u, v, w, aim, label}] (viewer coordinates, metres from the candle face)
   const candidates = () => shown.map((x) => Object.assign({ id: x.id, aim: x.card.nozzle_aim || "auto", label: x.card.name }, toViewer(x.card.nozzle_xyz)));
   // apply the candidate with this id (a card's button or a marker clicked in the 3D view)
+  // a second press on the placed candidate takes it out again: no nozzle in the setup or the 3D view
   function applyId(id) {
     const x = shown.find((y) => y.id === id);
     if (!x) return;
-    document.querySelectorAll(".ga-card.on").forEach((e) => e.classList.remove("on"));
+    document.querySelectorAll(".ga-card.on, .gc-c.on").forEach((e) => e.classList.remove("on"));
+    document.querySelectorAll(".gc-go").forEach((b) => { b.textContent = "Put in geometry"; });
+    if (activeId === id) {
+      activeId = null; point = null;
+      const d = SimState.get().devices;
+      SimState.set({ devices: Object.assign({}, d, { ext: null }) });
+      if (clearFn) clearFn();
+      return;
+    }
     x.el.classList.add("on");
+    const b = x.el.querySelector(".gc-go"); if (b) b.textContent = "Remove from geometry";
     x.el.scrollIntoView({ block: "nearest", behavior: "smooth" });
     activeId = id;
     apply(x.card);
@@ -405,7 +415,8 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   window.MirGoalA = {
     extraBody, renderCards, renderDummy, toViewer, nearestPreset,
     onApply: (fn) => { applyFn = fn; },
-    onCards: (fn) => { cardsFn = fn; },   // fn([{id, u, v, w, aim, label}]) whenever an answer's cards are drawn
+    onCards: (fn) => { cardsFn = fn; },
+    onClear: (fn) => { clearFn = fn; },   // fn() when the placed candidate is taken out again (a second press)   // fn([{id, u, v, w, aim, label}]) whenever an answer's cards are drawn
     candidates, applyId, activeId: () => activeId,
     formatTurn, drawTop, drawFinal,   // the second pass: the answer's candidates as its first row (mir_qa.js afterAnswer / redrawExtra)
     point: () => point,
