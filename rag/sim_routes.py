@@ -334,13 +334,18 @@ EXT_ONLY = ("ext_agent", "ext_flow_l_s", "discharge_start_s")
 def _sweep_with_none(lib, index: dict, factors: dict) -> dict:
     """lib.sweep, except that the no-extinguisher level of ext_position ignores the agent, flow and
     discharge factors (a run with no extinguisher has none of them). Without that, pinning the
-    agent would drop the control run from a nozzle sweep that includes "none"."""
+    agent would drop the control run from a nozzle sweep that includes "none". That level is the
+    control run (group "control") when the index has one, not the plain fire scenarios."""
     pos = factors.get("ext_position") or []
     if None not in pos or not any(f in factors for f in EXT_ONLY):
         return lib.sweep(index, factors)
     no_ext = {f: v for f, v in factors.items() if f not in EXT_ONLY}
     no_ext["ext_position"] = [None]
-    parts = [lib.sweep(index, no_ext)]
+    none_part = lib.sweep(index, no_ext)
+    controls = {r.get("id") for r in index.get("runs", []) if r.get("group") == "control"}
+    if any(r.get("id") in controls for r in none_part.get("rows") or []):
+        none_part = dict(none_part, rows=[r for r in none_part["rows"] if r.get("id") in controls])
+    parts = [none_part]
     with_ext = [p for p in pos if p is not None]
     if with_ext:
         part = lib.sweep(index, dict(factors, ext_position=with_ext))

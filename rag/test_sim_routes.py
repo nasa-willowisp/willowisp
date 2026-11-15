@@ -435,7 +435,7 @@ V41_INDEX = dict(
     factors={"atmosphere": ["cabin"], "fan_on": [True], "hrr_kw": [20],
              "ext_position": [None] + POSITIONS_V41, "ext_agent": ["CO2"], "ext_flow_l_s": [20],
              "discharge_start_s": [60]},
-    runs=[_run("ext360_control", "control")]
+    runs=[_run("baseline", "scenario"), _run("ext360_control", "control")]
     + [_run(f"ext360_{p}", "extinguisher", ext=_ext(p, "CO2", 20)) for p in POSITIONS_V41[:5]]
     + [_run("ext360_P6", "extinguisher", ext=_ext("P6", "CO2", 20), status="pending")]
     + [_run("ext360_P1_N2", "extinguisher", ext=_ext("P1", "N2", 20))],   # not pinned: must not show
@@ -530,7 +530,7 @@ def test_recommend_mock_header(empty_env):
 @need_lib
 def test_recommended_sweep_counts_runs_and_missing(rec):
     """The factors the sweep table sends (nozzle levels + every pinned factor) cover the control and
-    the pinned runs only; positions with no run are missing."""
+    the pinned runs only (not the plain fire scenario); positions with no run are missing."""
     j = _post(rec, "where?").json()
     factors = dict({k: [v] for k, v in j["fixed"].items()}, **j["factors"])
     r = rec.post("/api/sim/sweep", json={"factors": factors})
