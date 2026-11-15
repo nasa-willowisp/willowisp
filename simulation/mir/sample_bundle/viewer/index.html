@@ -1416,6 +1416,38 @@ const AV = (() => {
   // Cutaway (camera side, three z > 0), so Kvant-1's interior shows and the far half is the backdrop.
   const station = { root: null, box: null, mats: [] };
   const stClip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+  // The station model has its own Kvant-1 and Soyuz where ours are, so its walls and parts poked into our cabin. Its
+  // fragments are dropped inside the envelope of our own modules: per 0.1 m of x, the largest distance from the module
+  // axis of any of our parts (three coords: axis = x, radius = |(y, z)|), plus a small margin. Display only: the FDS model
+  // never sees the station, so the solver is not affected.
+  const ENV = (() => {
+    const dx = 0.1, pts = [];
+    Object.entries(meshes).forEach(([n, mesh]) => {
+      if (ROLE[n] === 'gas' || n === 'EXTINGUISHER') return;
+      const a = mesh.geometry.attributes.position.array;
+      for (let i = 0; i < a.length; i += 3) pts.push(a[i], Math.hypot(a[i + 1], a[i + 2]));
+    });
+    let x0 = Infinity, x1 = -Infinity;
+    for (let i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); }
+    const n = Math.min(256, Math.max(1, Math.ceil((x1 - x0) / dx) + 1)), r = new Array(n).fill(0);
+    for (let i = 0; i < pts.length; i += 2) { const k = Math.min(n - 1, Math.floor((pts[i] - x0) / dx)); r[k] = Math.max(r[k], pts[i + 1]); }
+    // fill gaps between parts and take the larger neighbour, so a cone or a step leaves no slit
+    const g = r.map((v, k) => Math.max(v, r[k - 1] || 0, r[k + 1] || 0));
+    return { x0, dx, n, r: g.map(v => (v > 0 ? v + 0.06 : 0)) };
+  })();
+  function carveEnvelope(m) {
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uEnvR = { value: ENV.r }; sh.uniforms.uEnvX0 = { value: ENV.x0 }; sh.uniforms.uEnvDx = { value: ENV.dx };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vEnvP;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvEnvP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>',
+        `#include <common>\nvarying vec3 vEnvP;\nuniform float uEnvR[${ENV.n}];\nuniform float uEnvX0;\nuniform float uEnvDx;`)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        { int k = int(floor((vEnvP.x - uEnvX0) / uEnvDx));
+          if (k >= 0 && k < ${ENV.n}) { float er = uEnvR[k]; if (er > 0.0 && length(vEnvP.yz) < er) discard; } }`);
+    };
+    m.customProgramCacheKey = () => 'mir-station-envelope';
+  }
   if (THREE.GLTFLoader) fetch('/api/mir/exterior.glb').then(r => (r.ok ? r.arrayBuffer() : null)).then(buf => {
     if (!buf) return;
     new THREE.GLTFLoader().parse(buf, '', gltf => {
@@ -1425,7 +1457,7 @@ const AV = (() => {
         const old = Array.isArray(o.material) ? o.material[0] : o.material;
         const dark = /panel|solar|array|batt/i.test((old && old.name) + ' ' + o.name);
         const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0.05, side: THREE.DoubleSide, clippingPlanes: [stClip] });
-        m.userData.dark = dark; o.material = m; station.mats.push(m);
+        m.userData.dark = dark; carveEnvelope(m); o.material = m; station.mats.push(m);
         o.raycast = () => {};   // not a surface for the height leader or the nozzle placement click
       });
       scene.add(root);
