@@ -137,6 +137,7 @@
     if (d.co2x === undefined && e && control && num(m.core_hatch_max_co2) && num(control.metrics.core_hatch_max_co2)) {
       d.co2x = Math.max(0, m.core_hatch_max_co2 - control.metrics.core_hatch_max_co2);
     }
+    if (d.co2x === undefined && d.control && num(m.core_hatch_max_co2)) d.co2x = 0;   // the control is the reference: no excess over itself
     d.soyuzVis = m.soyuz_hatch_min_vis_m;
     d.hrr = m.mean_hrr_after_discharge_kw;
     d.atJet = m.flame_base_max_agent;
@@ -203,7 +204,7 @@
           `<td class="num">${num(d.hrr) ? d.hrr.toFixed(1) : ""}</td>` +
           `<td class="num">${num(d.agentKg) ? d.agentKg.toFixed(2) : ""}</td>` +
           (withJet ? `<td class="num">${num(d.atJet) ? d.atJet.toFixed(2) : ""}</td><td>${vsFlex(d)}</td>` : "") +
-          `<td class="num">${d.control ? "" : num(d.co2x) ? pct(d.co2x) : ""}</td>` +
+          `<td class="num">${num(d.co2x) ? pct(d.co2x) : ""}</td>` +
           `<td>${soyuzMark(d)}</td>`;
       }
       h += `<td>${on && !r.combo ? `<a class="open" href="${esc(openHref(r.id))}" data-open="${esc(r.id)}">Open &#9656;</a>` : ""}</td></tr>`;

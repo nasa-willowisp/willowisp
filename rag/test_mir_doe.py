@@ -88,3 +88,18 @@ def test_two_charts_and_titles_and_no_explanatory_text():
     assert "FLEX limit (context)" in JS
     for gone in ("Read this with care", "What NASA's experiments say", "Up and to the left"):
         assert gone not in HTML and gone not in JS
+
+
+def test_control_row_shows_its_crew_co2():
+    # the control is the reference: its excess is 0, shown, not left blank
+    assert 'd.control ? "" : num(d.co2x)' not in JS
+    assert re.search(r"d\.control && num\(m\.core_hatch_max_co2\)\) d\.co2x = 0", JS)
+
+
+def test_viewer_resets_quantity_and_time_for_a_new_run():
+    sv = (sim_routes.STATIC_DIR / "sim_viewer.js").read_text(encoding="utf-8")
+    assert "defaultQ" in sv and "id !== want.scenario" in sv
+    tpl = (sim_routes.MIR / "geometry_v41" / "viewer_template.html").read_text(encoding="utf-8")
+    assert "FLOW.id !== name" in tpl and "FLOW.frame = 0" in tpl
+    # playback bar is its own element, pinned to the bottom edge in embed mode
+    assert 'id="playbar"' in tpl and "html.embed .playbar" in tpl and "bottom: max(12px" in tpl
