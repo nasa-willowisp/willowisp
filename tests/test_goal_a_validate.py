@@ -38,8 +38,28 @@ def validate(client, edits, **kw):
 P5 = {"spot": "P5"}
 
 
+GOALS = {"hrr_vs_baseline_pct": 50, "crew_co2_pct": 3, "crew_min_o2_pct": 17}   # goals a user might state in chat
+
+
+def test_no_targets_values_only(client):
+    """No targets: the values are computed, nothing is judged (no hidden 50 / 3 / 17 defaults)."""
+    k = validate(client, {"nozzle": P5, "agent": "CO2", "flow_l_s": 20})["kpi"]
+    assert k["hrr_vs_baseline"]["value_pct"] == 45.0 and k["hrr_vs_baseline"]["reduction_pct"] == 55.0
+    assert k["crew_co2"]["value_pct"] == 1.9 and k["crew_min_o2"]["value_pct"] == 18.0
+    for key in ("hrr_vs_baseline", "crew_co2", "crew_min_o2"):
+        assert k[key]["pass"] is None and k[key]["target"] is None
+    assert k["all_pass"] is None
+    assert not hasattr(goal_a, "DEFAULT_TARGETS")
+
+
+def test_partial_targets_judge_only_what_was_given(client):
+    k = validate(client, {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}, targets={"crew_co2_pct": 2})["kpi"]
+    assert k["crew_co2"]["pass"] is True and k["hrr_vs_baseline"]["pass"] is None and k["crew_min_o2"]["pass"] is None
+    assert k["all_pass"] is True        # every target that was stated passes
+
+
 def test_preset_p5_exact(client):
-    j = validate(client, {"nozzle": P5, "agent": "CO2", "flow_l_s": 20})
+    j = validate(client, {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}, targets=GOALS)
     assert j["accepted"] is True
     assert j["setup"]["nozzle"] == {"spot": "P5", "xyz": None, "aim": "-x"}
     assert (j["setup"]["agent"], j["setup"]["flow_l_s"], j["setup"]["mode"]) == ("CO2", 20, "discharge")
@@ -129,7 +149,7 @@ def test_modes(client):
 
 
 def test_baseline_kpi_knockdown_fail(client):
-    k = validate(client, {"mode": "none"})["kpi"]
+    k = validate(client, {"mode": "none"}, targets=GOALS)["kpi"]
     assert k["hrr_vs_baseline"]["value_pct"] == 100.0 and k["hrr_vs_baseline"]["pass"] is False
     assert k["all_pass"] is False
 
@@ -144,18 +164,22 @@ def test_burst_never_exact(client):
 
 def test_custom_targets(client):
     e = {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}
-    k = validate(client, e, targets={"knockdown_pct": 40})["kpi"]
+    k = validate(client, e, targets={**GOALS, "hrr_vs_baseline_pct": 40})["kpi"]
     assert k["hrr_vs_baseline"]["pass"] is False and k["all_pass"] is False and k["crew_co2"]["pass"] is True
-    k = validate(client, e, targets={"crew_co2_pct": 1.5})["kpi"]
+    k = validate(client, e, targets={"knockdown_pct": 40})["kpi"]          # the old name still works
+    assert k["hrr_vs_baseline"]["pass"] is False
+    k = validate(client, e, targets={**GOALS, "crew_co2_pct": 1.5})["kpi"]
     assert k["crew_co2"]["pass"] is False and k["hrr_vs_baseline"]["pass"] is True
     k = validate(client, e, targets={"crew_min_o2_pct": 19})["kpi"]
     assert k["crew_min_o2"]["pass"] is False
 
 
 def test_kpi_endpoint(client):
-    j = client.post("/api/mir/kpi", json={}).json()
+    j0 = client.post("/api/mir/kpi", json={}).json()
+    assert j0["targets"] == {} and all(r["kpi"]["all_pass"] is None for r in j0["runs"])
+    j = client.post("/api/mir/kpi", json={"targets": GOALS}).json()
     assert j["baseline"] == {"run": "baseline", "hrr_kw": 20.0}
-    assert j["targets"] == goal_a.DEFAULT_TARGETS
+    assert j["targets"] == {k: float(v) for k, v in GOALS.items()}
     rows = {r["id"]: r for r in j["runs"]}
     assert set(rows) == {"baseline", "ga_P5_CO2_q20", "old_P4_CO2_q20", "ga_P5_CO2_q20_fanoff"}
     for r in rows.values():
@@ -164,8 +188,8 @@ def test_kpi_endpoint(client):
     assert rows["ga_P5_CO2_q20"]["kpi"]["all_pass"] is True
     assert rows["baseline"]["kpi"]["hrr_vs_baseline"]["pass"] is False
     assert rows["old_P4_CO2_q20"]["timing"].startswith("burst")
-    j2 = client.post("/api/mir/kpi", json={"targets": {"knockdown_pct": 40}}).json()
-    assert j2["targets"]["knockdown_pct"] == 40.0
+    j2 = client.post("/api/mir/kpi", json={"targets": {"hrr_vs_baseline_pct": 40}}).json()
+    assert j2["targets"] == {"hrr_vs_baseline_pct": 40.0}
     assert {r["id"]: r for r in j2["runs"]}["ga_P5_CO2_q20"]["kpi"]["hrr_vs_baseline"]["pass"] is False
 
 
@@ -224,3 +248,39 @@ def test_inputs_endpoint_and_tool_schema_from_conditions(client):
     flow = next(i for i in j["inputs"] if i["key"] == "flow_l_s")
     assert t["flow_l_s"]["minimum"] == flow["min"] and t["flow_l_s"]["maximum"] == flow["max"]
     assert set(t["agent"]["enum"]) == set(j["agents"])
+
+
+def test_run_tool_targets_from_the_conversation(client):
+    """The agent passes the goals the user stated; without them the cards carry values only."""
+    import json
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    cards = [{"name": "P5 CO2", "why": "w", "edits": {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}}]
+    text, ev = goal_a.run_tool("propose_setup_runs", {"cards": cards}, ctx)
+    assert ev[0][1][0]["kpi"]["all_pass"] is None and "none stated" in json.loads(text)["targets_used"]
+    text, ev = goal_a.run_tool("propose_setup_runs", {"cards": cards, "targets": {"crew_co2_pct": 1.5}}, ctx)
+    m = json.loads(text)
+    assert ev[0][1][0]["kpi"]["crew_co2"]["pass"] is False and m["targets_used"] == {"crew_co2_pct": 1.5}
+    assert {r["id"] for r in m["library_against_targets"]} >= {"ga_P5_CO2_q20"}
+    t = goal_a.propose_tool()["input_schema"]["properties"]
+    assert set(t["targets"]["properties"]) == set(goal_a.TARGET_KEYS)
+
+
+def test_context_without_targets_has_no_pass_fail(client):
+    text = goal_a.context_text(LIB, mir_routes._presets(), None, None)
+    assert "No KPI targets were given" in text and "PASS" not in text and "FAIL" not in text
+    text = goal_a.context_text(LIB, mir_routes._presets(), {"crew_co2_pct": 2}, None)
+    assert "crew CO2 at the core hatch < 2%" in text and "PASS" in text
+
+
+def test_clear_conversation_keeps_runs_and_history(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(mir_routes, "STORE", tmp_path / "store.json")
+    monkeypatch.setattr(mir_routes, "SIMDATA", tmp_path)
+    store = client.get("/api/mir/store").json()
+    client.post("/api/mir/conversation", json={"role": "user", "text": "hello"})
+    client.post("/api/mir/history", json={"q": "a question"})
+    before = client.get("/api/mir/store").json()
+    assert before["conversation"] and before["history"]
+    r = client.delete("/api/mir/conversation").json()
+    assert r["cleared"] == 1
+    after = client.get("/api/mir/store").json()
+    assert after["conversation"] == [] and after["history"] == before["history"] and after["runs"] == store["runs"]

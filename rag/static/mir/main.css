@@ -358,12 +358,11 @@ table.sweep select:disabled { border-color: transparent; background: none; appea
   .drawer { width: min(320px, 90vw); }
 }
 
-/* Goal A: KPI target bar and the agent's setup cards */
-.kpibar { flex: none; border-bottom: 1px solid var(--line); padding: 8px 10px; display: grid; gap: 5px; font: 11px var(--mono); color: var(--ink-2); }
-.kpibar .kh { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; } .kpibar .kh b { color: var(--accent); font-weight: 600; } .kpibar .kh span { color: var(--muted); font-size: 10.5px; }
-.kpibar .kt { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.kpibar input { width: 46px; background: var(--sunk); border: 1px solid var(--line-2); border-radius: 4px; color: var(--ink); font: 11px var(--mono); padding: 1px 4px; }
-.kres { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 1.4em; } .kres .kl { color: var(--muted); } .kres .kl.bad { color: var(--warn); }
+/* Goal A: the agent panel header, measured values and the agent's setup cards */
+.chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-bottom: 1px solid var(--line); font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.chat-head button { border: 1px solid var(--line-2); background: var(--sunk); color: var(--ink-2); border-radius: 5px; padding: 2px 9px; font: 11px var(--mono); letter-spacing: 0; text-transform: none; }
+.chat-head button:hover { color: var(--accent); border-color: var(--accent-line); }
+.kvals { display: flex; flex-wrap: wrap; gap: 4px; }
 .kp { border: 1px solid var(--line-2); border-radius: 999px; padding: 0 7px; font: 10.5px var(--mono); white-space: nowrap; }
 .kp.pass { color: var(--ok); border-color: #2c6b52; } .kp.fail { color: var(--warn); border-color: #7a3a30; } .kp.na { color: var(--muted); }
 .cards { margin-top: 10px; display: grid; gap: 6px; } .cards .ch { font: 10.5px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }

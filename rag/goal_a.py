@@ -15,7 +15,9 @@ Discharge is continuous from start_s after ignition to the end of the run, with 
 For "none" the nozzle, agent and flow are empty. "fan_off" and "hatch_closed" still discharge; only the cabin
 condition changes. Closing the core hatch also stops the intermodule fan (its duct runs through the hatchway).
 
-KPI pass / fail is computed here from the run metrics and the user's targets, never by the model.
+KPI values (HRR vs baseline, crew CO2, crew min O2) are computed here from the run metrics, never by the model.
+Targets are optional: the user states goals in chat, the agent passes them as numbers (propose_setup_runs "targets"),
+and pass / fail is computed only for the targets given; with none, every pass is None and only values are reported.
 Pure functions over a library dict ({"runs": [...]} as rag.mir_routes.library() returns); the HTTP routes are in
 rag/mir_routes.py, the /api/ask wiring in rag/chat.py and rag/server.py.
 """
@@ -30,7 +32,8 @@ SIMDIR = config.ROOT / "simulation" / "mir" / "simulation"
 AIMS = ("+x", "-x", "+y", "-y", "+z", "-z")
 MODES = ("discharge", "none", "fan_off", "hatch_closed")
 TIMING = "continuous"          # the Goal A timing rule; library runs under any other rule never match exactly
-DEFAULT_TARGETS = {"knockdown_pct": 50.0, "crew_co2_pct": 3.0, "crew_min_o2_pct": 17.0}
+# the KPI targets a user can state (all optional): heat release left <= X % of baseline, crew CO2 < Y %, crew min O2 > Z %
+TARGET_KEYS = ("hrr_vs_baseline_pct", "crew_co2_pct", "crew_min_o2_pct")
 # Measured 2026-11-15: one Goal A case (fire-zone mesh, 360 s simulated, 2 MPI processes, FDS 6.11.1) took about 5 min
 # of wall time on Eric's Mac; rounded up for a busy machine.
 FDS_MINUTES_PER_RUN = 6
@@ -242,10 +245,14 @@ def match(setup: dict, runs: list[dict]) -> dict:
 # ---------------------------------------------------------------- KPI
 
 def targets_of(t: dict | None) -> dict:
-    out = dict(DEFAULT_TARGETS)
-    for k in DEFAULT_TARGETS:
-        v = (t or {}).get(k)
-        if isinstance(v, (int, float)) and math.isfinite(v) and v >= 0:
+    """Only the targets actually given (no defaults). "knockdown_pct" is the old name of hrr_vs_baseline_pct."""
+    t = dict(t or {})
+    if "hrr_vs_baseline_pct" not in t and "knockdown_pct" in t:
+        t["hrr_vs_baseline_pct"] = t["knockdown_pct"]
+    out = {}
+    for k in TARGET_KEYS:
+        v = t.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0:
             out[k] = float(v)
     return out
 
@@ -263,9 +270,11 @@ def baseline_hrr(runs: list[dict]) -> tuple[float | None, str | None]:
     return None, None
 
 
-def kpi(metrics: dict, base_hrr: float | None, targets: dict) -> dict:
-    """Pass / fail per KPI: pass true / false, or None when the run has no value for it."""
+def kpi(metrics: dict, base_hrr: float | None, targets: dict | None) -> dict:
+    """Value per KPI, and pass true / false only when a target was given and the run has the value (else None)."""
     t = targets_of(targets)
+    def judge(v, key, ok):
+        return None if v is None or key not in t else ok(v, t[key])
     hrr = metrics.get("hrr_after")
     # heat release left after the discharge starts, as a share of the no-discharge baseline (87 % = only 13 % less)
     knock = round(100 * hrr / base_hrr, 1) if hrr is not None and base_hrr else None
@@ -274,15 +283,18 @@ def kpi(metrics: dict, base_hrr: float | None, targets: dict) -> dict:
     out = {
         "hrr_vs_baseline": {"value_pct": knock, "reduction_pct": None if knock is None else round(100 - knock, 1),
                       "meaning": "heat release remaining as a share of the no-discharge baseline (lower is better)",
-                      "hrr_after_kw": hrr, "baseline_kw": base_hrr, "target": f"<= {t['knockdown_pct']:g}% of baseline",
-                      "pass": None if knock is None else knock <= t["knockdown_pct"]},
-        "crew_co2": {"value_pct": None if co2 is None else round(100 * co2, 2), "target": f"< {t['crew_co2_pct']:g}%",
-                     "pass": None if co2 is None else 100 * co2 < t["crew_co2_pct"]},
-        "crew_min_o2": {"value_pct": None if o2 is None else round(100 * o2, 2), "target": f"> {t['crew_min_o2_pct']:g}%",
-                        "pass": None if o2 is None else 100 * o2 > t["crew_min_o2_pct"]},
+                      "hrr_after_kw": hrr, "baseline_kw": base_hrr,
+                      "target": f"<= {t['hrr_vs_baseline_pct']:g}% of baseline" if "hrr_vs_baseline_pct" in t else None,
+                      "pass": judge(knock, "hrr_vs_baseline_pct", lambda v, x: v <= x)},
+        "crew_co2": {"value_pct": None if co2 is None else round(100 * co2, 2),
+                     "target": f"< {t['crew_co2_pct']:g}%" if "crew_co2_pct" in t else None,
+                     "pass": judge(co2, "crew_co2_pct", lambda v, x: 100 * v < x)},
+        "crew_min_o2": {"value_pct": None if o2 is None else round(100 * o2, 2),
+                        "target": f"> {t['crew_min_o2_pct']:g}%" if "crew_min_o2_pct" in t else None,
+                        "pass": judge(o2, "crew_min_o2_pct", lambda v, x: 100 * v > x)},
     }
-    vals = [v["pass"] for v in out.values()]
-    out["all_pass"] = None if None in vals else all(vals)
+    judged = [v["pass"] for v in out.values() if v["target"] is not None]
+    out["all_pass"] = None if not judged or None in judged else all(judged)
     return out
 
 
@@ -321,22 +333,29 @@ def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | N
     KPI field and the server's pass / fail."""
     tb = library_table(lib, presets, targets)
     t = tb["targets"]
-    lines = [f"Goal A (suppression). KPI targets set by the user: heat release after discharge <= {t['knockdown_pct']:g}% of the "
-             f"no-discharge baseline; crew CO2 at the core hatch < {t['crew_co2_pct']:g}%; crew min O2 at the core hatch > {t['crew_min_o2_pct']:g}%.",
+    stated = [f"heat release left <= {t['hrr_vs_baseline_pct']:g}% of the no-discharge baseline" if "hrr_vs_baseline_pct" in t else "",
+              f"crew CO2 at the core hatch < {t['crew_co2_pct']:g}%" if "crew_co2_pct" in t else "",
+              f"crew min O2 at the core hatch > {t['crew_min_o2_pct']:g}%" if "crew_min_o2_pct" in t else ""]
+    stated = "; ".join(x for x in stated if x)
+    lines = [("Goal A (suppression). Targets given with this request: " + stated + "." if stated else
+              "Goal A (suppression). No KPI targets were given with this request: take the user's goals from the conversation "
+              "(pass them as numbers in propose_setup_runs 'targets' so the server judges pass / fail); when the user has stated "
+              "none, report the measured values only, without pass / fail."),
              f"Current setup on the page: {describe(setup) if setup else 'not given'}.",
              f"No-discharge baseline: {tb['baseline']['run'] or 'none in the library'}"
              + (f", {tb['baseline']['hrr_kw']:g} kW." if tb["baseline"]["hrr_kw"] is not None else "."),
-             "Run library (pass/fail computed by the server; quote it, do not recompute):",
-             "id | setup | timing | agent at flame (vol frac) | crew CO2 | crew min O2 | HRR after (kW) | HRR vs baseline (remaining share, reduction) | jet speed at flame (cm/s) | agent kg | out | KPI HRR vs baseline / CO2 / O2",
-             "HRR vs baseline is the heat release LEFT as a share of the baseline: 87% means only 13% less heat release, which fails a <= 50% target."]
+             "Run library (values computed by the server; quote them, do not recompute):",
+             "id | setup | timing | agent at flame (vol frac) | crew CO2 | crew min O2 | HRR after (kW) | HRR vs baseline (remaining share, reduction) | jet speed at flame (cm/s) | agent kg | out"
+             + (" | pass/fail HRR vs baseline / CO2 / O2" if t else ""),
+             "HRR vs baseline is the heat release LEFT as a share of the baseline: 87% means only 13% less heat release."]
     for r in tb["runs"]:
         m, k = r["metrics"], r["kpi"]
         lines.append(" | ".join(str(x) for x in (
             r["id"], r["setup"], r["timing"], "—" if m["agent_at_jet"] is None else m["agent_at_jet"],
             _pct(k["crew_co2"]["value_pct"]), _pct(k["crew_min_o2"]["value_pct"]), "—" if m["hrr_after"] is None else m["hrr_after"],
             _hrr(k["hrr_vs_baseline"]), "—" if m["jet_speed_at_flame_cm_s"] is None else m["jet_speed_at_flame_cm_s"],
-            "—" if m["agent_kg"] is None else m["agent_kg"], m.get("outcome") or "—",
-            f"{_pf(k['hrr_vs_baseline']['pass'])} / {_pf(k['crew_co2']['pass'])} / {_pf(k['crew_min_o2']['pass'])}")))
+            "—" if m["agent_kg"] is None else m["agent_kg"], m.get("outcome") or "—")
+            + ((f"{_pf(k['hrr_vs_baseline']['pass'])} / {_pf(k['crew_co2']['pass'])} / {_pf(k['crew_min_o2']['pass'])}",) if t else ())))
     lines.append(tb["note"] + f" A new FDS run takes about {FDS_MINUTES_PER_RUN} min (estimate).")
     return "\n".join(lines)
 
@@ -453,8 +472,11 @@ def guide(C: dict | None = None) -> str:
     return f"""
 
 You are also the experiment-setup agent on the Mir Kvant-1 3D page (Goal A: knock the fire down without harming the crew).
-The engineer sets the KPI targets; the server computes pass / fail for every run and gives it to you below. Quote those
-results; never compute a KPI yourself. Use PSI numbers (call psi_evidence_goal_a when the excerpts or the test database do
+The engineer states goals in their own words (e.g. "keep crew CO2 under 2%", "cut heat release by a third"). Turn the goals
+stated in the conversation into numbers and pass them as "targets" in propose_setup_runs: hrr_vs_baseline_pct (heat release
+left as % of the no-discharge baseline; "cut by a third" = 66.7), crew_co2_pct (max), crew_min_o2_pct (min). The server then
+judges pass / fail. When the user has stated no goal, report the measured values (HRR % of baseline, crew CO2, crew min O2,
+agent kg, jet speed at the flame) without pass / fail and do not invent targets. Never compute a KPI value yourself. Use PSI numbers (call psi_evidence_goal_a when the excerpts or the test database do
 not give them), cite the study and test ids (e.g. FLEX PSI-69 test C07M201, BASS-II), and say plainly when PSI or the
 library has no number for something.
 Inputs you may set per run (from the simulation's conditions file):
@@ -492,6 +514,12 @@ def propose_tool(C: dict | None = None) -> dict:
                        "library (exists = reuse a finished run / new FDS run, filled by the server) and returns the KPI pass / fail "
                        "for library matches.",
         "input_schema": {"type": "object", "additionalProperties": False, "required": ["cards"], "properties": {
+            "targets": {"type": "object", "additionalProperties": False,
+                        "description": "Only the goals the user stated in the conversation, as numbers; omit when none were stated",
+                        "properties": {
+                            "hrr_vs_baseline_pct": {"type": "number", "description": "heat release LEFT <= this % of the no-discharge baseline ('cut by half' = 50)"},
+                            "crew_co2_pct": {"type": "number", "description": "crew CO2 at the core hatch below this %"},
+                            "crew_min_o2_pct": {"type": "number", "description": "crew minimum O2 at the core hatch above this %"}}},
             "cards": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "object", "additionalProperties": False,
                 "required": ["name", "edits", "why"], "properties": {
                     "name": {"type": "string", "description": "Short run name, e.g. 'N2 at P5'"},
@@ -524,16 +552,26 @@ def run_tool(name: str, args: dict, ctx: dict):
         return json.dumps(evidence(ctx["flex_points"], ctx.get("flex_notes")), ensure_ascii=False), []
     if name == "propose_setup_runs":
         cards = []
+        targets = targets_of(args.get("targets") if isinstance(args.get("targets"), dict) else ctx.get("targets")) or None
         for c in (args.get("cards") or [])[:4]:
             if not isinstance(c, dict):
                 continue
-            v = validate(c.get("edits") or {}, ctx["lib"], ctx["presets"], ctx.get("targets"), ctx.get("check_point"),
+            v = validate(c.get("edits") or {}, ctx["lib"], ctx["presets"], targets, ctx.get("check_point"),
                          ctx.get("nearest_spot"), str(c.get("name") or "")[:60] or None)
-            cards.append({"name": str(c.get("name") or "run")[:60], "why": str(c.get("why") or "")[:500], "edits": c.get("edits"), **v})
+            cards.append({"name": str(c.get("name") or "run")[:60], "why": str(c.get("why") or "")[:500], "edits": c.get("edits"),
+                          "targets": targets, **v})
         for_model = [{"name": c["name"], "accepted": c["accepted"], **({"reason": c["reason"]} if not c["accepted"] else {
             "setup": c["describe"], "library": c["card_library"], "match": c["library"], "geometry": c.get("geometry"),
             "kpi": c.get("kpi"), "fds_minutes": c.get("fds_minutes")})} for c in cards]
         note = ("The engineer now sees these cards with 'Apply in 3D'. Refused cards are shown with their reason; "
                 "propose a corrected card if one was refused.")
-        return json.dumps({"cards": for_model, "note": note}, ensure_ascii=False, default=str), [("setup_runs", cards)]
+        out = {"cards": for_model, "targets_used": targets, "note": note}
+        if targets:   # the library judged against the user's stated goals, so the answer can quote pass / fail
+            tb = library_table(ctx["lib"], ctx["presets"], targets)
+            out["library_against_targets"] = [{"id": r["id"], "setup": r["setup"], "all_pass": r["kpi"]["all_pass"],
+                                               **{k: {"value_pct": r["kpi"][k]["value_pct"], "pass": r["kpi"][k]["pass"]}
+                                                  for k in ("hrr_vs_baseline", "crew_co2", "crew_min_o2")}} for r in tb["runs"]]
+        else:
+            out["targets_used"] = "none stated: report values only, no pass / fail"
+        return json.dumps(out, ensure_ascii=False, default=str), [("setup_runs", cards)]
     raise ValueError(f"unknown tool {name}")
