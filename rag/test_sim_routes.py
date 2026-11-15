@@ -1231,6 +1231,18 @@ def test_run_json_no_fields_without_meta(fields_bundle):
     assert "fields" not in fields_bundle.get("/api/sim/run/baseline").json()
 
 
+def test_run_json_has_vel_only_when_the_velocity_file_exists(fields_bundle):
+    f = fields_bundle.bundle / "fields"
+    (f / "baseline.v.bin").write_bytes(bytes(range(8)))
+    r = fields_bundle.get("/api/sim/run/baseline").json()
+    assert r["fields"]["vel"] == "/mir/fields/baseline.v.bin"
+    assert fields_bundle.get("/mir/fields/baseline.v.bin").content == bytes(range(8))
+    assert fields_bundle.get("/mir/fields/baseline.v.bin").headers["content-type"].startswith("application/octet-stream")
+    assert "vel" not in fields_bundle.get("/api/sim/run/ext_P3_CO2_q20").json()["fields"]
+    by_id = {x["id"]: x for x in fields_bundle.get("/api/sim/library").json()["runs"]}
+    assert by_id["baseline"]["fields"]["vel"] == "/mir/fields/baseline.v.bin"
+
+
 @need_lib
 def test_exact_run_has_fields(fields_bundle):
     r = fields_bundle.post("/api/sim/run", json={"atmosphere": "cabin", "ext_position": "P3"})
