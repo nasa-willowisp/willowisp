@@ -547,3 +547,29 @@ def test_export_flow_from_other_folder(tmp_path):
     assert (out / "viewer" / "flow" / "flow_ext360_control.b64.txt").read_text() == "QUJD"
     assert json.loads((out / "viewer" / "flow" / "index.json").read_text())["ext360_control"]["frames"] == 2
     assert (out / "viewer" / "index.html").is_file()
+
+
+# ---------------------------------------------------------------- burn time and Soyuz hatch factors
+def test_burn_and_hatch_default_to_the_cached_family():
+    run = L.get_run(IDX, "ext360_P3")
+    assert L.run_value(run, "burn_s") == 300 and L.run_value(run, "dm_hatch") == "open"
+    r = L.nearest(IDX, {"ext_position": "P3", "burn_s": 300, "dm_hatch": "open"})
+    assert r["match"] == "exact" and r["run"]["id"] == "ext360_P3"
+
+
+@pytest.mark.parametrize("change", [{"burn_s": 90}, {"burn_s": 840}, {"dm_hatch": "closed"}])
+def test_burn_or_hatch_change_is_not_exact(change):
+    r = L.nearest(IDX, dict({"ext_position": "P3"}, **change))
+    assert r["match"] == "nearest" and r["differences"][0]["factor"] in ("burn_s", "dm_hatch")
+
+
+def test_hatch_is_normalised():
+    assert L.normalize("dm_hatch", " Closed ") == "closed"
+    with pytest.raises(ValueError):
+        L.normalize("dm_hatch", "ajar")
+    assert L.normalize("burn_s", "90") == 90
+
+
+def test_sweep_over_burn():
+    s = L.sweep(IDX, {"burn_s": [300, 90]})
+    assert len(s["rows"]) == 8 and s["missing"] == [{"burn_s": 90}]

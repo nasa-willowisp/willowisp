@@ -30,6 +30,8 @@ Query / factor keys (all optional; a key left out is free):
     ext_agent          "CO2" | "N2" | "He" (case-insensitive)
     ext_flow_l_s       number, L/s
     discharge_start_s  number, s
+    burn_s             number, s the fuel burns (a run without one: 300)
+    dm_hatch           "open" | "closed", the Soyuz descent-module hatch (a run without one: "open")
 
 nearest(index, query)
     Candidates are the runs with status "done" (if there are none, every run, and a "status"
@@ -67,13 +69,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 MOCK_INDEX = os.path.join(HERE, "mock", "index.json")
 
-FACTORS = ("atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s")
+FACTORS = ("atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s",
+           "burn_s", "dm_hatch")
+HATCHES = ("open", "closed")
+DEFAULT_BURN_S, DEFAULT_HATCH = 300, "open"   # the cached ext360 family; a run that does not say has these
 EXT_DETAIL = ("ext_agent", "ext_flow_l_s", "discharge_start_s")
 SWEEP_COLUMNS = ["outcome", "knockdown_pct", "min_hrr_after_discharge_kw", "crew_co2_excess",
                  "t_out_after_discharge_s", "reignited_s", "mean_hrr_after_discharge_kw", "agent_kg",
                  "flame_base_min_o2", "flame_base_max_agent", "core_hatch_max_co2", "core_hatch_min_o2",
                  "module_center_vis_below_3m_s", "soyuz_hatch_min_vis_m", "peak_hrr_kw"]
 W_EXT, W_POS, W_AGENT, W_FLOW, W_FAN, W_HRR, W_START = 100.0, 10.0, 5.0, 2.0, 4.0, 2.0, 1.0
+W_BURN, W_HATCH = 2.0, 4.0
 _GROUP_RANK = {"control": 0, "scenario": 1}
 _VARIANT = re.compile(r"ext_P\d_[A-Za-z0-9]+_q\d+_.+")   # fan_off / late / hrr40 / moon suffix
 _NONE = {"none", "null", "no", "off", "false"}
@@ -145,7 +151,12 @@ def normalize(factor, v):
         return str(v).strip().lower()
     if factor == "fan_on":
         return _bool(v)
-    if factor in ("hrr_kw", "ext_flow_l_s", "discharge_start_s"):
+    if factor == "dm_hatch":
+        h = str(v).strip().lower()
+        if h not in HATCHES:
+            raise ValueError(f"dm_hatch must be one of {', '.join(HATCHES)}; got {v!r}")
+        return h
+    if factor in ("hrr_kw", "ext_flow_l_s", "discharge_start_s", "burn_s"):
         return _num(v)
     if factor == "ext_position":
         return _canon_position(v)
@@ -298,7 +309,8 @@ def run_value(run, factor):
     ext = p.get("ext") or {}
     return {"atmosphere": p.get("atmosphere"), "fan_on": p.get("fan_on"), "hrr_kw": p.get("hrr_kw"),
             "ext_position": ext.get("position"), "ext_agent": ext.get("agent"),
-            "ext_flow_l_s": ext.get("flow_l_s"), "discharge_start_s": ext.get("start_s")}[factor]
+            "ext_flow_l_s": ext.get("flow_l_s"), "discharge_start_s": ext.get("start_s"),
+            "burn_s": p.get("burn_s", DEFAULT_BURN_S), "dm_hatch": p.get("dm_hatch", DEFAULT_HATCH)}[factor]
 
 
 def _same(a, b):
@@ -361,6 +373,12 @@ def _score(index, q, want_ext, run, qkey):
     if "hrr_kw" in q and not _same(q["hrr_kw"], got["hrr_kw"]):
         diff("hrr_kw")
         d += W_HRR * abs(float(q["hrr_kw"]) - float(got["hrr_kw"] or 0)) / 20.0
+    if "burn_s" in q and not _same(q["burn_s"], got["burn_s"]):
+        diff("burn_s")
+        d += W_BURN * abs(math.log2(float(q["burn_s"]) / float(got["burn_s"]))) if q["burn_s"] and got["burn_s"] else W_BURN
+    if "dm_hatch" in q and q["dm_hatch"] != got["dm_hatch"]:
+        diff("dm_hatch")
+        d += W_HATCH
     return round(d, 6), diffs
 
 
