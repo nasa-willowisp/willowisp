@@ -22,6 +22,7 @@
 
   // ---- frame and centre
   const sh = SimShell.mount(document.body, {
+    runInCentre: true,   // Run, the run name and Sweep run sit in the Setup panel's footer (below), not in the left column
     onRun: () => runCurrent(),
     onRecommend: () => runRecommended(),
     getContextLabel: contextLabel,
@@ -411,8 +412,9 @@
   // "recommended": the name first (sweep1 …), then the sweep popup (mir_sweep.js); Run selected adds one run per picked
   // row under the sweep, named by what it varies ("sweep1 · N₂ · 35 L/s"), the first opening as a kept tab
   function runRecommended() {
-    const name = runName();
-    if (!name) return;
+    // the name box holds the next runN by default: a sweep takes the next sweepN instead, a typed name stays
+    let name = form.name();
+    if (!name || /^run\d+$/i.test(name)) name = SimJobs.nextSweepName();
     if (SimJobs.list().some((j) => j.sweep && String(j.sweep.name).toLowerCase() === name.toLowerCase())) {
       sh.setStatus(name + " is taken", "warn"); form.input.focus(); return;
     }
@@ -455,6 +457,19 @@
       // only the candidate put in the geometry is shown (with its label), not the whole list
       const id = window.MirGoalA.activeId(), one = window.MirGoalA.candidates().filter((c) => c.id === id);
       viewer.setCandidates(one.length ? one : null, id);
+    });
+    // ▶ Run on a card: the card is in the setup now, run it at once (a name already used gets the next runN)
+    window.MirGoalA.onRun(() => {
+      const n = form.name();
+      if (!n || SimJobs.nameTaken(n)) form.setName(SimJobs.nextName());
+      runCurrent();
+    });
+    // Modify run: the card is in the setup; bring the Setup panel into view and point at its Run
+    window.MirGoalA.onModify(() => {
+      if (!cfg) return;
+      cfg.el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      cfg.el.classList.remove("flash"); void cfg.el.offsetWidth; cfg.el.classList.add("flash");
+      sh.setStatus("Change the setup below, then press Run", "");
     });
     window.MirGoalA.onCards(() => viewer.setCandidates(null));   // a new answer: nothing is placed until a card is pressed
     window.MirGoalA.onClear(() => { viewer.setCandidates(null); form.reset(); syncViewer(); renderContext(); });   // pressed again: taken out
@@ -549,6 +564,20 @@
   });
   viewer.on("placePoint", (p) => { if (cfg && cfg.placePoint && p && Array.isArray(p.xyz)) cfg.placePoint(p.xyz); });
   viewer.on("placeCancel", () => { if (cfg && cfg.cancelPlace) cfg.cancelPlace(); });
+  // the panel's footer: the run name, ▶ Run (the page's only filled button), Sweep run (the recommended sweep popup,
+  // mir_sweep.js) and the status line; the left column keeps History and the run list
+  if (cfg.foot) {
+    const parts = [formEl, sh.runBtn];
+    if (window.MirSweep) {
+      const sw = document.createElement("button");
+      sw.type = "button"; sw.className = "mir-btn cfg-sweep"; sw.id = "sweepBtn";
+      sw.textContent = "Sweep run"; sw.title = "Run a recommended sweep around this setup (pick the runs in a popup)";
+      sw.onclick = () => runRecommended();
+      parts.push(sw);
+    }
+    parts.push(sh.status);
+    cfg.foot.append(...parts);
+  }
   SimLayout.attachSetup(centre);
 
   // ---- first visit (a bare /mir/main, no ?s= or job=): a setting with no cached run moves to the first run with

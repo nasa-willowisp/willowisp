@@ -25,6 +25,7 @@
 // Options. onMain() / onOpen(entry): called on a plain click of the pinned ⌂ Main entry / an EXPn
 // entry; return true when the page handled it without a reload (the click's default is prevented).
 // Without a handler the entry is an ordinary link carrying the setup in ?s=, so it works from any sim page.
+// runInCentre: the page moves sh.runBtn and sh.status into its centre (Main's Setup panel); the left Run box keeps History and «.
 // onRun(): the Run button in "current setup" mode. onRecommend(): the Run button in "recommended" mode (Main checks the
 // run name and opens the sweep popup itself); without it "recommended" opens MirSweep.openRecommended directly.
 // extra(): more list entries [{label, href, on, mark}].
@@ -141,8 +142,14 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !credPop.hidden) { setCredits(false); credBtn.focus(); } });
 
     // ---- Run box: the mode radios exist only when the sweep popup is on the page
+    // opts.runInCentre (Main): the page puts Run, its name box and the status in its own centre (the Setup panel), so the
+    // Run box keeps only History and «; no mode radios and no ▶ on the folded rail
     let mode = "current";
-    if (window.MirSweep) {
+    if (opts.runInCentre) {
+      shell.classList.add("run-in-centre");
+      const rr = shell.querySelector('#simRail [data-act="run"]'); if (rr) rr.remove();
+    }
+    if (window.MirSweep && !opts.runInCentre) {
       const m = $("simMode"); m.hidden = false;
       m.innerHTML = `<label><input type="radio" name="simMode" value="current" checked> current setup</label>
         <label><input type="radio" name="simMode" value="recommended"> recommended</label>`;

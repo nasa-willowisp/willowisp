@@ -58,3 +58,20 @@
 .cfg-msg.warn { color: var(--warn); }
 .cfg-msg.hint { color: var(--muted); }
 .cfg-bar.placing .cfg-sec[data-sec="ext"] { border-color: var(--line-2); }
+
+/* the body is redrawn on every change; display: contents keeps the head sticky at the top of the scrolling panel */
+.cfg-bar .cfg-body { display: contents; }
+/* the footer (mir_main.js fills it): run name, ▶ Run, Sweep run and the status, pinned to the panel's bottom edge */
+.sim-shell .cfg-bar .cfg-foot { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.cfg-foot:empty { display: none; }
+.cfg-foot > div:has(> .sj-name) { flex: 0 1 200px; min-width: 120px; }
+.cfg-foot > div:has(> .sj-name) > :not(.sj-name) { display: none; }
+.cfg-foot .sj-name { height: 34px; }
+.sim-shell .cfg-foot #runBtn.mir-btn { flex: none; height: 34px; min-width: 120px; padding: 0 18px; justify-content: center; border-radius: var(--r-ctl, 6px); font-size: 13px; }
+.cfg-foot .cfg-sweep { flex: none; height: 34px; padding: 0 14px; border-radius: var(--r-ctl, 6px); }
+.cfg-foot .sim-status { flex: 1 1 160px; min-height: 0; }
+/* Modify run on an agent card: the panel flashes once so the eye lands on it */
+@keyframes cfg-flash { 0% { box-shadow: 0 0 0 2px var(--accent); } 100% { box-shadow: 0 0 0 2px transparent; } }
+.cfg-bar.flash { animation: cfg-flash 1.4s ease-out 1; }
+@media (prefers-reduced-motion: reduce) { .cfg-bar.flash { animation: none; outline: 2px solid var(--accent-line); } }

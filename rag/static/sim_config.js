@@ -157,6 +157,10 @@
     el.className = "cfg-bar";
     el.setAttribute("aria-label", "Setup");
     centre.appendChild(el);
+    // the panel's body is redrawn on every change; the footer (Main puts the run name, Run and Sweep run there) stays
+    const body = document.createElement("div"), foot = document.createElement("div");
+    body.className = "cfg-body"; foot.className = "cfg-foot";
+    el.append(body, foot);
     const isSetup = () => centre.dataset.view === "setup";
     let glowing = null, hoverRow = null;         // what glows in 3D, and the row that asked for it
     let placing = false, msg = null;             // place mode on; the Extinguisher card's message {text, kind}
@@ -204,7 +208,7 @@
       const a = document.activeElement, keep = a && el.contains(a) && a.dataset ? a.dataset.k : null;
       const status = c === null ? "" : c ? "cached ✓" : "not simulated yet";
       el.classList.toggle("placing", placing);
-      el.innerHTML = `<div class="cfg-head">
+      body.innerHTML = `<div class="cfg-head">
           <span class="cfg-title">Setup</span>
           <span class="cfg-status${c ? " ok" : ""}" role="status">${esc(status)}</span>
         </div><div class="cfg-grid">` + SECTIONS.map((s) => `<div class="cfg-sec" data-sec="${s.id}">
@@ -298,7 +302,7 @@
     if (window.MirGoalA && window.MirGoalA.on) window.MirGoalA.on(render);
     render();
 
-    return { el, render, placePoint, cancelPlace, placing: () => placing };
+    return { el, foot, render, placePoint, cancelPlace, placing: () => placing };
   }
 
   window.SimConfig = { mount, levels, DECLARED, DEFAULT_POINT };
