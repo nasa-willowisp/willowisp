@@ -5,7 +5,8 @@
 // workbench (sim_workbench.js: run card, 3D, field map with cell inspector, chart grid), with a "Solve log" tab. Main (pinned) is the 3D setup view.
 // The settings are on the configuration bar docked under the centre (sim_config.js). Built on SimState, SimLibrary,
 // SimJobs, SimConfig, SimRunCard, SimViewer and SimFields. The open job is in the URL (job=),
-// the open run in s.run.
+// the open run in s.run. Run in "recommended" mode (or a question carried from Start, or helper=1) opens the helper's
+// plan (sim_helper.js) in the centre: candidates reasoned from the PSI evidence, run as jobs, then summarised.
 (function () {
   "use strict";
   const esc = SimState.esc, FIXED = SimState.FIXED;
@@ -19,10 +20,12 @@
   let tab = "result";        // "result" | "solve": which view of a done job
   let mon = null, live = false;   // the solver monitor on screen; live = it follows a job that is not done yet
   let clock = null;          // run time (s) shared by the 3D playback and the Fields slider; null until one moves
+  let planOpen = false;      // the helper's plan (sim_helper.js) fills the centre; URL helper=1
 
   // ---- frame and centre
   const sh = SimShell.mount(document.body, {
     onRun: () => runCurrent(),
+    onRecommended: () => openPlan(),   // Run in "recommended" mode: the helper's plan in the centre
     getContextLabel: contextLabel,
     // exploreHref: (a) => url for an answer's "Explore data" (a = {text, sources, studies, lab}); DoE passes
     // its dashboard link here later. Unset, the answer links to the Lab on its main study (a.lab).
@@ -48,6 +51,12 @@
     <section class="sim-solve panel" id="solveHost" aria-label="Solve" hidden></section>`;
   const $ = (id) => document.getElementById(id);
   const head = $("runHead"), plot = $("runPlot"), solveHost = $("solveHost"), tabsEl = $("jobTabs");
+  // the helper's plan view (its host is a child of the centre, shown by data-view="plan")
+  const helper = SimHelper.mount(centre, {
+    onClose: () => { planOpen = false; render(); },
+    onOpenJob: (id) => { const j = SimJobs.get(id); if (!j) return; planOpen = false; active = id; tab = j.status === "done" ? "result" : "solve"; render(); },
+  });
+  function openPlan() { planOpen = true; active = null; render(); helper.open(SimState.get()); }
   const showError = (msg) => { head.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; plot.innerHTML = ""; };
   const titleOf = (j) => (SimJobs.paramText(j.devices) === j.name ? j.name : j.name + " \u00b7 " + SimJobs.paramText(j.devices));
   const openJob = () => (active ? SimJobs.get(active) : null);
@@ -107,8 +116,8 @@
   sh.runBtn.before(formEl);
   const jobList = SimJobs.mountList(sh.list, {
     active: () => active,
-    onOpen: (j) => { active = j.id; tab = j.status === "done" ? "result" : "solve"; render(); },
-    onMain: () => { active = null; render(); },
+    onOpen: (j) => { planOpen = false; active = j.id; tab = j.status === "done" ? "result" : "solve"; render(); },
+    onMain: () => { planOpen = false; active = null; render(); },
     onRemove: (j) => SimJobs.remove(j.id),
   });
 
@@ -135,10 +144,25 @@
     } catch (e) { /* the page still works */ }
   }
 
+  function setPlanParam(on) {
+    try {
+      const u = new URL(location.href);
+      if (on) u.searchParams.set("helper", "1"); else u.searchParams.delete("helper");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    } catch (e) { /* the page still works */ }
+  }
+
   function render() {
     const my = ++seq, j = openJob();
     if (active && !j) active = null;
     stopMon();
+    if (planOpen) {   // the helper's plan takes the centre; no job is open
+      active = null; tabsEl.hidden = true; setRun(null); clearResult(); solveHost.hidden = true;
+      sh.setView("plan"); syncViewer(); setJobParam(null); setPlanParam(true);
+      jobList.render(); renderStatus(); renderContext(); helper.render();
+      return;
+    }
+    setPlanParam(false);
     tabsEl.hidden = !(j && j.status === "done");
     [...tabsEl.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === tab)));
     if (!j) {
@@ -274,6 +298,9 @@
     const j = openJob();
     tab = j && j.status === "done" ? "result" : "solve";
     form.render();
+    let wantPlan = false;
+    try { wantPlan = new URLSearchParams(location.search).get("helper") === "1"; } catch (e) { /* none */ }
+    if (!j && (wantPlan || (s.question && !s.run))) { openPlan(); return; }   // a question from Start goes to the helper first
     render();
   })();
 })();

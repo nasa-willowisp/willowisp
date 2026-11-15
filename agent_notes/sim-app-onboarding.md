@@ -67,6 +67,7 @@ A **run bundle** is one directory that holds `index.json` and the per-run files 
 | `rag/static/sim_runcard.js` | `SimRunCard`: run card, outcome badge, mini charts | workbench (Main) |
 | `rag/static/sim_config.js/.css` | Bottom config bar (device cards) | Main |
 | `rag/static/sim_workbench.js/.css` | Result screen, shared clock, chart grid | Main |
+| `rag/static/sim_helper.js/.css`, `rag/sim_helper.py` | Helper plan view and `/api/sim/helper/*` (plan, summary, evidence) | Main |
 | `rag/static/sim_fields.js` | Field map: 3 linked cuts, cell inspector | workbench |
 | `rag/static/mir_sweep.js` | Recommended-sweep dialog | Main (via SimShell), DoE |
 | `rag/static/mir_qa.js`, `ask_client.js` | `MirQA` chat, `WWAsk` SSE client | sim screens, Ask page |
@@ -91,6 +92,8 @@ Every front-end module is a classic IIFE script that sets one `window.*` global.
 
 **Dashboard** (`/mir/dashboard?f&s&sel&d`). Runs best first, each beside its evidence from static Lab files `/graph/data/*.json`. `d=psi-69|psi-26|saffire` picks the evidence set.
 
+**Helper plan** (inside Main, `sim_helper.js`, routes in `rag/sim_helper.py`). Run in "recommended" mode, a question carried from Start, or `helper=1` fills the centre (`data-view="plan"`) with the helper AI's plan: one card per factor (agent, nozzle position, flow) with the recommended level, the candidates, a rationale cited to numbered PSI evidence items (FLEX droplet limits, BASS N₂-jet attempts and low-flow extinctions, Saffire fan-stop burns; each cites a Lab test and its summary sheet or PSI table) and a chart of that evidence. "Run" starts the cached candidates as jobs; when they are done `POST /api/sim/helper/summary` writes the brief summary and the results are drawn against the FLEX limits. Claude writes the words and picks among the library's levels only; the charts' numbers come from `graph/data/*.json` and the run library. Rules answer without a key, over the per-IP limit or on any error (`note` says so). Stored in sessionStorage `sim-helper`.
+
 `/mir` (`mir_start.html`) is a legacy start page with an environment picker. It is not on the path. Leave it alone.
 
 ## 5. Contracts
@@ -107,6 +110,8 @@ Schema `willowisp.mir.library/1` (`simulation/mir/library/library.py:67`). Query
 | `POST /api/sim/run` | `{status: done, match: exact, run}` or `{status: not_simulated, run: null}` |
 | `POST /api/sim/sweep` | `{rows, missing (first 200), missing_count, columns}`; max 32 levels per factor, 2048 combos |
 | `POST /api/sim/recommend` | `{source: claude\|rules, rationale, factors, fixed, evidence, note}`; varies `ext_position` only; max 24 runs |
+| `POST /api/sim/helper/plan` | `{source, sections[agent, position, flow], evidence[n...], runs (cached flag), bottom_line, note}` |
+| `POST /api/sim/helper/summary` | `{source, summary, best, ranking, rows, flex_limits, thresholds}` for up to 16 run ids |
 | `GET /api/sim/viewer` | `{built, scenarios}` |
 | `GET /mir/viewer/`, `/mir/viewer/flow/{name}`, `/mir/viewer/detail/{name}` | Viewer page and its data |
 | `GET /mir/fields/{name}`, `/mir/solve/{id}.json` | Field binaries, parsed solve log |

@@ -780,10 +780,15 @@ def _ask_claude(question: str, settings: dict, index: dict, levels: dict, fixed:
     client = anthropic.Anthropic(timeout=RECOMMEND_TIMEOUT_S, max_retries=0)
     ext = settings["ext"]
     cur = f"extinguisher at {ext.get('position')}" if ext and ext.get("position") else "no extinguisher"
-    msg = client.messages.create(
+    # Forced tool choice ("tool" / "any") is a 400 on Claude Sonnet 5.5: ask with "auto" and say so in the prompt;
+    # a reply without the call is an error, and the caller falls back to the rules.
+    msg = client.beta.messages.create(
         model=RECOMMEND_MODEL, max_tokens=1024, system=_claude_system(index, levels, fixed),
-        tools=[_claude_tool(levels)], tool_choice={"type": "tool", "name": "propose_sweep"},
-        messages=[{"role": "user", "content": f"Question: {question or '(none)'}\nCurrent setting: {cur}"}])
+        tools=[_claude_tool(levels)], tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+        messages=[{"role": "user", "content": f"Question: {question or '(none)'}\nCurrent setting: {cur}\n\nReply by calling propose_sweep exactly once."}],
+        betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+    if getattr(msg, "stop_reason", None) == "refusal":
+        raise ValueError("the model declined")
     for block in msg.content:
         if getattr(block, "type", None) == "tool_use" and getattr(block, "name", "") == "propose_sweep":
             return block.input
@@ -1043,6 +1048,8 @@ def mount(app, page=None):
     its page helper so Mir pages get the same cache-busting asset stamps as the other pages."""
     app.state.sim_page = page
     app.include_router(router)
+    from . import sim_helper   # noqa: PLC0415  the helper AI's routes (/api/sim/helper/*); it imports this module
+    app.include_router(sim_helper.router)
 
 
 # ---------------------------------------------------------------- standalone

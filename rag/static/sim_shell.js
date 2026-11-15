@@ -2,7 +2,7 @@
 // saved runs) and the chat column; the page fills the centre. Main, a single run and DoE all call it.
 // Classic script; load after sim_state.js (and mir_qa.js when the chat should work); layout is in mir.css.
 //
-//   const sh = SimShell.mount(document.body, {onMain, onOpen, onRun, extra, getSettings, mock});
+//   const sh = SimShell.mount(document.body, {onMain, onOpen, onRun, onRecommended, extra, getSettings, mock});
 //   sh.centre      the <main class="sim-centre" data-view="setup|run|sweep"> the page fills
 //   sh.runBtn      #runBtn          sh.status   #runStatus (setStatus(text, "ok"|"warn"|""))
 //   sh.runbox      the Run box section (a page may add fields above #runBtn: sh.runBtn.before(el))
@@ -17,7 +17,8 @@
 // Options. onMain() / onOpen(entry): called on a plain click of the pinned ⌂ Main entry / an EXPn
 // entry; return true when the page handled it without a reload (the click's default is prevented).
 // Without a handler the entry is an ordinary link carrying the setup in ?s=, so it works from any sim page.
-// onRun(): the Run button in "current setup" mode ("recommended" opens MirSweep.openRecommended). extra(): more list entries [{label, href, on, mark}].
+// onRun(): the Run button in "current setup" mode; onRecommended(): the Run button in "recommended" mode (without it,
+// MirSweep.openRecommended). extra(): more list entries [{label, href, on, mark}].
 // title: the screen name in the top bar (default from the path: Main, Sweep, Dashboard).
 // getSettings(): what the chat sends with a question (see mir_qa.js). mock: show the badge at once.
 // getContextLabel(): text of the context chip, which MirQA draws above the chat input (mir_qa.js).
@@ -65,8 +66,10 @@
         <label><input type="radio" name="simMode" value="recommended"> recommended</label>`;
       m.onchange = (e) => { mode = e.target.value; };
     }
-    // "recommended" opens the sweep popup over this page; "current setup" is the page's own Run
+    // "recommended" is the page's onRecommended (Main: the helper plan, sim_helper.js), else the sweep popup;
+    // "current setup" is the page's own Run
     runBtn.addEventListener("click", () => {
+      if (mode === "recommended" && typeof opts.onRecommended === "function") { opts.onRecommended(); return; }
       if (mode === "recommended" && window.MirSweep) { window.MirSweep.openRecommended(SimState.get()); return; }
       if (typeof opts.onRun === "function") opts.onRun();
     });

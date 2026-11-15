@@ -984,6 +984,7 @@ def _fake_anthropic(monkeypatch, tool_input=None, raises=None, calls=None):
     class Anthropic:
         def __init__(self, **kw):
             self.messages = Messages()
+            self.beta = types.SimpleNamespace(messages=self.messages)
 
     monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=Anthropic))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
@@ -1003,7 +1004,8 @@ def test_recommend_claude_path(rec, monkeypatch):
     assert [(e["psi"], e["text"]) for e in j["evidence"]] == [("PSI-26", GOOD["evidence"][0]["text"])]
     kw = calls[0]
     assert kw["model"] == "claude-sonnet-5-5"
-    assert kw["tool_choice"] == {"type": "tool", "name": "propose_sweep"}
+    assert kw["tool_choice"]["type"] == "auto"   # forced tool choice is a 400 on Claude Sonnet 5.5
+    assert "propose_sweep exactly once" in kw["messages"][0]["content"]
     props = kw["tools"][0]["input_schema"]["properties"]["factors"]["properties"]
     assert list(props) == ["ext_position"]
     assert props["ext_position"]["items"]["enum"] == NOZZLE_LEVELS
