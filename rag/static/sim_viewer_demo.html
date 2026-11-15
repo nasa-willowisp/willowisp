@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- DEV HARNESS ONLY: drives every SimViewer (sim_viewer.js) call and logs every event; not linked from the app. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimViewer harness</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/ww.css"><link rel="stylesheet" href="/static/mir.css">
+<style>
+  #view { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 320px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .mir-row input, .mir-row select { width: 5.5em; background: var(--sunk); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 6px; }
+  #log { white-space: pre-wrap; font: 12px/1.5 var(--mono); color: var(--muted); max-height: 220px; overflow: auto; margin: 0; }
+</style>
+</head><body>
+<div class="mir-wrap">
+  <div id="view"></div>
+  <div class="mir-row" id="pos"><button class="mir-chip" data-p="">None</button></div>
+  <div class="mir-row">
+    <select id="run" aria-label="Run"><option value="">none</option></select>
+    <button class="mir-chip" data-q="temp">Temp</button><button class="mir-chip" data-q="smoke">Smoke</button><button class="mir-chip" data-q="both">Both</button>
+  </div>
+  <div class="mir-row">
+    <input id="u" type="number" step="0.1" value="-0.6" aria-label="u"><input id="v" type="number" step="0.1" value="0.8" aria-label="v">
+    <input id="w" type="number" step="0.1" value="0.2" aria-label="w">
+    <select id="aim" aria-label="aim"><option>auto</option><option>jet</option><option>+x</option><option>-x</option><option>+y</option><option>-y</option><option>+z</option><option>-z</option></select>
+    <button class="mir-btn" id="set">Set u, v, w</button>
+    <span class="mono muted" id="status"></span>
+  </div>
+  <pre id="log"></pre>
+</div>
+<script src="/static/sim_viewer.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const log = (k, d) => { $("log").textContent = `${k} ${d === undefined ? "" : JSON.stringify(d)}\n` + $("log").textContent; $("status").textContent = viewer.status; };
+const viewer = SimViewer.mount($("view"), {});
+["ready", "loaded", "pick", "missing"].forEach(k => viewer.on(k, d => log(k, d)));
+function press(group, attr, val) { group.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset[attr] === val))); }
+viewer.on("ready", r => {
+  r.positions.forEach(p => { const b = document.createElement("button"); b.className = "mir-chip"; b.dataset.p = p; b.textContent = p; $("pos").appendChild(b); });
+  r.scenarios.forEach(s => { const o = document.createElement("option"); o.value = o.textContent = s; $("run").appendChild(o); });
+  $("run").appendChild(Object.assign(document.createElement("option"), { value: "ext_u-1p2_v+0p4_w+0p3", textContent: "ext_u-1p2_v+0p4_w+0p3" }));
+});
+viewer.on("pick", p => press($("pos"), "p", typeof p === "string" ? p : ""));
+$("pos").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; viewer.highlight(b.dataset.p || null); press($("pos"), "p", b.dataset.p); });
+$("run").addEventListener("change", () => { viewer.setScenario($("run").value || null); log("setScenario", $("run").value || null); });
+document.querySelectorAll("[data-q]").forEach(b => b.addEventListener("click", () => { viewer.setQuantity(b.dataset.q); press(b.parentNode, "q", b.dataset.q); }));
+$("set").addEventListener("click", () => { viewer.setPosition({ u: +$("u").value, v: +$("v").value, w: +$("w").value, aim: $("aim").value }); press($("pos"), "p", null); });
+log("mount");
+</script>
+</body></html>

@@ -1,10 +1,11 @@
 /* Mir fire pages (/mir, /mir/main, /mir/doe): built on ww.css tokens; load ww.css first.
-   Layout: Start is one centred column; Main is a 3-column instrument panel (3D + devices | run | Q&A);
+   Layout: Start is one centred column; Main is the 3D view over devices | run;
    DoE is results table + charts on the left, PSI evidence on the right. */
 :root {
   --fire: #ff7a3d; --fire-soft: #3a1d10; --fire-line: #6b3218;   /* flame source, knock-down */
   --agent: #5cc8ff; --agent-soft: #10283a; --agent-line: #1f4a66; /* extinguisher agent */
   --moon: #c9b8ff; --moon-soft: #221c3a;                          /* Moon Base atmosphere */
+  --reduced: #ffc65c;                                             /* outcome: reduced */
 }
 
 .mir-wrap { max-width: 1360px; margin: 0 auto; padding: 18px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
@@ -31,7 +32,7 @@
 .mir-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .mir-badge.out { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .mir-badge.relit { color: var(--fire); background: var(--fire-soft); }
-.mir-badge.reduced { color: #ffc65c; background: color-mix(in srgb, #ffc65c 12%, transparent); }
+.mir-badge.reduced { color: var(--reduced); background: color-mix(in srgb, var(--reduced) 12%, transparent); }
 .mir-badge.none { color: var(--muted); background: var(--sunk); }
 .mir-badge.pending { color: var(--faint); background: var(--sunk); }
 .mir-badge.mock { color: #0b0c10; background: #ffc65c; }
@@ -67,3 +68,15 @@
 /* 3D viewer frame */
 .mir-viewer { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 320px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #e9ecef; }
 .mir-viewer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
+/* shared run card (sim_runcard.js) */
+.sim-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sim-card h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.sim-chart { width: 100%; height: auto; display: block; }
+.sim-chart text { fill: var(--muted); font: 10px var(--mono); }
+.sim-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.sim-legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--fire); vertical-align: middle; margin-right: 5px; }
+.sim-legend i.d { border-top-style: dashed; border-color: var(--muted); }
+.sim-legend i.s { height: 9px; border: 0; background: var(--agent-soft); outline: 1px solid var(--agent-line); }
+.sim-note { font-size: 12px; color: var(--muted); }
+.sim-empty { color: var(--muted); font-size: 13px; padding: 14px; border: 1px dashed var(--line-2); border-radius: 8px; text-align: center; }

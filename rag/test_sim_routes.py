@@ -70,6 +70,7 @@ def empty_env(tmp_path, monkeypatch):
     """No bundle (-> mock index), no built viewer, no main.html."""
     monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
     monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41_dist")
     monkeypatch.setattr(sim_routes, "MAIN_HTML", tmp_path / "no_main.html")
     return TestClient(sim_routes.make_app())
 
@@ -94,6 +95,7 @@ def bundle(tmp_path, monkeypatch):
         pass
     monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
     monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41_dist")
     monkeypatch.setattr(sim_routes, "MAIN_HTML", tmp_path / "no_main.html")
     client = TestClient(sim_routes.make_app())
     client.bundle = b
@@ -262,6 +264,108 @@ def test_bundle_sweep(bundle):
     assert any(m.get("ext_agent") == "He" for m in d["missing"])
 
 
+# ------------------------------------------------------------------ exact run (POST /api/sim/run)
+
+P3_PINNED = {"atmosphere": "cabin", "fan_on": True, "hrr_kw": 20, "ext_position": "P3",
+             "ext_agent": "CO2", "ext_flow_l_s": 20, "discharge_start_s": 60}
+NONE_PINNED = {"atmosphere": "cabin", "fan_on": True, "hrr_kw": 20, "ext_position": "none"}
+NOT_SIMULATED = {"status": "not_simulated", "match": None, "run": None}
+
+
+def _rewrite_index(client, index):
+    p = client.bundle / "index.json"
+    p.write_text(json.dumps(index))
+    st = p.stat()
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 9_000_000_000))
+
+
+@need_mock
+@need_lib
+def test_exact_run_mock_hit(empty_env):
+    r = empty_env.post("/api/sim/run", json=P3_PINNED)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["status"] == "done" and d["match"] == "exact" and d["mock"] is True
+    assert d["run"]["id"] == "ext_P3_CO2_q20" and "series" not in d["run"]
+    assert r.headers.get("x-sim-mock") == "1"
+
+
+@need_mock
+@need_lib
+def test_exact_run_mock_control(empty_env):
+    d = empty_env.post("/api/sim/run", json=NONE_PINNED).json()
+    assert d["status"] == "done" and d["run"]["id"] == "ext_control"
+
+
+@need_lib
+def test_exact_run_bundle_hit_and_control(bundle):
+    r = bundle.post("/api/sim/run", json=P3_PINNED)
+    assert r.status_code == 200 and r.json()["run"]["id"] == "ext_P3_CO2_q20"
+    assert r.json()["mock"] is False and "x-sim-mock" not in r.headers
+    assert bundle.post("/api/sim/run", json=NONE_PINNED).json()["run"]["id"] == "ext_control"
+
+
+@need_lib
+@pytest.mark.parametrize("change", [
+    {"ext_position": "P1"},          # the library has no P1 run
+    {"ext_agent": "N2"},
+    {"fan_on": False},
+    {"hrr_kw": 40},
+    {"atmosphere": "moon"},
+])
+def test_exact_run_not_cached(bundle, change):
+    r = bundle.post("/api/sim/run", json=dict(P3_PINNED, **change))
+    assert r.status_code == 200, r.text
+    assert {k: r.json()[k] for k in NOT_SIMULATED} == NOT_SIMULATED
+
+
+@need_lib
+def test_exact_run_pending_run_is_not_simulated(bundle):
+    pending = _run("ext_P1_CO2_q20", "extinguisher", ext=_ext("P1", "CO2", 20), status="pending")
+    _rewrite_index(bundle, dict(FAKE_INDEX, runs=FAKE_INDEX["runs"] + [pending]))
+    d = bundle.post("/api/sim/run", json=dict(P3_PINNED, ext_position="P1")).json()
+    assert {k: d[k] for k in NOT_SIMULATED} == NOT_SIMULATED
+
+
+@need_lib
+def test_exact_run_nothing_done(bundle):
+    runs = [dict(r, status="pending") for r in FAKE_INDEX["runs"]]
+    _rewrite_index(bundle, dict(FAKE_INDEX, runs=runs))
+    d = bundle.post("/api/sim/run", json=P3_PINNED).json()
+    assert {k: d[k] for k in NOT_SIMULATED} == NOT_SIMULATED
+
+
+@need_lib
+def test_exact_run_free_factors(bundle):
+    d = bundle.post("/api/sim/run", json={"ext_position": "p3"}).json()
+    assert d["status"] == "done" and d["run"]["id"] == "ext_P3_CO2_q20"
+    assert bundle.post("/api/sim/run", json={}).json()["run"]["id"] == "ext_control"
+
+
+def test_exact_run_mock_header_on_not_simulated(empty_env):
+    r = empty_env.post("/api/sim/run", json=dict(P3_PINNED, ext_agent="He", ext_flow_l_s=2,
+                                                 discharge_start_s=150, fan_on=False, hrr_kw=40))
+    assert r.status_code == 200 and r.headers.get("x-sim-mock") == "1"
+    assert r.json()["mock"] is True
+
+
+@pytest.mark.parametrize("body, needle", [
+    ({"colour": "red"}, "unknown"),
+    ({"ext_position": "P9"}, "ext_position"),
+    ({"fan_on": "maybe"}, "fan_on"),
+    ({"hrr_kw": "abc"}, "hrr_kw"),
+    ({"ext_flow_l_s": 0}, "ext_flow_l_s"),
+    ({"ext_agent": "Halon"}, "ext_agent"),
+    ({"atmosphere": "mars"}, "atmosphere"),
+    ([1, 2], "object"),
+    ("P3", "object"),
+])
+def test_exact_run_bad_body(bundle, body, needle):
+    r = bundle.post("/api/sim/run", json=body)
+    assert r.status_code == 400
+    assert needle in r.json()["detail"]
+
+
 def test_viewer_redirect(bundle):
     r = bundle.get("/mir/viewer", follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == "/mir/viewer/"
@@ -289,15 +393,30 @@ def test_viewer_falls_back_to_dist(tmp_path, monkeypatch):
     (dist / "flow" / "index.json").write_text("{}")
     monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
     monkeypatch.setattr(sim_routes, "DIST_VIEWER", dist)
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41_dist")
     c = TestClient(sim_routes.make_app())
     assert "dist viewer" in c.get("/mir/viewer/").text
     assert c.get("/mir/viewer/flow/index.json").status_code == 200
 
 
-def test_viewer_missing(empty_env):
+def test_viewer_assembled_without_build(empty_env):
+    """No bundle and no build: the v4.1 page is assembled from the committed template, and its
+    flow index is an empty answer, so the viewer shows its empty state with no 404."""
+    r = empty_env.get("/mir/viewer/?embed=1")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    assert r.text.startswith("<!doctype html>") and "[hidden]{display:none!important}" in r.text
+    assert "__SCENE__" not in r.text and "__GRID__" not in r.text and "mir:ready" in r.text
+    i = empty_env.get("/mir/viewer/flow/index.json")
+    assert i.status_code == 200 and i.json() == {}
+    assert empty_env.get("/mir/viewer/flow/flow_baseline.b64.txt").status_code == 404
+
+
+def test_viewer_missing(empty_env, tmp_path, monkeypatch):
+    monkeypatch.setattr(sim_routes, "V41_BUILDER", tmp_path / "no_builder.py")
     r = empty_env.get("/mir/viewer/")
-    assert r.status_code == 404 and "not been built" in r.text
+    assert r.status_code == 404 and "not available" in r.text
     assert empty_env.get("/mir/viewer/flow/index.json").status_code == 404
+    assert empty_env.get("/api/sim/viewer").json() == {"built": False, "scenarios": []}
 
 
 @pytest.mark.parametrize("path", [
@@ -329,6 +448,198 @@ def test_traversal_blocked(bundle, path):
         return
     assert r.status_code in (400, 404), (path, r.status_code, r.text[:80])
     assert "SECRET" not in r.text and '"secret"' not in r.text
+
+
+# ------------------------------------------------------------------ v4.1 viewer
+
+def _viewer(d: Path, title: str, index=None):
+    (d / "flow").mkdir(parents=True, exist_ok=True)
+    (d / "index.html").write_text(f"<!doctype html><title>{title}</title>")
+    if index is not None:
+        (d / "flow" / "index.json").write_text(index if isinstance(index, str) else json.dumps(index))
+    return d
+
+
+@pytest.fixture
+def v41(tmp_path, monkeypatch):
+    """No bundle; a v4.1 build in a temp dir; committed detail/ -> a temp dir."""
+    dist = _viewer(tmp_path / "v41_dist", "v41 viewer")
+    detail = tmp_path / "committed_detail"
+    detail.mkdir()
+    (detail / "soyuz_dm.json").write_text('{"committed": true}')
+    (detail / "soyuz_dm.b64.txt").write_text("Q09NTUlUVEVE")
+    (tmp_path / "secret.json").write_text('{"secret": 3}')
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
+    monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "V41_DIST", dist)
+    monkeypatch.setattr(sim_routes, "V41_DETAIL", detail)
+    monkeypatch.setattr(sim_routes, "MAIN_HTML", tmp_path / "no_main.html")
+    client = TestClient(sim_routes.make_app())
+    client.dist, client.detail = dist, detail
+    return client
+
+
+def test_viewer_dir_order(tmp_path, monkeypatch):
+    b = tmp_path / "bundle"
+    _viewer(b / "viewer", "bundle viewer")
+    v41 = _viewer(tmp_path / "v41", "v41 viewer")
+    v2 = _viewer(tmp_path / "v2", "v2 viewer")
+    monkeypatch.setattr(sim_routes, "V41_DIST", v41)
+    monkeypatch.setattr(sim_routes, "DIST_VIEWER", v2)
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
+    c = TestClient(sim_routes.make_app())
+    assert "bundle viewer" in c.get("/mir/viewer/").text
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
+    assert "v41 viewer" in c.get("/mir/viewer/").text
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41")
+    assert "v2 viewer" in c.get("/mir/viewer/").text
+
+
+def test_viewer_broken_build_is_not_available(empty_env, tmp_path, monkeypatch):
+    """A builder that fails to assemble the page counts as no viewer, so the bridge shows its empty state."""
+    bad = tmp_path / "make_viewer.py"
+    bad.write_text("def assemble():\n    raise RuntimeError('broken input')\ndef page(h):\n    return h\n")
+    (tmp_path / "viewer_template.html").write_text("<p>t</p>")
+    monkeypatch.setattr(sim_routes, "V41_BUILDER", bad)
+    assert empty_env.get("/api/sim/viewer").json() == {"built": False, "scenarios": []}
+    assert empty_env.get("/mir/viewer/").status_code == 404
+
+
+def test_not_built_names_v41_command(empty_env, tmp_path, monkeypatch):
+    monkeypatch.setattr(sim_routes, "V41_BUILDER", tmp_path / "no_builder.py")
+    r = empty_env.get("/mir/viewer/")
+    assert r.status_code == 404
+    assert ("python3 simulation/mir/geometry_v41/make_viewer.py --out "
+            "simulation/mir/geometry_v41/viewer/dist") in r.text
+
+
+def test_detail_falls_back_to_committed(v41):
+    r = v41.get("/mir/viewer/detail/soyuz_dm.json")
+    assert r.status_code == 200 and r.json() == {"committed": True}
+    assert r.headers["content-type"].startswith("application/json")
+    assert "max-age=3600" in r.headers["cache-control"]
+    r = v41.get("/mir/viewer/detail/soyuz_dm.b64.txt")
+    assert r.status_code == 200 and r.text == "Q09NTUlUVEVE"
+    assert r.headers["content-type"].startswith("text/plain")
+    assert v41.get("/mir/viewer/detail/soyuz_dm.bin").status_code == 404
+
+
+def test_detail_from_viewer_dir_first(v41):
+    (v41.dist / "detail").mkdir()
+    (v41.dist / "detail" / "soyuz_dm.json").write_text('{"built": true}')
+    (v41.dist / "detail" / "soyuz_dm.bin").write_bytes(b"\x00\x01")
+    assert v41.get("/mir/viewer/detail/soyuz_dm.json").json() == {"built": True}
+    r = v41.get("/mir/viewer/detail/soyuz_dm.bin")
+    assert r.status_code == 200 and r.content == b"\x00\x01"
+    assert r.headers["content-type"] == "application/octet-stream"
+    # names the viewer dir lacks still fall back
+    assert v41.get("/mir/viewer/detail/soyuz_dm.b64.txt").text == "Q09NTUlUVEVE"
+
+
+def test_detail_unknown_name(v41):
+    (v41.detail / "other.json").write_text("{}")
+    for name in ("other.json", "soyuz_dm.txt", "index.html", "soyuz_dm.JSON"):
+        assert v41.get(f"/mir/viewer/detail/{name}").status_code == 404, name
+
+
+def test_detail_no_viewer(empty_env, tmp_path, monkeypatch):
+    """The assembled page (no build) gets its detail files from the committed folder."""
+    detail = tmp_path / "d"
+    detail.mkdir()
+    (detail / "soyuz_dm.json").write_text("{}")
+    monkeypatch.setattr(sim_routes, "V41_DETAIL", detail)
+    assert empty_env.get("/mir/viewer/detail/soyuz_dm.json").status_code == 200
+    assert empty_env.get("/mir/viewer/detail/soyuz_dm.bin").status_code == 404
+
+
+def test_detail_symlink_escape_refused(v41, tmp_path):
+    (v41.dist / "detail").mkdir()
+    try:
+        (v41.dist / "detail" / "soyuz_dm.json").symlink_to(tmp_path / "secret.json")
+        (v41.detail / "soyuz_dm.b64.txt").unlink()
+        (v41.detail / "soyuz_dm.b64.txt").symlink_to(tmp_path / "secret.json")
+    except OSError:
+        pytest.skip("no symlinks")
+    for name in ("soyuz_dm.json", "soyuz_dm.b64.txt"):
+        r = v41.get(f"/mir/viewer/detail/{name}")
+        assert "secret" not in r.text, name
+    # the json symlink is skipped, the committed file answers instead
+    assert v41.get("/mir/viewer/detail/soyuz_dm.json").json() == {"committed": True}
+    assert v41.get("/mir/viewer/detail/soyuz_dm.b64.txt").status_code == 404
+
+
+@pytest.mark.parametrize("path", [
+    "/mir/viewer/detail/../secret.json",
+    "/mir/viewer/detail/..%2Fsecret.json",
+    "/mir/viewer/detail/..%2F..%2Fsecret.json",
+    "/mir/viewer/detail/%2e%2e%2fsecret.json",
+    "/mir/viewer/detail/%2Fetc%2Fpasswd",
+    "/mir/viewer/detail/..%5Csecret.json",
+    "/mir/viewer/detail/soyuz_dm.json%00",
+    "/mir/viewer/detail/..",
+])
+def test_detail_traversal_blocked(v41, path):
+    r = v41.get(path, follow_redirects=False)
+    if r.status_code == 307:
+        assert r.headers["location"] == "/mir/viewer/", path
+        return
+    assert r.status_code in (400, 404), (path, r.status_code)
+    assert "secret" not in r.text
+
+
+def test_empty_flow_index_with_viewer(v41):
+    r = v41.get("/mir/viewer/flow/index.json")
+    assert r.status_code == 200 and r.json() == {}
+    assert r.headers["content-type"].startswith("application/json")
+    assert r.headers["cache-control"] == "no-cache"
+    assert v41.get("/mir/viewer/flow/flow_missing.b64.txt").status_code == 404
+    assert v41.get("/mir/viewer/flow/other.json").status_code == 404
+
+
+def test_plus_ids(v41):
+    name = "flow_ext_u-1p2_v+0p4_w+0p3.b64.txt"
+    (v41.dist / "flow" / name).write_text("UExVUw==")
+    for path in (name, name.replace("+", "%2B")):
+        r = v41.get(f"/mir/viewer/flow/{path}")
+        assert r.status_code == 200 and r.text == "UExVUw==", path
+
+
+def test_plus_run_id(bundle):
+    r = bundle.get("/api/sim/run/ext_u-1p2_v%2B0p4_w%2B0p3")
+    assert r.status_code == 404  # passes the id rule, just not in the library
+    r = bundle.get("/api/sim/run/bad%20id")
+    assert r.status_code == 400 and "'+'" in r.json()["detail"]
+
+
+def test_api_viewer_built(v41):
+    idx = {"ext_u-1p2_v+0p4_w+0p3": {"frames": 3}, "baseline": True, "empty": None,
+           "zero": 0, "bad id": {"frames": 1}, "../x": True}
+    (v41.dist / "flow" / "index.json").write_text(json.dumps(idx))
+    r = v41.get("/api/sim/viewer")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    assert r.json() == {"built": True, "scenarios": ["baseline", "ext_u-1p2_v+0p4_w+0p3"]}
+
+
+@pytest.mark.parametrize("index", [None, "{not json", "[1, 2]", '"x"'])
+def test_api_viewer_bad_or_missing_index(v41, index):
+    if index is not None:
+        (v41.dist / "flow" / "index.json").write_text(index)
+    r = v41.get("/api/sim/viewer")
+    assert r.status_code == 200 and r.json() == {"built": True, "scenarios": []}
+
+
+def test_api_viewer_not_built(empty_env, tmp_path):
+    r = empty_env.get("/api/sim/viewer")
+    assert r.status_code == 200 and r.json() == {"built": True, "scenarios": []}   # assembled page
+    assert r.headers["cache-control"] == "no-cache"
+    assert str(tmp_path) not in r.text and str(ROOT) not in r.text
+
+
+def test_viewer_answers_have_no_absolute_paths(v41, tmp_path):
+    for url in ("/api/sim/viewer", "/mir/viewer/detail/soyuz_dm.bin", "/mir/viewer/detail/x.json",
+                "/mir/viewer/flow/flow_missing.b64.txt", "/mir/viewer/flow/index.json"):
+        r = v41.get(url)
+        assert str(tmp_path) not in r.text and str(ROOT) not in r.text, url
 
 
 def test_flyin(bundle):
@@ -411,6 +722,7 @@ def test_no_absolute_paths_in_errors(tmp_path, monkeypatch):
     (b / "index.json").write_text("{not json")
     monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
     monkeypatch.setattr(sim_routes, "DIST_VIEWER", tmp_path / "no_dist")
+    monkeypatch.setattr(sim_routes, "V41_DIST", tmp_path / "no_v41_dist")
     c = TestClient(sim_routes.make_app())
     for url in ("/api/sim/library", "/mir/flyin", "/mir/viewer/"):
         r = c.get(url)
@@ -665,3 +977,21 @@ def test_mir_pages_load_the_rail(name):
 
 def test_no_mir_tab_in_top_bar():
     assert "Mir fire" not in (sim_routes.STATIC_DIR / "ww.js").read_text(encoding="utf-8")
+
+
+SHARED_SCRIPTS = ["sim_state.js", "sim_library.js", "sim_runcard.js"]
+
+
+def test_main_loads_the_shared_scripts_before_its_own():
+    html = (sim_routes.STATIC_DIR / "mir_main.html").read_text(encoding="utf-8")
+    at = [html.find(f'<script src="/static/{n}"></script>') for n in SHARED_SCRIPTS + ["mir_main.js"]]
+    assert -1 not in at and at == sorted(at)
+    assert html.find('src="/static/rail.js"') < at[0]
+    for n in SHARED_SCRIPTS:
+        assert (sim_routes.STATIC_DIR / n).is_file()
+
+
+def test_start_tile_opens_main_and_tour_follows_it():
+    html = (sim_routes.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert '<a class="tile" href="/mir/main">' in html and 'href="/simulation"' not in html
+    assert html.count('.tile[href="/mir/main"]') == 1 and '.tile:not([href="/mir/main"])' in html

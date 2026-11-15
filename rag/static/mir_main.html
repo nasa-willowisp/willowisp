@@ -10,48 +10,20 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;650&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/ww.css">
 <link rel="stylesheet" href="/static/mir.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
 <style>
+/* Main layout, all of it: a left Run column (Run, saved runs) and the centre (3D, devices, run result).
+   mir_main.js finds its elements by id only, so this block and the markup below can be rearranged. */
 [hidden] { display: none !important; }
-.mm-left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.mm-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+.mm { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px; align-items: start; }
+.mm-side { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 16px; }
+.mm-side .mir-btn.fire { font-size: 15px; padding: 9px 22px; justify-content: center; }
+.mm-exp { display: flex; flex-wrap: wrap; gap: 6px; }
+.mm-centre { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .mm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.mm-strip { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.mm-strip .mir-note { flex: 1 1 320px; }
-.mm-qa { position: sticky; top: 64px; min-height: 520px; display: flex; flex-direction: column; }
-@media (max-width: 1100px) { .mm-qa { position: static; } }
-.mm-qa .panel-b { flex: 1; min-height: 420px; padding: 0; }
-.mm-fixed { color: var(--ink); font-size: 13px; }
-.mm-about { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
-.mm-mode { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-.mm-mode label { display: flex; gap: 8px; align-items: center; cursor: pointer; font-size: 13.5px; }
-.mm-runrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.mm-runrow .mir-btn.fire { font-size: 15px; padding: 9px 22px; }
-.mm-card-wrap { display: flex; gap: 10px; margin-top: 14px; align-items: stretch; }
-.mm-card { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.mm-card h3 { margin: 0; font-size: 15px; font-weight: 600; }
-.mm-tabs { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
-.mm-tabs button { font: 500 11.5px var(--mono); border: 1px solid var(--line-2); background: var(--sunk); color: var(--ink-2); border-radius: 6px; padding: 5px 8px; cursor: pointer; }
-.mm-tabs button[aria-pressed="true"] { border-color: var(--fire); color: var(--ink); background: var(--fire-soft); }
-.mm-empty { color: var(--muted); font-size: 13px; padding: 14px; border: 1px dashed var(--line-2); border-radius: 8px; text-align: center; }
-.mm-chart { width: 100%; height: auto; display: block; }
-.mm-chart text { fill: var(--muted); font: 10px var(--mono); }
-.mm-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
-.mm-legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--fire); vertical-align: middle; margin-right: 5px; }
-.mm-legend i.d { border-top-style: dashed; border-color: var(--muted); }
-.mm-legend i.s { height: 9px; border: 0; background: var(--agent-soft); outline: 1px solid var(--agent-line); }
-.mm-src { font-size: 11.5px; color: var(--faint); margin-top: 8px; }
-.mm-ph { padding: 16px; color: var(--muted); font-size: 13px; }
-.mm-viewer-note { font-size: 12px; color: var(--muted); }
-.mm-spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line-2); border-top-color: var(--fire); border-radius: 50%; animation: mmspin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
-@keyframes mmspin { to { transform: rotate(360deg); } }
-@media (max-width: 520px) {
+@media (max-width: 700px) {
   .mir-wrap { padding: 12px 12px 32px; }
-  .mir-field { grid-template-columns: 1fr; }
-  .mir-field .hint { grid-column: 1; }
-  .mm-card-wrap { flex-direction: column-reverse; }
-  .mm-tabs { flex-direction: row; flex-wrap: wrap; }
+  .mm { grid-template-columns: 1fr; }
+  .mm-side { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; }
   .mir-viewer { min-height: 220px; }
 }
 </style>
@@ -59,44 +31,26 @@
 <body>
 <header class="top" data-page="mir"></header>
 <main class="mir-wrap">
-  <div class="mm-strip" id="strip">
-    <div class="mir-note" id="ctx">Mir Kvant-1, 23 Feb 1997: oxygen-candle fire</div>
-    <span class="mir-badge mock" id="mockBadge" hidden>synthetic data</span>
-  </div>
-  <div class="mir-grid-main">
-    <div class="mm-left">
-      <div class="mir-viewer" id="viewerBox"><iframe id="viewer" title="Kvant-1 3D view" src="/mir/viewer/?embed=1&q=both"></iframe></div>
-      <div class="mm-viewer-note" id="viewerNote"></div>
-      <div class="mm-pair">
-        <section class="panel" aria-labelledby="devH">
-          <div class="panel-h"><h2 id="devH">Devices</h2><span class="meta">click a nozzle in 3D too</span></div>
-          <div class="panel-b" id="devices"></div>
-        </section>
-        <section class="panel" aria-labelledby="runH">
-          <div class="panel-h"><h2 id="runH">Run</h2><span class="meta" id="runMeta"></span></div>
-          <div class="panel-b">
-            <div class="mm-mode" role="radiogroup" aria-label="What to run">
-              <label><input type="radio" name="mode" value="current" checked> Current setting</label>
-              <label><input type="radio" name="mode" value="rec"> Recommended experiment</label>
-            </div>
-            <div class="mm-runrow"><button class="mir-btn fire" id="runBtn" type="button">&#9654; Run</button><span class="muted" id="runHint" style="font-size:12.5px"></span></div>
-            <div id="runOut"><div class="mm-empty" style="margin-top:14px">Press Run to see the nearest precomputed result</div></div>
-          </div>
-        </section>
-      </div>
-      <section class="panel" id="sweepPanel" hidden aria-label="Recommended experiment">
-        <div class="panel-b" id="sweepBody"></div>
+  <div class="mm">
+    <aside class="mm-side" aria-label="Run">
+      <button class="mir-btn fire" id="runBtn" type="button">&#9654; Run</button>
+      <div class="mm-exp" id="exp" role="group" aria-label="Saved runs"></div>
+    </aside>
+    <div class="mm-centre">
+      <div class="mir-viewer"><iframe id="viewer" title="Kvant-1 3D view" src="/mir/viewer/?embed=1&q=both"></iframe></div>
+      <section class="panel" aria-labelledby="devH">
+        <div class="panel-h"><h2 id="devH">Devices</h2></div>
+        <div class="panel-b"><div class="mm-chips" id="devices" role="group" aria-label="Extinguisher position"></div></div>
       </section>
+      <div id="runOut"></div>
     </div>
-    <section class="panel mm-qa" aria-label="Ask the NASA data">
-      <div class="panel-b" id="qa"></div>
-    </section>
   </div>
 </main>
 <script src="/static/ww.js"></script>
 <script src="/static/rail.js" defer></script>
-<script src="/static/mir_qa.js" onerror="window.__noQA=1"></script>
-<script src="/static/mir_sweep.js" onerror="window.__noSweep=1"></script>
+<script src="/static/sim_state.js"></script>
+<script src="/static/sim_library.js"></script>
+<script src="/static/sim_runcard.js"></script>
 <script src="/static/mir_main.js"></script>
 </body>
 </html>
