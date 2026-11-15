@@ -249,7 +249,7 @@
   labHost.className = "sim-lab"; labHost.setAttribute("aria-label", "PSI dataset"); labHost.hidden = true;
   centre.appendChild(labHost);
   function showLab(id) {   // the Lab page of one dataset, in the centre
-    const src = "/lab?d=" + encodeURIComponent(labKey(id));
+    const src = "/lab?pane=1&d=" + encodeURIComponent(labKey(id));
     const f = labHost.querySelector("iframe");
     if (!f || f.dataset.src !== src) labHost.innerHTML = `<iframe title="${esc(labName(id))}" src="${esc(src)}" data-src="${esc(src)}"></iframe>`;
     labHost.hidden = false;
@@ -262,7 +262,7 @@
   function showDash() {
     if (!dashHost.firstChild) {
       const f = document.createElement("iframe");
-      f.className = "sim-dash-frame"; f.title = "Dashboard (Lab)"; f.src = DASH_SRC;
+      f.className = "sim-dash-frame"; f.title = "Dashboard (Lab)"; f.src = DASH_SRC + "?pane=1";   // no site header in the tab (graph.css)
       dashHost.appendChild(f);
     }
     dashHost.hidden = false;

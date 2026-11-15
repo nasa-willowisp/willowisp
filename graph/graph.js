@@ -941,6 +941,7 @@
   // ?type=N&fuel=propane&xa=34&p=0.7&xb=30&m=1 opens the page with that setting marked (the Ask page links here); embed=1 trims the chrome
   const Q = new URLSearchParams(location.search), qn = (k) => (Q.has(k) && isFinite(+Q.get(k)) ? +Q.get(k) : null);
   if (Q.get("embed")) document.body.classList.add("embed");
+  if (Q.get("pane")) document.body.classList.add("pane");   // inside the Mir page's Dashboard / Lab tabs: no site header
   const asked = DS.diagram === "burner" && J.xa != null && qn("xa") != null && qn("p") != null ? { type: Q.get("type") === "I" ? "I" : "N", fuel: FUELS.includes(Q.get("fuel")) ? Q.get("fuel") : FUELS[0] } : null;
   if (asked) { S.type = asked.type; S.pin = null; }
   resize(); buildPC(); syncControls(); refilter(); renderDetail();
