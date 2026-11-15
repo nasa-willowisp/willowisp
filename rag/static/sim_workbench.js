@@ -1,6 +1,6 @@
 // Run workbench (global SimWorkbench): the result of one run as a single screen on one clock. Top row: the 3D viewer
 // (left) and the field map with its cell inspector (right); below, a grid of small charts. Classic script; load after
-// sim_state.js, sim_runcard.js, sim_viewer.js and sim_fields.js. Styles: sim_workbench.css.
+// sim_state.js, sim_runcard.js, sim_viewer.js and sim_fields.js (mounted with multi: all three cuts as one ortho view). Styles: sim_workbench.css.
 //
 //   const wb = SimWorkbench.mount(host, {run, control, runs, mock, title});
 //     run      the run on screen; run.fields = {meta, data, vel, series} (URLs) when it has field data
@@ -135,7 +135,7 @@
 
     // ---- field map and inspector
     if (hasFields) {
-      fields = SimFields.mount(fieldsHost, { run, time: clock });
+      fields = SimFields.mount(fieldsHost, { run, time: clock, multi: true });
       offField = fields.onTime((t) => moved(t, "fields"));
     } else {
       fieldsHost.appendChild(el("div", "sw-msg", "No field data for this run."));

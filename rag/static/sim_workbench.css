@@ -21,8 +21,8 @@
 .sw-head .mir-kv .v { font-size: 13px; margin-top: 1px; }
 .sw-head .sim-note { display: none; }   /* the tracer note sits under the probe charts */
 
-/* top row: 3D | field map with inspector, side by side */
-.sw-top { flex: 1.45 1 0; min-height: 280px; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 8px; }
+/* top row: 3D | field map (three cuts) with inspector, side by side; the cuts get the larger share */
+.sw-top { flex: 2.3 1 0; min-height: 340px; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 8px; }
 .sw-3d, .sw-fields { min-width: 0; min-height: 0; position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
 .sw-3d { background: var(--bg); }
 .sw-fields .sf { padding: 6px 10px 8px; gap: 5px; }
@@ -35,19 +35,40 @@
 .sw-fields .sf-cbar { font-size: 10.5px; }
 .sw-msg { color: var(--muted); font-size: 13px; padding: 14px; }
 
-/* cell inspector: every value at the pinned (or hovered) cell; beside the map for the square cut, under it for the long ones */
-.sw-fields .sf-read { width: clamp(160px, 36%, 200px); display: flex; flex-direction: column; font-size: 11px; line-height: 1.4; border-left: 1px solid var(--line); padding-left: 8px; }
+/* field map: the three cuts as one ortho view (SimFields multi; JS sizes the maps, the grid places them):
+   plan over side, section beside side; the inspector below the views or beside them */
+.sf { --sf-on-map: #f4f7fa; --sf-map-shade: #0b0f13; --sf-flame: #fff4c2;          /* drawn on the colour map: any theme */
+  --sf-bc-candle: #ff7a3d; --sf-bc-supply: #47a3ff; --sf-bc-open: #7cc94a; --sf-bc-nozzle: #2fd6d0; }
+.sw-fields .sf-multi .sf-bar { gap: 4px 10px; }
+.sw-fields .sf-multi .sf-tog { gap: 3px; }
+.sw-fields .sf-multi .sf-q { max-width: 150px; }
+.sf-multi .sf-body { display: grid; gap: 8px; align-content: start; justify-content: center; }
+.sf-multi[data-lay="below"] .sf-body { grid-template: "z ." auto "y x" auto "read read" minmax(0, 1fr) / auto auto; }
+.sf-multi[data-lay="side"] .sf-body { grid-template: "z . read" auto "y x read" auto / auto auto minmax(0, 1fr); }
+.sf-multi[data-lay="corner"] .sf-body { grid-template: "z read" auto "y x" auto / auto minmax(172px, auto); }
+.sf-multi[data-lay="corner"] .sf-view[data-plane="x"] { justify-self: start; }
+.sf-multi[data-solo][data-lay="below"] .sf-body { grid-template: "v" auto "read" minmax(0, 1fr) / auto; }
+.sf-multi[data-solo][data-lay="side"] .sf-body { grid-template: "v read" auto / auto minmax(0, 1fr); }
+.sf-view { display: flex; flex-direction: column; min-width: 0; }
+.sf-view[hidden] { display: none; }
+.sf-vh { flex: none; height: 17px; display: flex; align-items: center; gap: 4px; font: 500 10.5px/1 var(--mono); color: var(--ink-2); white-space: nowrap; }
+.sf-max { flex: none; margin-left: auto; padding: 0 2px; border: 0; background: none; color: var(--muted); font: 13px/1 var(--mono); cursor: pointer; }
+.sf-max:hover { color: var(--ink); }
+.sf-multi .sf-map { flex: none; }
+
+/* cell inspector: every value at the pinned (or hovered) cell */
+.sw-fields .sf-read { display: flex; flex-direction: column; min-width: 0; min-height: 0; font-size: 11px; line-height: 1.4; }
+.sw-fields .sf-multi .sf-read { grid-area: read; width: auto; height: 0; min-height: 100%; }   /* takes the space the views leave */
+.sw-fields .sf-multi[data-lay="below"] .sf-read { border-top: 1px solid var(--line); padding-top: 4px; }
+.sw-fields .sf-multi:is([data-lay="side"], [data-lay="corner"]) .sf-read { border-left: 1px solid var(--line); padding-left: 8px; min-width: 160px; }
 .sw-fields .sf-rh { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 0 3px; color: var(--ink-2); font: 500 11px/1.4 var(--mono); }
 .sw-fields .sf-cell { margin: 0; }
 .sw-fields .sf-unpin { font: 500 10.5px var(--mono); color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 999px; padding: 0 7px; cursor: pointer; }
 .sw-fields .sf-rl { margin: 0; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.sw-fields .sf-multi:is([data-lay="below"], [data-lay="corner"]) .sf-rl { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); column-gap: 10px; align-content: start; }
 .sw-fields .sf-row { padding: 0 4px; }
 .sw-fields .sf-row:hover { background: var(--sunk); }
 .sw-fields .sf-row.on:hover { background: var(--accent-soft); }
-.sw-fields .sf:not([data-plane="x"]) .sf-body { flex-direction: column; gap: 4px; }
-.sw-fields .sf:not([data-plane="x"]) .sf-map { flex: 1 1 0; min-height: 70px; }
-.sw-fields .sf:not([data-plane="x"]) .sf-read { flex: 0 1 auto; width: auto; max-height: 48%; min-height: 48px; border-left: 0; border-top: 1px solid var(--line); padding: 4px 0 0; }
-.sw-fields .sf:not([data-plane="x"]) .sf-rl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); column-gap: 10px; align-content: start; }
 
 /* chart grid: small multiples, scrolls inside the centre column */
 .sw-charts { flex: 1 1 0; min-height: 170px; overflow-y: auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; }
@@ -78,7 +99,7 @@
 @media (max-width: 960px) {
   .sim-centre[data-view="run"] > .sw-host { flex: none; }
   .sw { height: auto; }
-  .sw-top { flex: none; height: 400px; min-height: 0; }
+  .sw-top { flex: none; height: 480px; min-height: 0; }
   .sw-charts { flex: none; max-height: 72vh; }
   /* the setup 3D view (Main, no run open) keeps its height above the configuration bar */
   .sim-centre[data-view="setup"] > .sim-stage > .mir-viewer { flex: none; height: 56vh; min-height: 320px; }
@@ -88,5 +109,5 @@
 @container (max-width: 640px) {
   .sw { height: auto; }
   .sw-charts { flex: none; max-height: 72vh; }
-  .sw-top { flex: none; height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: 340px 420px; }
+  .sw-top { flex: none; height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: 340px 520px; }
 }
