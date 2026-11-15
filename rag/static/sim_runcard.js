@@ -6,6 +6,8 @@
 //   SimRunCard.renderChart(host, {run, control, y?}) the plot alone: a Y select over the series the run has
 //                                                   (heat release, crew CO₂, crew O₂, Soyuz-hatch visibility) and the
 //                                                   chart of y (default heat release) against the control's
+//                                                   When run.fields.series (series.json) is there, its columns join the select, grouped
+//                                                   (HRR and energy, mass flows, probes, domain mass).
 //   SimRunCard.ySeries(run)                         [{id, label, unit, key, scale}] for the series the run carries
 //   SimRunCard.notSimulated(host, settingText)      "<settingText> not simulated yet", nothing else
 //   SimRunCard.outcomeOf(run)                       "out" | "relit" | "reduced" | "none" | null
@@ -58,26 +60,70 @@
   };
   function ySeries(run) { return Y_OPTIONS.filter((o) => seriesOf(run, o)); }
 
-  function chart(run, control, yId) {
-    const opt = Y_OPTIONS.find((o) => o.id === yId) || Y_OPTIONS[0];
-    const pts = seriesOf(run, opt);
+  // Extra Y choices: every column of the run's series.json (fields.series), grouped.
+  const QTY = { temperature: "temperature", visibility: "visibility", oxygen: "O₂", o2_jet: "candle O₂", carbon_monoxide: "CO", agent: "CO₂" };
+  const GROUPS = ["HRR and energy", "Mass flows", "Probes", "Domain mass"];
+  const nice = (x) => { const e = Math.pow(10, Math.floor(Math.log10(x))), f = x / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; };
+  const words = (n) => n.replace(/_/g, " ");
+  function extraOptions(S) {
+    const out = [];
+    const add = (group, tbl, j, label, k) => {
+      if (!tbl || j < 0) return;
+      const pct = tbl.units && tbl.units[j] === "mol/mol", f = pct ? 100 : k || 1;
+      out.push({ id: "x:" + group + ":" + tbl.cols[j], extra: true, group, label, unit: pct ? "%" : (tbl.units && tbl.units[j]) || "", title: label,
+        col: tbl.cols[j], table: tbl.__key, pts: tbl.data.map((r) => [r[0], r[j] * f]) });
+    };
+    const tables = (key) => { const t = S[key]; if (t && Array.isArray(t.cols) && Array.isArray(t.data)) { t.__key = key; return t; } return null; };
+    const hrr = tables("hrr"), devc = tables("devc"), mass = tables("mass");
+    if (hrr) hrr.cols.forEach((c, j) => { if (j && !/^MLR_/.test(c)) add(GROUPS[0], hrr, j, c.replace(/_/g, " ")); });
+    if (hrr) hrr.cols.forEach((c, j) => { if (/^MLR_/.test(c)) add(GROUPS[1], hrr, j, "Mass flow " + words(c.slice(4).toLowerCase())); });
+    if (devc) devc.cols.forEach((c, j) => {
+      if (!j) return;
+      const q = Object.keys(QTY).find((k) => c.endsWith("_" + k));
+      add(GROUPS[2], devc, j, q ? words(c.slice(0, -q.length - 1)) + " · " + QTY[q] : words(c));
+    });
+    if (mass) mass.cols.forEach((c, j) => { if (j && !/^LUMPED/.test(c)) add(GROUPS[3], mass, j, c === "Total" ? "Total gas" : words(c.charAt(0) + c.slice(1).toLowerCase())); });
+    return out;
+  }
+  // series.json holds one object per run id, or one run directly.
+  const seriesDoc = (j, run) => (j && j.hrr ? j : j && run && j[run.id] ? j[run.id] : j && Object.keys(j).length === 1 ? j[Object.keys(j)[0]] : null);
+  const docs = new Map();
+  function loadSeries(url) {
+    if (!docs.has(url)) {
+      docs.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }));
+      docs.get(url).catch(() => docs.delete(url));
+    }
+    return docs.get(url);
+  }
+  const ptsOfExtra = (S, o) => {
+    const t = S && S[o.table], j = t ? t.cols.indexOf(o.col) : -1;
+    if (j < 0) return null;
+    const f = t.units && t.units[j] === "mol/mol" ? 100 : 1;
+    return t.data.map((r) => [r[0], r[j] * f]);
+  };
+
+  function chart(run, control, yId, more) {
+    const opt = (more || []).find((o) => o.id === yId) || Y_OPTIONS.find((o) => o.id === yId) || Y_OPTIONS[0];
+    const pts = opt.extra ? opt.pts : seriesOf(run, opt);
     if (!pts) return "";
-    const ctrl = control && control.id !== run.id ? seriesOf(control, opt) : null;
+    const ctrl = opt.extra ? (opt.ctrl || null) : control && control.id !== run.id ? seriesOf(control, opt) : null;
     const ext = run.params && run.params.ext;
-    const W = 520, H = 170, L = 36, R = 10, T = 8, B = 22;
+    const W = 520, H = 170, L = opt.extra ? 44 : 36, R = 10, T = 8, B = 22;
     const all = ctrl ? pts.concat(ctrl) : pts;
     const tmax = Math.max.apply(null, all.map((p) => p[0])) || 1;
-    const top = Math.max.apply(null, all.map((p) => p[1]));
+    const top = Math.max.apply(null, all.map((p) => p[1])), bot = Math.min.apply(null, all.map((p) => p[1]));
     const stepY = opt.id === "hrr" ? 5 : top > 20 ? 5 : top > 4 ? 1 : 0.5;   // round the axis up to a tidy step
-    const ymax = Math.max(stepY, Math.ceil(top / stepY) * stepY);
-    const x = (t) => L + (t / tmax) * (W - L - R), y = (v) => T + (1 - v / ymax) * (H - T - B);
+    const ymax = opt.extra ? (top > 0 ? nice(top) : 1) : Math.max(stepY, Math.ceil(top / stepY) * stepY);
+    const ymin = opt.extra && bot < 0 ? -nice(-bot) : 0;
+    const tick = (v) => (opt.extra ? String(+v.toPrecision(3)) : stepY < 1 ? v.toFixed(1) : String(Math.round(v)));
+    const x = (t) => L + (t / tmax) * (W - L - R), y = (v) => T + (1 - (v - ymin) / (ymax - ymin)) * (H - T - B);
     const path = (a) => a.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join("");
     let s = `<svg class="sim-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.title)} over time">`;
     if (ext && fin(ext.start_s)) {
       const w = Math.max(2, x(ext.start_s + (ext.duration_s || 0)) - x(ext.start_s));
       s += `<rect x="${x(ext.start_s).toFixed(1)}" y="${T}" width="${w.toFixed(1)}" height="${H - T - B}" fill="var(--agent-soft)" stroke="var(--agent-line)"/>`;
     }
-    [0, ymax / 2, ymax].forEach((v) => { s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${stepY < 1 ? v.toFixed(1) : Math.round(v)}</text>`; });
+    [ymin, (ymin + ymax) / 2, ymax].forEach((v) => { s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${tick(v)}</text>`; });
     const step = tmax > 400 ? 120 : 60;
     for (let t = 0; t <= tmax; t += step) s += `<text x="${x(t)}" y="${H - 6}" text-anchor="middle">${t}</text>`;
     s += `<text x="${W - R}" y="${H - 6}" text-anchor="end">s</text><text x="${L + 2}" y="${T + 9}">${esc(opt.unit)}</text>`;
@@ -110,16 +156,34 @@
   // The plot alone: Y select (only series the run has) over the chart of opts.y against the control's.
   // The choice is kept while the same run stays on screen; a new run starts at heat release.
   function renderChart(host, opts) {
-    const have = ySeries(opts.run);
-    let y = have.some((o) => o.id === opts.y) ? opts.y : have.length ? have[0].id : "hrr";
+    const base = ySeries(opts.run);
+    let more = [], y = base.some((o) => o.id === opts.y) ? opts.y : base.length ? base[0].id : "hrr";
+    const my = {};   // identifies this render: a later renderChart on the same host drops the late series
+    host.__yChart = my;
     const draw = () => {
-      host.innerHTML = (have.length
-        ? `<label class="sim-ysel">Y <select aria-label="Y axis">${have.map((o) => `<option value="${o.id}"${o.id === y ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>`
-        : "") + chart(opts.run, opts.control, y);
+      const groups = GROUPS.map((g) => more.filter((o) => o.group === g)).filter((a) => a.length);
+      const opt = (o) => `<option value="${esc(o.id)}"${o.id === y ? " selected" : ""}>${esc(o.label)}</option>`;
+      host.innerHTML = (base.length || more.length
+        ? `<label class="sim-ysel">Y <select aria-label="Y axis">${base.map(opt).join("")}${groups.map((a) => `<optgroup label="${esc(a[0].group)}">${a.map(opt).join("")}</optgroup>`).join("")}</select></label>`
+        : "") + chart(opts.run, opts.control, y, more);
       const sel = host.querySelector("select");
       if (sel) sel.onchange = () => { y = sel.value; draw(); const again = host.querySelector("select"); if (again) again.focus(); };
     };
     draw();
+    const url = opts.run && opts.run.fields && opts.run.fields.series;
+    if (!url) return;
+    const ctrlUrl = opts.control && opts.control.id !== opts.run.id && opts.control.fields && opts.control.fields.series;
+    Promise.all([loadSeries(url), ctrlUrl ? loadSeries(ctrlUrl).catch(() => null) : null]).then(([j, cj]) => {
+      if (host.__yChart !== my) return;
+      const S = seriesDoc(j, opts.run), CS = seriesDoc(cj, opts.control);
+      if (!S) return;
+      more = extraOptions(S);
+      if (CS) more.forEach((o) => { o.ctrl = ptsOfExtra(CS, o); });
+      const had = host.querySelector("select");
+      const focused = had && document.activeElement === had;
+      draw();
+      if (focused) { const again = host.querySelector("select"); if (again) again.focus(); }
+    }).catch(() => {});
   }
 
   function notSimulated(host, settingText) {

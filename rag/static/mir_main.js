@@ -9,6 +9,8 @@
   let seq = 0;               // bumped on every setting change and Run; stale results are dropped
   let viewing = null;        // {id, label, ext} of the run on screen
   let viewer = null;
+  let stage = "3d";          // "3d" | "fields"
+  let fields = null;         // SimFields handle while the Fields view is open
 
   // ---- frame and centre
   const sh = SimShell.mount(document.body, {
@@ -25,7 +27,13 @@
   });
   const centre = sh.centre;
   centre.innerHTML = `<section class="sim-head panel" id="runHead" aria-label="Run"></section>
-    <div class="mir-viewer" id="viewer"></div>
+    <div class="sim-stage">
+      <div class="sim-vtoggle" id="vtoggle" role="group" aria-label="View" hidden>
+        <button type="button" class="mir-chip" data-v="3d">3D</button><button type="button" class="mir-chip" data-v="fields">Fields</button>
+      </div>
+      <div class="mir-viewer" id="viewer"></div>
+      <div class="sf-host" id="fieldsHost" hidden></div>
+    </div>
     <section class="panel sim-devices" aria-label="Devices">
       <span class="lab">Extinguisher</span><span class="mm-chips" id="devices" role="group" aria-label="Extinguisher position"></span>
       <span class="fixed">fan on &middot; CO&#8322; ${FIXED.ext_flow_l_s} L/s &middot; ${FIXED.hrr_kw} kW &middot; ${FIXED.discharge_start_s} s</span>
@@ -54,6 +62,20 @@
       viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
     }
   }
+
+  // ---- 3D | Fields: the toggle shows only for a run that carries field data
+  const vtoggle = $("vtoggle"), fieldsHost = $("fieldsHost"), viewerEl = $("viewer");
+  function renderStage(run) {
+    const has = !!(run && run.fields && run.fields.data);
+    if (!has) stage = "3d";
+    vtoggle.hidden = !has;
+    [...vtoggle.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === stage)));
+    viewerEl.hidden = stage === "fields"; fieldsHost.hidden = stage !== "fields";
+    if (stage === "fields" && has) {
+      if (fields) fields.setRun(run); else fields = SimFields.mount(fieldsHost, { run });
+    } else if (fields) { fields.destroy(); fields = null; }
+  }
+  [...vtoggle.children].forEach((b) => { b.onclick = () => { stage = b.dataset.v; renderStage(viewing && viewing.run); }; });
 
   // ---- devices
   // A setting is cached when the index holds a done run with exactly its factors (fixed values included).
@@ -117,7 +139,7 @@
   // ---- a run in place of Devices
   async function showRun(id) {
     const my = seq;
-    if (!id) { viewing = null; head.innerHTML = ""; plot.innerHTML = ""; sh.setView("setup"); syncViewer(); renderContext(); return; }
+    if (!id) { viewing = null; head.innerHTML = ""; plot.innerHTML = ""; renderStage(null); sh.setView("setup"); syncViewer(); renderContext(); return; }
     sh.setView("run");
     try {
       const run = await SimLibrary.run(id);
@@ -125,10 +147,10 @@
       const control = await SimLibrary.control(run.params && run.params.atmosphere).catch(() => null);
       if (my !== seq || SimState.get().run !== id) return;
       const e = SimState.saved().find((x) => x.run.id === id);
-      viewing = { id, label: run.label || id, ext: run.params && run.params.ext, flow: !!run.flow };
+      viewing = { id, label: run.label || id, ext: run.params && run.params.ext, flow: !!run.flow, run };
       SimRunCard.renderHead(head, { run, mock: SimLibrary.mock, title: (e ? "EXP" + e.n + " · " : "") + (run.label || id) });
       SimRunCard.renderChart(plot, { run, control });
-      syncViewer(); renderContext();
+      renderStage(run); syncViewer(); renderContext();
     } catch (e) {
       if (my !== seq) return;
       if (/^404\b|unknown run id/.test(e.message) && SimState.get().run === id) { SimState.set({ run: null }); return; }   // unknown run in a link
