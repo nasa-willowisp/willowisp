@@ -8,6 +8,9 @@
 //   levels(factor)       index.factors[factor] copy (null = none level), null before load
 //   positions()          [{id, label, about}] in ext_position level order; [] before load
 //   positionLabel(id)    the position's label, "" if unknown
+//   cachedRun(devices)   the done index run with exactly these Devices (every factor, SimState), null when none;
+//                        undefined before load() resolves
+//   cached(devices)      true | false, null before load (the same match as the server's exact lookup)
 //   lookup(state)        POST /api/sim/run -> {status: "done"|"not_simulated", match: "exact"|null, run|null, mock}
 //   nearest(state)       GET /api/sim/nearest (not used by Run, SA-3 D2)
 //   sweep(factors)       POST /api/sim/sweep with {factor: [levels]} (factors, not a state)
@@ -62,6 +65,18 @@
   const nearest = (state) => api("/api/sim/nearest?" + new URLSearchParams(SimState.toQuery(state)));
   const sweep = (factors) => post("/api/sim/sweep", { factors });
 
+  // The done run of the index whose setting equals devices on every factor (a run without burn_s / dm_hatch
+  // has the cached family's 300 s / open, as on the server).
+  function cachedRun(devices) {
+    if (!index) return undefined;
+    const want = JSON.stringify(SimState.devicesOf(devices));
+    return (index.runs || []).find((r) => {
+      const p = r.params || {};
+      return r.status === "done" && p.atmosphere === SimState.FIXED.atmosphere && JSON.stringify(SimState.devicesOf(p)) === want;
+    }) || null;
+  }
+  const cached = (devices) => { const r = cachedRun(devices); return r === undefined ? null : !!r; };
+
   // A run is usable for a card only when it is done and has a heat-release series.
   const isDone = (r) => !!(r && r.status === "done" && r.series && Array.isArray(r.series.hrr) && r.series.hrr.length);
 
@@ -90,7 +105,7 @@
   }
 
   window.SimLibrary = {
-    load, levels, positions, positionLabel, lookup, nearest, sweep, run, control,
+    load, levels, positions, positionLabel, cachedRun, cached, lookup, nearest, sweep, run, control,
     get index() { return index; },
     get mock() { return mockSeen || !!(index && index.mock); },
   };
