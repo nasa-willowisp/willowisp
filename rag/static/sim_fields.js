@@ -7,6 +7,10 @@
 //   f.onTime(fn)        fn(t) when the user moves the slider or play steps; returns the unsubscribe function
 //   f.time              the time on screen (s)
 //   f.setRun(run)       another run, same host; f.destroy()
+//   f.pin([col, row] | null)   pins the cell the inspector shows (null unpins); f.cell = {col,row,u,v,pinned,wall} on screen
+//   f.onCell(fn)        fn(cell) whenever the inspected cell or its time changes; returns the unsubscribe function
+// The inspector (beside the map; .sf-read) lists all values at the pinned cell, else the hovered one, else the flame
+// base (or the cut's middle when the flame is not on the cut); click a cell to pin, click it again or "Unpin" to release.
 //
 // Data format: agent_notes/sim-app/design/fields-contract.md (meta.json + one uint8 .bin per run; cell index
 // = field.offset + layout.plane_offsets[cut] + (t * rows + r) * cols + c; 0 = no value, 1..255 = lo..hi; the optional
@@ -111,7 +115,8 @@
     let run = opts.run, alive = true, meta = null, bin = null, velBin = null, off = null, token = 0;
     let key = null, plane = null, ti = 0, hover = null, pin = null, timer = null, solidRGB = [32, 35, 44];
     let cssW = 0, cssH = 0, raf = 0, base = null, uvAt = "", UV = null;
-    const subs = [], PT = { list: [], gas: [], last: 0 };
+    let atFlame = false;
+    const subs = [], cellSubs = [], PT = { list: [], gas: [], last: 0 };
     const mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 
     const root = el("div", "sf");
@@ -119,12 +124,11 @@
       `<div class="sf-bar">
         <label>Quantity <select class="sf-q" aria-label="Quantity"></select></label>
         <label>Cut <select class="sf-p" aria-label="Cut"></select></label>
-        <span class="sf-cell" aria-live="off"></span>
       </div>
       <div class="sf-tog" role="group" aria-label="Overlays"></div>
       <div class="sf-body">
         <div class="sf-map"><div class="sf-stage"><canvas class="sf-cv" aria-label="Field map"></canvas><canvas class="sf-parts" aria-hidden="true"></canvas></div></div>
-        <dl class="sf-read"></dl>
+        <div class="sf-read"><div class="sf-rh"><span class="sf-cell"></span><button class="sf-unpin" type="button" hidden>Unpin</button></div><dl class="sf-rl"></dl></div>
       </div>
       <div class="sf-cbar"><span></span><div class="sf-cmid"><canvas width="256" height="8"></canvas><div class="sf-ticks"></div></div><span></span></div>
       <div class="sf-time">
@@ -136,7 +140,7 @@
     host.replaceChildren(root);
     const $ = (c) => root.querySelector(c);
     const qSel = $(".sf-q"), pSel = $(".sf-p"), cv = $(".sf-cv"), parts = $(".sf-parts"), stage = $(".sf-stage"), mapBox = $(".sf-map"),
-      read = $(".sf-read"), cbar = $(".sf-cbar"), ticks = $(".sf-ticks"), play = $(".sf-play"), slider = $(".sf-t"), clock = $(".sf-clock"),
+      read = $(".sf-rl"), unpin = $(".sf-unpin"), cbar = $(".sf-cbar"), ticks = $(".sf-ticks"), play = $(".sf-play"), slider = $(".sf-t"), clock = $(".sf-clock"),
       msg = $(".sf-msg"), cell = $(".sf-cell"), tog = $(".sf-tog");
 
     const field = () => meta.fields.find((f) => f.key === key);
@@ -163,6 +167,7 @@
     // ---- geometry of the canvas
     function fit() {
       if (!meta) return;
+      root.dataset.plane = plane;                            // the page may lay the inspector out per cut
       const [w, h] = meta.planes[plane].shape, bw = mapBox.clientWidth, bh = mapBox.clientHeight;
       if (!bw || !bh) return;
       const s = Math.min(bw / w, bh / h), W = Math.floor(w * s), H = Math.floor(h * s), d = dpr();
@@ -323,8 +328,9 @@
       if (TOG.bcs && geo() && hasLayers()) drawBCs(ctx);
       if (TOG.probes && geo() && hasLayers()) drawProbes(ctx);
       if (flowMode() === "arrows") drawArrows(ctx, pl, w, h);
-      const at = hover || pin;
-      if (at) { ctx.strokeStyle = at === pin && !hover ? "#ffd166" : "#ffffff"; ctx.lineWidth = 1.5; ctx.strokeRect(at[0] * sx + 0.75, at[1] * sy + 0.75, sx - 1.5, sy - 1.5); }
+      const box = (at, color, dash) => { ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash(dash); ctx.strokeRect(at[0] * sx + 0.75, at[1] * sy + 0.75, sx - 1.5, sy - 1.5); ctx.setLineDash([]); };
+      if (pin) box(pin, "#ffd166", []);
+      if (hover && !(pin && hover[0] === pin[0] && hover[1] === pin[1])) box(hover, "#ffffff", pin ? [3, 2] : []);
       drawReadout();
     }
 
@@ -400,19 +406,34 @@
         read.appendChild(row);
       });
     }
+    // The cell the inspector shows: pinned, else hovered, else the flame base on this cut, else the middle of the gas.
+    function defaultCell() {
+      const pl = meta.planes[plane], [w, h] = pl.shape, g = geo(), p = g && g.probes && g.probes.flame_base;
+      let at = null; atFlame = false;
+      if (p && hasLayers()) {
+        const [a, b, c] = axes(), L = meta.layers[plane], e = pl.ext;
+        if (p[c] >= L[0] - 0.12 && p[c] <= L[1] + 0.12) { at = [Math.floor((p[a] - e[0]) / 0.2), Math.floor((e[3] - p[b]) / 0.2)]; atFlame = true; }
+      }
+      if (!at) at = [Math.floor(w / 2), Math.floor(h / 2)];
+      return [Math.max(0, Math.min(w - 1, at[0])), Math.max(0, Math.min(h - 1, at[1]))];
+    }
+    const inspected = () => pin || hover || defaultCell();
+    function cellInfo() {
+      if (!meta) return null;
+      const pl = meta.planes[plane], w = pl.shape[0], at = inspected(), e = pl.ext;
+      return { col: at[0], row: at[1], u: e[0] + (at[0] + 0.5) * 0.2, v: e[3] - (at[1] + 0.5) * 0.2, axes: pl.ax.slice(), pinned: !!pin && at === pin, wall: !!pl.solid[at[1] * w + at[0]], time: time() };
+    }
     function drawReadout() {
-      const pl = meta.planes[plane], w = pl.shape[0], n = w * pl.shape[1], at = hover || pin;
+      const pl = meta.planes[plane], w = pl.shape[0], n = w * pl.shape[1], at = inspected(), info = cellInfo();
       [...read.children].forEach((row) => {
         const f = meta.fields.find((x) => x.key === row.dataset.k), dd = row.lastChild;
         row.classList.toggle("on", f.key === key);
-        if (!at) { dd.textContent = ""; return; }
         const i = at[1] * w + at[0];
         dd.textContent = pl.solid[i] ? "wall" : fmt(decode(f, bin[off[f.key + plane] + ti * n + i]), f.unit);
       });
-      if (at) {
-        const e = pl.ext, u = e[0] + (at[0] + 0.5) * 0.2, v = e[3] - (at[1] + 0.5) * 0.2;
-        cell.textContent = `${pl.ax[0]} ${u.toFixed(1)} m · ${pl.ax[1]} ${v.toFixed(1)} m${!hover && pin ? " · pinned" : ""}`;
-      } else cell.textContent = "";
+      cell.textContent = `${pl.ax[0]} ${info.u.toFixed(1)} m · ${pl.ax[1]} ${info.v.toFixed(1)} m${info.pinned ? " · pinned" : !hover && atFlame ? " · flame base" : ""}`;
+      unpin.hidden = !pin;
+      cellSubs.slice().forEach((fn) => { try { fn(info); } catch (e) { setTimeout(() => { throw e; }); } });
     }
 
     function setIndex(i, emit) {
@@ -430,6 +451,7 @@
     };
     cv.addEventListener("mousemove", (e) => { if (meta) { hover = cellAt(e); draw(); } });
     cv.addEventListener("mouseleave", () => { hover = null; if (meta) draw(); });
+    unpin.onclick = () => { pin = null; if (meta) draw(); };
     cv.addEventListener("click", (e) => {
       if (!meta) return;
       const c = cellAt(e); pin = pin && pin[0] === c[0] && pin[1] === c[1] ? null : c; draw();
@@ -480,13 +502,16 @@
     let want = typeof opts.time === "number" ? opts.time : null;
     const api = {
       get time() { return time(); },
+      get cell() { return cellInfo(); },
+      pin(at) { pin = Array.isArray(at) ? [at[0] | 0, at[1] | 0] : null; if (meta) draw(); },
+      onCell(fn) { if (typeof fn !== "function") return () => {}; cellSubs.push(fn); return () => { const i = cellSubs.indexOf(fn); if (i >= 0) cellSubs.splice(i, 1); }; },
       setTime(t) { want = t; if (meta && typeof t === "number" && isFinite(t)) setIndex(nearest(t), false); },
       onTime(fn) { if (typeof fn !== "function") return () => {}; subs.push(fn); return () => { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1); }; },
       setRun(r) { run = r; return load().then(() => { if (want != null) api.setTime(want); }); },
       destroy() {
         alive = false; stop(); if (raf) cancelAnimationFrame(raf); raf = 0;
         if (ro) ro.disconnect(); if (mq.removeEventListener) mq.removeEventListener("change", onMotion);
-        subs.length = 0; if (root.parentNode) root.parentNode.removeChild(root);
+        subs.length = 0; cellSubs.length = 0; if (root.parentNode) root.parentNode.removeChild(root);
       },
     };
     syncTog();

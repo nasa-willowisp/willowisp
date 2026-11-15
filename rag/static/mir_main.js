@@ -13,6 +13,7 @@
   let viewer = null;
   let stage = "3d";          // "3d" | "fields"
   let fields = null;         // SimFields handle while the Fields view is open
+  let bench = null;          // SimWorkbench handle while a result is open
   let active = null;         // id of the job open in the centre; null = Main (setup)
   let tab = "result";        // "result" | "solve": which view of a done job
   let mon = null, live = false;   // the solver monitor on screen; live = it follows a job that is not done yet
@@ -42,6 +43,7 @@
       <div class="sf-host" id="fieldsHost" hidden></div>
     </div>
     <section class="sim-plot panel" id="runPlot" aria-label="Plot"></section>
+    <section class="sw-host" id="workbench" aria-label="Result"></section>
     <section class="sim-solve panel" id="solveHost" aria-label="Solve" hidden></section>`;
   const $ = (id) => document.getElementById(id);
   const head = $("runHead"), plot = $("runPlot"), solveHost = $("solveHost"), tabsEl = $("jobTabs");
@@ -63,8 +65,7 @@
   function syncViewer() {
     const s = SimState.get();
     if (s.run) {
-      viewer.highlight(viewing && viewing.id === s.run && viewing.ext ? viewing.ext.position : null);
-      viewer.setScenario(viewing && viewing.id === s.run && viewing.flow ? s.run : null);
+      viewer.highlight(null); viewer.setScenario(null);          // the workbench has its own 3D view
     } else {
       viewer.setScenario(null);
       viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
@@ -144,7 +145,7 @@
 
   // ---- the centre: setup, solver monitor, result
   function stopMon() { if (mon) { mon.destroy(); mon = null; } live = false; }
-  function clearResult() { viewing = null; head.innerHTML = ""; plot.innerHTML = ""; renderStage(null); }
+  function clearResult() { viewing = null; head.innerHTML = ""; plot.innerHTML = ""; renderStage(null); if (bench) { bench.destroy(); bench = null; } }
   const setRun = (id) => { if (SimState.get().run !== id) SimState.set({ run: id }); };
   function setJobParam(id) {
     try {
@@ -199,9 +200,9 @@
       if (control) control = await withFields(control);
       if (my !== seq || SimState.get().run !== id) return;
       viewing = { id, label: run.label || id, ext: run.params && run.params.ext, flow: !!run.flow, run };
-      SimRunCard.renderHead(head, { run, mock: SimLibrary.mock, title: (SimJobs.paramText(j.devices) === j.name ? "" : j.name + " \u00b7 ") + (run.label || id) });
-      SimRunCard.renderChart(plot, { run, control });
-      renderStage(run); syncViewer(); renderContext();
+      bench = SimWorkbench.mount($("workbench"), { run, control, runs: (SimLibrary.index && SimLibrary.index.runs) || [], mock: SimLibrary.mock,
+        title: (SimJobs.paramText(j.devices) === j.name ? "" : j.name + " \u00b7 ") + (run.label || id) });
+      syncViewer(); renderContext();
     } catch (e) {
       if (my !== seq) return;
       if (/^404\b|unknown run id/.test(e.message)) { SimJobs.patch(j.id, { status: "missing", run: null }); render(); return; }   // a run the library lacks
