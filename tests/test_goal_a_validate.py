@@ -48,7 +48,7 @@ def test_preset_p5_exact(client):
     assert j["library"]["kind"] == "exact" and j["library"]["run"] == "ga_P5_CO2_q20" and j["library"]["differences"] == []
     assert j["card_library"] == "exists" and j["fds_minutes"] is None
     k = j["kpi"]
-    assert k["knockdown"]["value_pct"] == 45.0 and k["knockdown"]["pass"] is True
+    assert k["hrr_vs_baseline"]["value_pct"] == 45.0 and k["hrr_vs_baseline"]["pass"] is True
     assert k["crew_co2"]["value_pct"] == 1.9 and k["crew_co2"]["pass"] is True
     assert k["crew_min_o2"]["value_pct"] == 18.0 and k["crew_min_o2"]["pass"] is True
     assert k["all_pass"] is True
@@ -130,7 +130,7 @@ def test_modes(client):
 
 def test_baseline_kpi_knockdown_fail(client):
     k = validate(client, {"mode": "none"})["kpi"]
-    assert k["knockdown"]["value_pct"] == 100.0 and k["knockdown"]["pass"] is False
+    assert k["hrr_vs_baseline"]["value_pct"] == 100.0 and k["hrr_vs_baseline"]["pass"] is False
     assert k["all_pass"] is False
 
 
@@ -145,9 +145,9 @@ def test_burst_never_exact(client):
 def test_custom_targets(client):
     e = {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}
     k = validate(client, e, targets={"knockdown_pct": 40})["kpi"]
-    assert k["knockdown"]["pass"] is False and k["all_pass"] is False and k["crew_co2"]["pass"] is True
+    assert k["hrr_vs_baseline"]["pass"] is False and k["all_pass"] is False and k["crew_co2"]["pass"] is True
     k = validate(client, e, targets={"crew_co2_pct": 1.5})["kpi"]
-    assert k["crew_co2"]["pass"] is False and k["knockdown"]["pass"] is True
+    assert k["crew_co2"]["pass"] is False and k["hrr_vs_baseline"]["pass"] is True
     k = validate(client, e, targets={"crew_min_o2_pct": 19})["kpi"]
     assert k["crew_min_o2"]["pass"] is False
 
@@ -160,13 +160,13 @@ def test_kpi_endpoint(client):
     assert set(rows) == {"baseline", "ga_P5_CO2_q20", "old_P4_CO2_q20", "ga_P5_CO2_q20_fanoff"}
     for r in rows.values():
         assert set(r["metrics"]) == set(goal_a.KPI_FIELDS)
-        assert set(r["kpi"]) == {"knockdown", "crew_co2", "crew_min_o2", "all_pass"}
+        assert set(r["kpi"]) == {"hrr_vs_baseline", "crew_co2", "crew_min_o2", "all_pass"}
     assert rows["ga_P5_CO2_q20"]["kpi"]["all_pass"] is True
-    assert rows["baseline"]["kpi"]["knockdown"]["pass"] is False
+    assert rows["baseline"]["kpi"]["hrr_vs_baseline"]["pass"] is False
     assert rows["old_P4_CO2_q20"]["timing"].startswith("burst")
     j2 = client.post("/api/sim/kpi", json={"targets": {"knockdown_pct": 40}}).json()
     assert j2["targets"]["knockdown_pct"] == 40.0
-    assert {r["id"]: r for r in j2["runs"]}["ga_P5_CO2_q20"]["kpi"]["knockdown"]["pass"] is False
+    assert {r["id"]: r for r in j2["runs"]}["ga_P5_CO2_q20"]["kpi"]["hrr_vs_baseline"]["pass"] is False
 
 
 RECORDED = [

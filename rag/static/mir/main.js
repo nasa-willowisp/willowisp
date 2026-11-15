@@ -538,9 +538,10 @@
     const nozzle = s.nozzle ? (s.nozzle.preset ? { spot: s.nozzle.preset, aim: s.nozzle.aim } : { xyz: s.nozzle.xyz, aim: s.nozzle.aim && s.nozzle.aim !== "auto" ? s.nozzle.aim : (S.lib.nozzles[s.spot] || {}).dir })
       : { spot: s.spot, aim: (S.lib.nozzles[s.spot] || {}).dir };
     return { nozzle, agent: s.agent || "CO2", flow_l_s: s.flow || 20, start_s: s.start_s ?? (inp("start_s") || {}).default ?? 30, mode }; };
-  const passTxt = (k, label) => { if (!k) return ""; const v = k.value_pct; const cls = k.pass == null ? "na" : k.pass ? "pass" : "fail";
-    return `<span class="kp ${cls}" title="target ${esc(k.target)}">${esc(label)} ${v == null ? "—" : fmt3(v) + "%"} ${k.pass == null ? "n/a" : k.pass ? "✓" : "✕"}</span>`; };
-  const kpiChips = (k) => k ? passTxt(k.knockdown, "HRR") + passTxt(k.crew_co2, "CO₂") + passTxt(k.crew_min_o2, "O₂") : "";
+  const passTxt = (k, label, extra) => { if (!k) return ""; const v = k.value_pct; const cls = k.pass == null ? "na" : k.pass ? "pass" : "fail";
+    return `<span class="kp ${cls}" title="target ${esc(k.target)}${k.meaning ? " · " + esc(k.meaning) : ""}">${esc(label)} ${v == null ? "—" : fmt3(v) + "%"}${v == null ? "" : esc(extra || "")} ${k.pass == null ? "n/a" : k.pass ? "✓" : "✕"}</span>`; };
+  // HRR vs baseline: heat release LEFT as a share of the no-discharge baseline (87 % = only 13 % less), not a reduction
+  const kpiChips = (k) => k ? passTxt(k.hrr_vs_baseline, "HRR vs baseline", k.hrr_vs_baseline && k.hrr_vs_baseline.reduction_pct != null ? ` (−${fmt3(k.hrr_vs_baseline.reduction_pct)} %)` : "") + passTxt(k.crew_co2, "CO₂") + passTxt(k.crew_min_o2, "O₂") : "";
   const kpiOfRun = (id) => ((S.kpiTable && S.kpiTable.runs) || []).find((r) => r.id === id);
   function renderKpiBar() {
     const t = S.targets, bar = $("#kpibar");

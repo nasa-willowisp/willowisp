@@ -267,11 +267,14 @@ def kpi(metrics: dict, base_hrr: float | None, targets: dict) -> dict:
     """Pass / fail per KPI: pass true / false, or None when the run has no value for it."""
     t = targets_of(targets)
     hrr = metrics.get("hrr_after")
+    # heat release left after the discharge starts, as a share of the no-discharge baseline (87 % = only 13 % less)
     knock = round(100 * hrr / base_hrr, 1) if hrr is not None and base_hrr else None
     co2 = metrics.get("crew_co2")
     o2 = metrics.get("crew_min_o2")
     out = {
-        "knockdown": {"value_pct": knock, "hrr_after_kw": hrr, "baseline_kw": base_hrr, "target": f"<= {t['knockdown_pct']:g}% of baseline",
+        "hrr_vs_baseline": {"value_pct": knock, "reduction_pct": None if knock is None else round(100 - knock, 1),
+                      "meaning": "heat release remaining as a share of the no-discharge baseline (lower is better)",
+                      "hrr_after_kw": hrr, "baseline_kw": base_hrr, "target": f"<= {t['knockdown_pct']:g}% of baseline",
                       "pass": None if knock is None else knock <= t["knockdown_pct"]},
         "crew_co2": {"value_pct": None if co2 is None else round(100 * co2, 2), "target": f"< {t['crew_co2_pct']:g}%",
                      "pass": None if co2 is None else 100 * co2 < t["crew_co2_pct"]},
@@ -303,6 +306,12 @@ def _pct(v):
     return "—" if v is None else f"{v:g}%"
 
 
+def _hrr(k):
+    if k["value_pct"] is None:
+        return "—"
+    return f"{k['value_pct']:g}% of baseline" + (f" ({-k['reduction_pct']:+g}% heat release)" if k["reduction_pct"] else "")
+
+
 def _pf(p):
     return "n/a" if p is None else "PASS" if p else "FAIL"
 
@@ -318,15 +327,16 @@ def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | N
              f"No-discharge baseline: {tb['baseline']['run'] or 'none in the library'}"
              + (f", {tb['baseline']['hrr_kw']:g} kW." if tb["baseline"]["hrr_kw"] is not None else "."),
              "Run library (pass/fail computed by the server; quote it, do not recompute):",
-             "id | setup | timing | agent at flame (vol frac) | crew CO2 | crew min O2 | HRR after (kW) | knockdown | jet speed at flame (cm/s) | agent kg | out | KPI knockdown / CO2 / O2"]
+             "id | setup | timing | agent at flame (vol frac) | crew CO2 | crew min O2 | HRR after (kW) | HRR vs baseline (remaining share, reduction) | jet speed at flame (cm/s) | agent kg | out | KPI HRR vs baseline / CO2 / O2",
+             "HRR vs baseline is the heat release LEFT as a share of the baseline: 87% means only 13% less heat release, which fails a <= 50% target."]
     for r in tb["runs"]:
         m, k = r["metrics"], r["kpi"]
         lines.append(" | ".join(str(x) for x in (
             r["id"], r["setup"], r["timing"], "—" if m["agent_at_jet"] is None else m["agent_at_jet"],
             _pct(k["crew_co2"]["value_pct"]), _pct(k["crew_min_o2"]["value_pct"]), "—" if m["hrr_after"] is None else m["hrr_after"],
-            _pct(k["knockdown"]["value_pct"]), "—" if m["jet_speed_at_flame_cm_s"] is None else m["jet_speed_at_flame_cm_s"],
+            _hrr(k["hrr_vs_baseline"]), "—" if m["jet_speed_at_flame_cm_s"] is None else m["jet_speed_at_flame_cm_s"],
             "—" if m["agent_kg"] is None else m["agent_kg"], m.get("outcome") or "—",
-            f"{_pf(k['knockdown']['pass'])} / {_pf(k['crew_co2']['pass'])} / {_pf(k['crew_min_o2']['pass'])}")))
+            f"{_pf(k['hrr_vs_baseline']['pass'])} / {_pf(k['crew_co2']['pass'])} / {_pf(k['crew_min_o2']['pass'])}")))
     lines.append(tb["note"] + f" A new FDS run takes about {FDS_MINUTES_PER_RUN} min (estimate).")
     return "\n".join(lines)
 
