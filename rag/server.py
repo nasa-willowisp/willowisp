@@ -336,15 +336,54 @@ def ask(req: AskRequest, request: Request):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+# Demo questions whose sim-assistant answer is kept: computed live the first time, then replayed (status log included).
+SIM_CACHED_QUESTIONS = ("How should I design my fire extinguisher?",)
+SIM_CACHE_DIR = config.DATA / "answer_cache" / "sim"
+
+
+def _sim_qkey(q: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (q or "").lower()).strip()
+
+
+def _sim_cache_file(q: str):
+    k = _sim_qkey(q)
+    if k not in {_sim_qkey(x) for x in SIM_CACHED_QUESTIONS}:
+        return None
+    return SIM_CACHE_DIR / (hashlib.sha256(k.encode()).hexdigest()[:24] + ".json")
+
+
 @app.post("/api/sim/ask")
 def sim_ask(req: AskRequest, request: Request):
     """The sim Main page's assistant (rag/sim_pipeline.py): retrieval once, then the answer, answer-path and graph agents in
-    parallel, then a final agent that writes one response. Streams status lines, then one "final" event."""
+    parallel, then a final agent that writes one response. Streams status lines, then one "final" event.
+    A question in SIM_CACHED_QUESTIONS is answered live once, then replayed from data/answer_cache/sim/."""
     if req.model not in MODELS:
         raise HTTPException(400, f"unknown model {req.model}")
     local = request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("cf-connecting-ip")
+    cache = _sim_cache_file(req.question)
+    if cache is not None and cache.is_file():
+        def replay():
+            for ev, data in json.loads(cache.read_text())["events"]:
+                if ev == "status":
+                    time.sleep(0.35)   # the step log plays back as if it were working
+                yield _sse(ev, data)
+            yield _sse("done", {})
+        return StreamingResponse(replay(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     def events():
+        kept = []
+        for chunk in _sim_events():
+            yield chunk
+            kept.append(chunk)
+        if cache is not None:   # keep a complete answer (a "final" event, no error) for the next time
+            evs = [(m.group(1), json.loads(m.group(2))) for m in (re.match(rb"event: (\w+)\ndata: (.*)\n\n", c, re.S) for c in kept) if m]
+            evs = [(e.decode(), d) for e, d in evs]
+            if any(e == "final" for e, _ in evs) and not any(e == "error" for e, _ in evs):
+                SIM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                cache.write_text(json.dumps({"question": req.question, "saved": time.strftime("%Y-%m-%d %H:%M"),
+                                             "events": [[e, d] for e, d in evs if e != "done"]}, ensure_ascii=False))
+
+    def _sim_events():
         why = None if local else _allow_live(_client_ip(request))
         if why:
             yield _sse("error", why)
