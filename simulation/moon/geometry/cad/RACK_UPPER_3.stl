@@ -1,0 +1,86 @@
+solid RACK_UPPER_3
+ facet normal 7.071068e-01 7.071068e-01 0.000000e+00
+  outer loop
+   vertex -0.388909 -1.237437 2.550000
+   vertex -1.237437 -0.388909 2.550000
+   vertex -1.237437 -0.388909 4.450000
+  endloop
+ endfacet
+ facet normal 7.071068e-01 7.071068e-01 0.000000e+00
+  outer loop
+   vertex -0.388909 -1.237437 4.450000
+   vertex -0.388909 -1.237437 2.550000
+   vertex -1.237437 -0.388909 4.450000
+  endloop
+ endfacet
+ facet normal -7.071068e-01 -7.071068e-01 -0.000000e+00
+  outer loop
+   vertex -1.732412 -0.883883 4.450000
+   vertex -1.732412 -0.883883 2.550000
+   vertex -0.883883 -1.732412 2.550000
+  endloop
+ endfacet
+ facet normal -7.071068e-01 -7.071068e-01 0.000000e+00
+  outer loop
+   vertex -1.732412 -0.883883 4.450000
+   vertex -0.883883 -1.732412 2.550000
+   vertex -0.883883 -1.732412 4.450000
+  endloop
+ endfacet
+ facet normal -7.071068e-01 7.071068e-01 0.000000e+00
+  outer loop
+   vertex -1.237437 -0.388909 2.550000
+   vertex -1.732412 -0.883883 2.550000
+   vertex -1.237437 -0.388909 4.450000
+  endloop
+ endfacet
+ facet normal -7.071068e-01 7.071068e-01 0.000000e+00
+  outer loop
+   vertex -1.237437 -0.388909 4.450000
+   vertex -1.732412 -0.883883 2.550000
+   vertex -1.732412 -0.883883 4.450000
+  endloop
+ endfacet
+ facet normal 7.071068e-01 -7.071068e-01 0.000000e+00
+  outer loop
+   vertex -0.388909 -1.237437 4.450000
+   vertex -0.883883 -1.732412 2.550000
+   vertex -0.388909 -1.237437 2.550000
+  endloop
+ endfacet
+ facet normal 7.071068e-01 -7.071068e-01 0.000000e+00
+  outer loop
+   vertex -0.883883 -1.732412 4.450000
+   vertex -0.883883 -1.732412 2.550000
+   vertex -0.388909 -1.237437 4.450000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 -1.000000e+00
+  outer loop
+   vertex -1.237437 -0.388909 2.550000
+   vertex -0.388909 -1.237437 2.550000
+   vertex -0.883883 -1.732412 2.550000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 -1.000000e+00
+  outer loop
+   vertex -1.732412 -0.883883 2.550000
+   vertex -1.237437 -0.388909 2.550000
+   vertex -0.883883 -1.732412 2.550000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 -0.000000e+00 1.000000e+00
+  outer loop
+   vertex -0.883883 -1.732412 4.450000
+   vertex -0.388909 -1.237437 4.450000
+   vertex -1.237437 -0.388909 4.450000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 1.000000e+00
+  outer loop
+   vertex -0.883883 -1.732412 4.450000
+   vertex -1.237437 -0.388909 4.450000
+   vertex -1.732412 -0.883883 4.450000
+  endloop
+ endfacet
+endsolid RACK_UPPER_3

@@ -1,0 +1,264 @@
+{
+ "format": "moon_geometry.conditions/1",
+ "title": "Lunar habitat battery/electrical rack fire, baseline simulation conditions (draft)",
+ "units": "SI (m, s, kg, kW, degC)",
+ "note": "Counterpart of simulation/mir. There is no historical lunar fire: this is a designed test case, so nothing here is telemetry. Every value is tagged. The HRR is a calibration knob, not a prediction.",
+ "initial_conditions": {
+  "pressure_pa": {
+   "value": 70300,
+   "tag": "ESTIMATED",
+   "source": "10.2 psi, upper bound named in the team brief (idea.md at the repo root); NASA exploration cabin atmospheres to verify (56.5 kPa/34% O2 and 70.3 kPa/26.5% O2 are recalled values, not yet checked)"
+  },
+  "temperature_c": {
+   "value": 22,
+   "tag": "ESTIMATED",
+   "source": "our choice, crewed cabin"
+  },
+  "o2_volume_fraction": {
+   "value": 0.3,
+   "tag": "ESTIMATED",
+   "source": "team brief (idea.md at the repo root): Moon base runs at 30% O2 or more; verify against NASA-STD-3001"
+  },
+  "velocity_m_s": {
+   "value": 0.0,
+   "tag": "ESTIMATED",
+   "source": "start quiescent; the fan sets the background flow during a pre-fire spin-up"
+  },
+  "gravity_m_s2": {
+   "value": [
+    0,
+    0,
+    -1.62
+   ],
+   "tag": "CONFIRMED",
+   "source": "baseline = lunar surface gravity 1.62 m/s2 (CONFIRMED); scenarios override it"
+  }
+ },
+ "boundaries": {
+  "walls": {
+   "type": "adiabatic inert wall (FDS INERT)",
+   "tag": "ESTIMATED",
+   "source": "panel thermal properties unknown; same as Mir"
+  },
+  "sealed": {
+   "type": "closed volume, airlock outer door closed",
+   "tag": "ESTIMATED",
+   "source": "our choice: the airlock outer door is closed and no neighbouring module is modelled"
+  },
+  "cabin_fan": {
+   "type": "balanced HVAC: supply and return each at the same volume flow",
+   "supply": {
+    "where": "lower level wall, angle 90 deg, z = 2.0 m, blowing toward the axis"
+   },
+   "return": {
+    "where": "upper level wall, angle 270 deg, z = 4.5 m"
+   },
+   "volume_flow_m3_s": 0.1,
+   "tag": "ESTIMATED",
+   "source": "ISS cabin fan proxy as used for Mir (0.1 m3/s); no lunar habitat value found"
+  },
+  "pressure_relief": {
+   "enabled": true,
+   "type": "OPEN vent, one grid cell",
+   "where": "upper level wall at angle 0 deg, z = 4.5 m",
+   "tag": "ESTIMATED",
+   "source": "the cabin is sealed with adiabatic walls, so 20 kW for 5 min would raise pressure unphysically; a relief valve caps it. Not a real lunar-habitat value"
+  }
+ },
+ "fire_source": {
+  "where": "one cell on the room-facing face of the battery rack (angle 270 deg, r = 1.05 m, z = 0.9 m)",
+  "kind": "overheated battery/cable bundle, modelled as a fuel-surrogate burner",
+  "flame": {
+   "hrr_kw": {
+    "value": 20,
+    "tag": "ESTIMATED",
+    "source": "calibration knob, same level as the Mir baseline so the two cases compare"
+   },
+   "fuel_surrogate": {
+    "value": "ETHYLENE",
+    "tag": "ESTIMATED",
+    "source": "same surrogate as the Mir runs; real battery/cable fuel not modelled"
+   },
+   "soot_yield": {
+    "value": 0.1,
+    "tag": "ESTIMATED",
+    "source": "same as Mir (dense smoke)"
+   },
+   "co_yield": {
+    "value": 0.05,
+    "tag": "ESTIMATED",
+    "source": "same as Mir"
+   },
+   "heat_of_combustion_kj_kg": {
+    "value": 43400,
+    "tag": "ESTIMATED",
+    "source": "effective value FDS reported for the ethylene surrogate in the Mir smoke test"
+   }
+  },
+  "timing": {
+   "fan_spinup_s": {
+    "value": 30,
+    "tag": "ESTIMATED",
+    "source": "let the fan flow develop before ignition"
+   },
+   "ramp_s": {
+    "value": 10,
+    "tag": "ESTIMATED",
+    "source": "slow growth of an electrical fire (Mir used 5 s for an abrupt burn-through)"
+   },
+   "burn_s": {
+    "value": 300,
+    "tag": "ESTIMATED",
+    "source": "5 min, same as the Mir baseline"
+   },
+   "t_end_s": {
+    "value": 600,
+    "tag": "ESTIMATED",
+    "source": "5 min of fire + 4.5 min of smoke spread, same as Mir"
+   }
+  }
+ },
+ "outputs": {
+  "devices": [
+   {
+    "id": "above_fire",
+    "xyz": [
+     0.0,
+     -1.0,
+     2.3
+    ]
+   },
+   {
+    "id": "stair_top",
+    "xyz": [
+     0.707,
+     -0.707,
+     2.9
+    ]
+   },
+   {
+    "id": "upper_ceiling",
+    "xyz": [
+     0.0,
+     0.0,
+     4.8
+    ]
+   },
+   {
+    "id": "upper_crew",
+    "xyz": [
+     0.0,
+     0.0,
+     3.6
+    ]
+   },
+   {
+    "id": "airlock_hatch",
+    "xyz": [
+     -3.0,
+     0.0,
+     1.1
+    ]
+   },
+   {
+    "id": "lower_center",
+    "xyz": [
+     0.0,
+     0.0,
+     1.2
+    ]
+   }
+  ],
+  "quantities": [
+   "TEMPERATURE",
+   "VISIBILITY",
+   "VOLUME FRACTION:OXYGEN",
+   "VOLUME FRACTION:CARBON MONOXIDE",
+   "BACKGROUND PRESSURE"
+  ],
+  "slices": [
+   {
+    "axis": "x",
+    "at": 0.0
+   },
+   {
+    "axis": "y",
+    "at": -0.7
+   },
+   {
+    "axis": "z",
+    "at": 1.2
+   },
+   {
+    "axis": "z",
+    "at": 3.6
+   }
+  ]
+ },
+ "outputs_of_interest": {
+  "smoke_to_upper_deck_s": "time for visibility < 3 m to reach the upper level through the stairwell",
+  "smoke_at_airlock_s": "time for visibility < 3 m at the airlock hatch (egress path)",
+  "upper_ceiling_temperature_c": "peak gas temperature under the upper ceiling",
+  "pressure_rise_pa": "cabin pressure rise (closed volume)"
+ },
+ "scenarios": {
+  "baseline": {
+   "description": "lunar gravity, 30% O2, 70.3 kPa, fan on, 20 kW",
+   "changes": {}
+  },
+  "microgravity": {
+   "description": "same cabin and fire in orbit: no buoyancy",
+   "changes": {
+    "initial_conditions.gravity_m_s2": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  "earth_g": {
+   "description": "same cabin and fire at 1 g",
+   "changes": {
+    "initial_conditions.gravity_m_s2": [
+     0,
+     0,
+     -9.81
+    ]
+   }
+  },
+  "fan_off": {
+   "description": "HVAC stopped (the crew or the fire trips it)",
+   "changes": {
+    "boundaries.cabin_fan.volume_flow_m3_s": 0.0
+   }
+  },
+  "earth_air": {
+   "description": "lunar gravity but sea-level air, isolates the atmosphere effect",
+   "changes": {
+    "initial_conditions.pressure_pa": 101325,
+    "initial_conditions.o2_volume_fraction": 0.21
+   }
+  },
+  "hrr_40kw": {
+   "description": "larger fire",
+   "changes": {
+    "fire_source.flame.hrr_kw": 40
+   }
+  },
+  "sealed": {
+   "description": "no relief vent: upper bound of the pressure rise (adiabatic walls inflate it)",
+   "changes": {
+    "boundaries.pressure_relief.enabled": false
+   }
+  }
+ },
+ "mesh": {
+  "dx_m": 0.2,
+  "n_mpi": 1,
+  "nframes": 300,
+  "dt_plot3d_s": 20,
+  "tag": "ESTIMATED",
+  "source": "coarse screening grid (~16k cells, 1 mesh); use dx 0.1 m for a confirmation run",
+  "dt_devc_s": 2
+ }
+}

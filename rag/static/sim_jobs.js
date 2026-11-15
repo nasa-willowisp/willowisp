@@ -39,7 +39,9 @@
 (function () {
   "use strict";
   const esc = SimState.esc;
-  const KEY = "sim-jobs", MAIN = "/mir/main";
+  const MOON = window.SimCase && window.SimCase.isMoon ? window.SimCase : null;   // Moon: its own saved runs (keys + ":moon")
+  const NS = (k) => (MOON ? MOON.key(k) : k);
+  const KEY = NS("sim-jobs"), MAIN = "/mir/main";
   const STATUS = ["queued", "solving", "done", "missing", "failed", "cancelled"];
   const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -57,7 +59,7 @@
   // once: runs named by the old automatic rules (a seeded run's "(x, y, z) · CO₂ 20", "run-3", a setting's text)
   // become run1, run2 … in creation order; names typed by hand and sweep runs stay
   (function renameAuto() {
-    const FLAG = "sim-jobs-named-v2";
+    const FLAG = NS("sim-jobs-named-v2");
     try { if (localStorage.getItem(FLAG) === "1") return; localStorage.setItem(FLAG, "1"); } catch (e) { return; }
     const looksAuto = (j) => !j.sweep && (j.auto || /^run-\d+$/i.test(j.name) || /^\(-?\d/.test(j.name) || /^P\d\b/.test(j.name) || /^none\b/i.test(j.name));
     let n = jobs.reduce((m, j) => { const x = /^run(\d+)$/i.exec(j.name); return x ? Math.max(m, +x[1]) : m; }, 0), changed = false;
@@ -100,7 +102,7 @@
     return clone(j);
   }
   // ---------------------------------------------------------------- first visit: the library's runs as finished jobs
-  const SEED_KEY = "sim-jobs-seeded";
+  const SEED_KEY = NS("sim-jobs-seeded");
   let seededMem = false;
   function seeded() {
     try { return localStorage.getItem(SEED_KEY) === "1" || seededMem; } catch (e) { return seededMem; }
@@ -150,6 +152,7 @@
   // a job's setting as text, with the nozzle point it saved (a card point the page has since dropped)
   const pmText = (j) => paramText(j.devices, j.goalA && j.goalA.point);
   function paramText(d, hint) {
+    if (MOON) return d && typeof d.gravity_m_s2 === "number" ? SimState.levelText("gravity_m_s2", d.gravity_m_s2) : "";   // Moon: the one setting
     const F = SimState.FIXED, x = d && d.ext, t = [x ? nozzleLabel(x, hint) : "none"];
     if (!d) return t[0];
     if (d.fan_on === false) t.push("fan off");
@@ -628,7 +631,13 @@
   // ---------------------------------------------------------------- the live FDS monitor
   // The charts of a running FDS job: GET /api/mir/jobs/<id>/progress series (hrr [[t, kW]] + one [[t, v]] per DEVC), drawn
   // over the fixed range [0, t_end] so they grow from the left as the solver steps on.
-  const LIVE_CHARTS = [
+  const LIVE_CHARTS = (window.SimCase && window.SimCase.isMoon) ? [   // the moon case's probes (simulation/moon conditions.json)
+    ["Heat release", "kW", "hrr", 1],
+    ["Visibility · stairwell top", "m", "stair_top_visibility", 1],
+    ["Visibility · airlock hatch", "m", "airlock_hatch_visibility", 1],
+    ["O₂ · upper level", "%", "upper_crew_oxygen", 100],
+    ["Temperature · upper ceiling", "°C", "upper_ceiling_temperature", 1],
+  ] : [
     ["Heat release", "kW", "hrr", 1],
     ["Crew CO₂ · core hatch", "%", "core_hatch_carbon_dioxide", 100],
     ["Crew O₂ · core hatch", "%", "core_hatch_oxygen", 100],

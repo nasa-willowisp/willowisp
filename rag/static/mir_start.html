@@ -111,7 +111,7 @@
     const env = envs.find((e) => e.getAttribute("aria-checked") === "true").dataset.env, text = q.value.trim();
     if (env === "none") { if (!text) { err.textContent = "Type a question first."; q.focus(); return; } location.href = "/?ask=" + enc(text); }
     else if (env === "mir") location.href = "/mir/flyin?autoplay=1&clean=1&next=" + enc("/mir/main?env=mir&q=" + enc(text));
-    else location.href = "/mir/main?env=moon&q=" + enc(text);
+    else location.href = "/mir/flyin?case=moon&next=" + enc("/mir/main?case=moon&q=" + enc(text));
   };
 })();
 </script>

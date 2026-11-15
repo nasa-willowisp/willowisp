@@ -1,0 +1,86 @@
+solid FIRE_CELL
+ facet normal -1.000000e+00 0.000000e+00 0.000000e+00
+  outer loop
+   vertex -0.100000 -0.950000 0.800000
+   vertex -0.100000 -1.150000 0.800000
+   vertex -0.100000 -1.150000 1.000000
+  endloop
+ endfacet
+ facet normal -1.000000e+00 -0.000000e+00 -0.000000e+00
+  outer loop
+   vertex -0.100000 -0.950000 1.000000
+   vertex -0.100000 -0.950000 0.800000
+   vertex -0.100000 -1.150000 1.000000
+  endloop
+ endfacet
+ facet normal 1.000000e+00 0.000000e+00 0.000000e+00
+  outer loop
+   vertex 0.100000 -1.150000 1.000000
+   vertex 0.100000 -1.150000 0.800000
+   vertex 0.100000 -0.950000 0.800000
+  endloop
+ endfacet
+ facet normal 1.000000e+00 -0.000000e+00 0.000000e+00
+  outer loop
+   vertex 0.100000 -1.150000 1.000000
+   vertex 0.100000 -0.950000 0.800000
+   vertex 0.100000 -0.950000 1.000000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 -1.000000e+00 0.000000e+00
+  outer loop
+   vertex -0.100000 -1.150000 0.800000
+   vertex 0.100000 -1.150000 0.800000
+   vertex 0.100000 -1.150000 1.000000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 -1.000000e+00 0.000000e+00
+  outer loop
+   vertex -0.100000 -1.150000 1.000000
+   vertex -0.100000 -1.150000 0.800000
+   vertex 0.100000 -1.150000 1.000000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 1.000000e+00 0.000000e+00
+  outer loop
+   vertex 0.100000 -0.950000 1.000000
+   vertex 0.100000 -0.950000 0.800000
+   vertex -0.100000 -0.950000 0.800000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 1.000000e+00 0.000000e+00
+  outer loop
+   vertex 0.100000 -0.950000 1.000000
+   vertex -0.100000 -0.950000 0.800000
+   vertex -0.100000 -0.950000 1.000000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 -1.000000e+00
+  outer loop
+   vertex -0.100000 -1.150000 0.800000
+   vertex -0.100000 -0.950000 0.800000
+   vertex 0.100000 -0.950000 0.800000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 -1.000000e+00
+  outer loop
+   vertex 0.100000 -1.150000 0.800000
+   vertex -0.100000 -1.150000 0.800000
+   vertex 0.100000 -0.950000 0.800000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 1.000000e+00
+  outer loop
+   vertex 0.100000 -0.950000 1.000000
+   vertex -0.100000 -0.950000 1.000000
+   vertex -0.100000 -1.150000 1.000000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 1.000000e+00
+  outer loop
+   vertex 0.100000 -0.950000 1.000000
+   vertex -0.100000 -1.150000 1.000000
+   vertex 0.100000 -1.150000 1.000000
+  endloop
+ endfacet
+endsolid FIRE_CELL

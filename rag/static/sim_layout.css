@@ -15,6 +15,10 @@
 .sim-shell.st-shell:not(.left-folded) { --sim-left: var(--sim-left-w, clamp(160px, 14vw, 220px)); }
 .sim-shell.left-folded > .st-g-left { display: none; }
 
+/* Moon: no chat column in this pass (sim_case.js hide.chat): the centre takes its width */
+.sim-shell.no-chat > .sim-chat, .sim-shell.no-chat > .st-g-chat { display: none; }
+@media (min-width: 961px) { .sim-shell.st-shell.no-chat { grid-template-columns: var(--sim-left) minmax(0, 1fr); } }
+
 /* ---- tab strip */
 /* the row: the strip (scrolls when the tabs overflow) and, at the right end, the run's Result | Solve log switch */
 .st-row { align-self: end; margin-bottom: calc(-1 * var(--sim-gap) + 4px); height: 30px; min-width: 0; display: flex; align-items: flex-end; }

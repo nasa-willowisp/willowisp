@@ -32,6 +32,7 @@
   "use strict";
   const esc = SimState.esc;
   const set = (d, p) => Object.assign({}, d, p);
+  const MOON = window.SimCase && window.SimCase.isMoon ? window.SimCase : null;   // Moon: one Experiment section, one Gravity row
   const withExt = (d, p) => (d.ext ? set(d, { ext: Object.assign({}, d.ext, p) }) : d);
 
   // Levels the case offers (conditions.json, library README) for the factors the library carries one level of.
@@ -52,7 +53,7 @@
   // The case's input catalog (rag/mir_routes.py GET /api/mir/inputs): agents with their PSI backing and crew notes, and
   // the flow / start ranges. Only the full app has it; the panel works without it (the levels above, the ranges below).
   let CAT = null;
-  const catalog = (typeof fetch === "function" ? fetch("/api/mir/inputs") : Promise.reject(new Error("no fetch")))
+  const catalog = (typeof fetch === "function" && !MOON ? fetch("/api/mir/inputs") : Promise.reject(new Error("no fetch")))
     .then((r) => (r.ok ? r.json() : null)).then((j) => { CAT = j && j.agents ? j : null; return CAT; }, () => null);
   const catInput = (k) => (CAT && Array.isArray(CAT.inputs) ? CAT.inputs.find((i) => i.key === k) : null);
   // number boxes: factor -> the catalog input and the range used without it
@@ -80,6 +81,7 @@
     ext_agent: { label: "Agent", ext: true, get: (d) => d.ext && d.ext.agent, set: (d, v) => withExt(d, { agent: v }) },
     ext_flow_l_s: { label: "Flow", ext: true, get: (d) => d.ext && d.ext.flow_l_s, set: (d, v) => withExt(d, { flow_l_s: v }) },
     discharge_start_s: { label: "Start", ext: true, get: (d) => d.ext && d.ext.start_s, set: (d, v) => withExt(d, { start_s: v }) },
+    gravity_m_s2: { label: "Gravity", get: (d) => d.gravity_m_s2, set: (d, v) => set(d, { gravity_m_s2: v }) },   // Moon only
   };
 
   // The cards, left to right / top to bottom: rows of [factor, topic label, what glows in 3D]. The longer explanations
@@ -88,8 +90,9 @@
     cabin: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8" rx="4"/><path d="M5.5 4v8M10.5 4v8"/></svg>',
     fire: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8c.4 2.4 3.9 3.9 3.9 7.4A3.9 3.9 0 0 1 4.1 9.2c0-1.6.8-2.6 1.7-3.4.1 1.2.6 2 1.4 2.3-.4-2.3.1-4.6.8-6.3z"/></svg>',
     ext: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="6" height="9.5" rx="2"/><path d="M8 5V2.5h3.5M6.5 2.5H8M11.5 2.5l2 1.5"/></svg>',
+    experiment: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 4v4l2.5 1.5"/></svg>',
   };
-  const SECTIONS = [
+  const SECTIONS = MOON ? MOON.setup.sections.map((x) => ({ id: x.id, title: x.title, rows: x.rows.map((r) => [r.factor, r.label, r.glow || ""]) })) : [
     { id: "cabin", title: "Cabin", rows: [["fan_on", "Fan", "fan"], ["core_hatch", "Core hatch", "core_hatch"], ["dm_hatch", "Soyuz hatch", "soyuz_hatch"]] },
     { id: "fire", title: "Fire", glow: "fire", rows: [["hrr_kw", "Heat release", "fire"], ["burn_s", "Burn", "fire"]] },
     { id: "ext", title: "Extinguisher", glow: "ext", rows: [["ext_position", "Nozzle", "ext"], ["ext_agent", "Agent", "ext", true],
@@ -110,6 +113,7 @@
     return near && near.d <= 0.35 && near.sameAim ? near.id : null;
   }
   function levels(f) {
+    if (MOON && f === MOON.gravity.factor) return MOON.gravity.levels.map((l) => l.v);
     if (f === "ext_position") return [null, onKey(SimState.get().devices) || "pt"];
     const out = (f === "ext_agent" && CAT ? Object.keys(CAT.agents) : DECLARED[f] || []).slice();
     (SimLibrary.levels(f) || []).forEach((v) => { if (v !== null && typeof v !== "object" && out.indexOf(v) < 0) out.push(v); });
@@ -136,6 +140,7 @@
     return SimState.levelText(f, v, SimLibrary.index);
   }
   function chipTitle(f, v) {
+    if (MOON && f === MOON.gravity.factor) { const l = MOON.gravity.levels.find((x) => x.v === v); return l && l.title ? l.title : chipText(f, v); }
     if (f === "ext_position") return v === null ? "No extinguisher (its agent, flow and start are kept)" : "Nozzle at " + ptLine(onPoint(SimState.get().devices));
     if (f === "burn_s") return v === 840 ? "14 min" : v + " s";
     if (f === "ext_flow_l_s") return v + " L/s";

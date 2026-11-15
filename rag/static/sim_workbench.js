@@ -20,7 +20,10 @@
 (function () {
   "use strict";
 
-  const PROBES = ["core_ro", "core_hatch", "module_center", "flame_base", "opposite_wall", "soyuz_hatch", "soyuz_om", "soyuz_dm"];
+  const MOON = () => (window.SimCase && window.SimCase.isMoon ? window.SimCase : null);   // Moon: its own probe list and labels
+  const MIR_PROBES = ["core_ro", "core_hatch", "module_center", "flame_base", "opposite_wall", "soyuz_hatch", "soyuz_om", "soyuz_dm"];
+  const probeList = () => (MOON() ? MOON().probes.map((p) => p.id) : MIR_PROBES);
+  const probeName = (id) => { const m = MOON(), p = m && m.probes.find((q) => q.id === id); return p ? p.label : words(id); };
   const PROBE_COL = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `var(--sw-s${i})`);   // series palette: tokens in sim_workbench.css
   const QTY = [["temperature", "Temperature"], ["visibility", "Visibility"], ["oxygen", "O₂"], ["o2_jet", "Candle O₂"], ["carbon_monoxide", "CO"], ["agent", "CO₂ agent"]];
   const BUDGET = [["HRR", "var(--sw-s4)"], ["Q_RADI", "var(--sw-s6)"], ["Q_CONV", "var(--sw-s2)"], ["Q_COND", "var(--sw-s3)"], ["Q_TOTAL", "var(--sw-s1)"]];
@@ -57,7 +60,7 @@
 
     const D = S.devc;
     if (D && D.cols) {
-      const present = PROBES.filter((p) => D.cols.some((c2) => c2.indexOf(p + "_") === 0));
+      const present = probeList().filter((p) => D.cols.some((c2) => c2.indexOf(p + "_") === 0));
       D.cols.forEach((c2) => { const p = probeOf(c2); if (p && present.indexOf(p) < 0) present.push(p); });
       const charts = [];
       QTY.forEach(([q, label]) => {
@@ -67,7 +70,7 @@
         present.forEach((p, i) => { const j = col(D, p + "_" + q); if (j >= 0) series.push({ pts: pts(D, j, k), color: PROBE_COL[i % PROBE_COL.length], w: 1.4 }); });
         charts.push(chart(label, unitOf(D.units[j0]), series, { zero: q !== "oxygen" && q !== "temperature" }));
       });
-      if (charts.length) out.push({ id: "probes", title: "Probes", legend: present.map((p, i) => [words(p), PROBE_COL[i % PROBE_COL.length]]), charts });
+      if (charts.length) out.push({ id: "probes", title: "Probes", legend: present.map((p, i) => [probeName(p), PROBE_COL[i % PROBE_COL.length]]), charts });
     }
 
     const M = S.mass;
@@ -196,7 +199,7 @@
           cursors.push(fig); grid.appendChild(fig);
         });
         s.appendChild(grid);
-        if (sec.id === "probes") s.appendChild(el("div", "sw-note", SimRunCard.TRACER));
+        if (sec.id === "probes" && !MOON()) s.appendChild(el("div", "sw-note", SimRunCard.TRACER));
         charts.appendChild(s);
       });
       const key = el("div", "sw-key"), ext = run.params && run.params.ext, other = control && control.id !== run.id;

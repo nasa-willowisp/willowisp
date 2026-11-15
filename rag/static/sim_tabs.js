@@ -26,7 +26,7 @@
 
   function create(o) {
     o = o || {};
-    const KEY = o.key || "sim-tabs";
+    const KEY = o.key || (window.SimCase ? window.SimCase.key("sim-tabs") : "sim-tabs");
     const exists = typeof o.exists === "function" ? o.exists : () => true;
     let tabs = [], active = null, views = {}, mem = null;
     const subs = [];

@@ -1,0 +1,86 @@
+solid RACK_BATTERY
+ facet normal 3.700743e-16 1.000000e+00 0.000000e+00
+  outer loop
+   vertex 0.600000 -1.150000 0.000000
+   vertex -0.600000 -1.150000 0.000000
+   vertex -0.600000 -1.150000 1.900000
+  endloop
+ endfacet
+ facet normal 3.700743e-16 1.000000e+00 0.000000e+00
+  outer loop
+   vertex 0.600000 -1.150000 1.900000
+   vertex 0.600000 -1.150000 0.000000
+   vertex -0.600000 -1.150000 1.900000
+  endloop
+ endfacet
+ facet normal -3.700743e-16 -1.000000e+00 -0.000000e+00
+  outer loop
+   vertex -0.600000 -1.850000 1.900000
+   vertex -0.600000 -1.850000 0.000000
+   vertex 0.600000 -1.850000 0.000000
+  endloop
+ endfacet
+ facet normal -3.700743e-16 -1.000000e+00 0.000000e+00
+  outer loop
+   vertex -0.600000 -1.850000 1.900000
+   vertex 0.600000 -1.850000 0.000000
+   vertex 0.600000 -1.850000 1.900000
+  endloop
+ endfacet
+ facet normal -1.000000e+00 3.172066e-16 0.000000e+00
+  outer loop
+   vertex -0.600000 -1.150000 0.000000
+   vertex -0.600000 -1.850000 0.000000
+   vertex -0.600000 -1.850000 1.900000
+  endloop
+ endfacet
+ facet normal -1.000000e+00 3.172066e-16 0.000000e+00
+  outer loop
+   vertex -0.600000 -1.150000 1.900000
+   vertex -0.600000 -1.150000 0.000000
+   vertex -0.600000 -1.850000 1.900000
+  endloop
+ endfacet
+ facet normal 1.000000e+00 -3.172066e-16 0.000000e+00
+  outer loop
+   vertex 0.600000 -1.850000 1.900000
+   vertex 0.600000 -1.850000 0.000000
+   vertex 0.600000 -1.150000 0.000000
+  endloop
+ endfacet
+ facet normal 1.000000e+00 -3.172066e-16 0.000000e+00
+  outer loop
+   vertex 0.600000 -1.850000 1.900000
+   vertex 0.600000 -1.150000 0.000000
+   vertex 0.600000 -1.150000 1.900000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 -1.000000e+00
+  outer loop
+   vertex -0.600000 -1.850000 0.000000
+   vertex -0.600000 -1.150000 0.000000
+   vertex 0.600000 -1.150000 0.000000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 -1.000000e+00
+  outer loop
+   vertex -0.600000 -1.850000 0.000000
+   vertex 0.600000 -1.150000 0.000000
+   vertex 0.600000 -1.850000 0.000000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 0.000000e+00 1.000000e+00
+  outer loop
+   vertex 0.600000 -1.150000 1.900000
+   vertex -0.600000 -1.150000 1.900000
+   vertex -0.600000 -1.850000 1.900000
+  endloop
+ endfacet
+ facet normal 0.000000e+00 -0.000000e+00 1.000000e+00
+  outer loop
+   vertex 0.600000 -1.850000 1.900000
+   vertex 0.600000 -1.150000 1.900000
+   vertex -0.600000 -1.850000 1.900000
+  endloop
+ endfacet
+endsolid RACK_BATTERY

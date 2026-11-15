@@ -12,6 +12,8 @@
 (function () {
   "use strict";
   const esc = SimState.esc, FIXED = SimState.FIXED;
+  // the case (sim_case.js): ?case=moon is the Moon base, anything else is Mir; MOON is null for Mir so every branch below is skipped
+  const CASE = window.SimCase || { isMoon: false, hide: {}, url: (u) => u }, MOON = CASE.isMoon ? CASE : null, HIDE = CASE.hide || {};
   let seq = 0;               // bumped on every render; a late result of an older one is dropped
   let viewing = null;        // {id, label, ext, flow, run} of the run on screen
   let viewer = null;
@@ -35,6 +37,7 @@
     getSettings: () => {
       const s = SimState.get(), j = openJob(), d = j ? j.devices : s.devices, ext = d.ext;
       const nz = ext && window.MirGoalA ? window.MirGoalA.nozzle(ext, j && j.goalA && j.goalA.point) : null;
+      if (MOON) return { env: "moon", ext: null, fan_on: true, hrr_kw: d.hrr_kw != null ? d.hrr_kw : MOON.fixed.hrr_kw, gravity_m_s2: d.gravity_m_s2 };
       return { env: "mir", ext: ext ? { position: ext.position, xyz: nz ? nz.xyz : undefined, aim: nz ? nz.aim : undefined, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
     },
     // Goal A (mir_goal_a.js): every question carries the setup as Goal A context; the answer's proposed runs show as cards
@@ -43,8 +46,8 @@
     // the assistant (rag/sim_pipeline.py): the answer, answer-path and graph agents in parallel, then one final response
     // drawn as summary, candidates, graph, DAG, answer, citations (mir_goal_a.js draws the middle three)
     pipeline: !!window.MirGoalA,
-    welcome: "Ask anything about fire safety in this module. I search NASA's PSI flight-test data and can place an extinguisher for you.",
-    examples: ["How should I design my fire extinguisher?", "How much flow does a CO2 nozzle need to put out the candle fire?"],   // both are committed demo answers (rag/demo_answers/)
+    welcome: MOON ? MOON.welcome : "Ask anything about fire safety in this module. I search NASA's PSI flight-test data and can place an extinguisher for you.",
+    examples: MOON ? MOON.examples : ["How should I design my fire extinguisher?", "How much flow does a CO2 nozzle need to put out the candle fire?"],   // both are committed demo answers (rag/demo_answers/)
     renderFinal: window.MirGoalA ? (host, f) => window.MirGoalA.drawFinal(host, f) : undefined,
     // History drawer: this browser's runs (the jobs), each opening as a kept tab
     historyRuns: () => SimJobs.list().map((j) => ({ id: j.id, name: j.name, detail: ptxt(j.devices, j), at: j.created,
@@ -67,7 +70,9 @@
   const labName = (id) => { if (id === RESULT) return "Result"; if (isReport(id)) return "Final report"; const d = (window.WW_DATASETS || {})[labKey(id)]; return (d && (d.name || d.id) || labKey(id)) + " lab"; };
   // the Dashboard tab (the Lab page, /lab, framed in the centre) has this id; every other tab is a job
   const DASH = "dashboard", DASH_SRC = "/lab";
-  const tabs = SimTabs.create({ exists: (id) => id === DASH || isLab(id) || !!SimJobs.get(id) });
+  // a hidden part (Moon, this pass) is never opened, not even from a saved tab or a ?job= link
+  const hiddenTab = (id) => !!id && ((id === DASH && HIDE.dashboard) || (id === RESULT && HIDE.resultPage) || (isReport(id) && HIDE.report));
+  const tabs = SimTabs.create({ exists: (id) => !hiddenTab(id) && (id === DASH || isLab(id) || !!SimJobs.get(id)) });
   centre.innerHTML =`<div class="sim-tabs" id="jobTabs" role="group" aria-label="Job view" hidden>
       <button type="button" class="mir-chip" data-t="result">Result</button><button type="button" class="mir-chip" data-t="solve">Solve log</button>
     </div>
@@ -99,6 +104,10 @@
   viewer.on("time", (t) => { clock = t; if (fields) fields.setTime(t); });
   function syncViewer() {
     const s = SimState.get(), x = s.devices.ext;
+    if (MOON) {   // no jet, hatches or annotations in the Moon scene
+      viewer.highlight(null); viewer.setScenario(null);
+      return;
+    }
     // the jet arrow follows the agent and flow on the bar; the core hatch follows the bar's Cabin card (open: outline)
     if (viewer.setJet) viewer.setJet(!s.run && x ? { agent: x.agent, flow: x.flow_l_s } : null);
     if (viewer.setCoreHatch) viewer.setCoreHatch(!s.run ? (s.devices.core_hatch === "closed" ? "closed" : "open") : null);
@@ -117,7 +126,7 @@
   // The Goal A baseline heat release (kW, the no-extinguisher run the agent compares against; POST /api/mir/kpi), for the
   // run card's "vs baseline" line when the library has no control run of its own. Fetched once; null when unavailable.
   let baseP = null;
-  const baselineHrr = () => (baseP = baseP || fetch("/api/mir/kpi", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+  const baselineHrr = () => MOON ? Promise.resolve(null) : (baseP = baseP || fetch("/api/mir/kpi", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
     .then((r) => (r.ok ? r.json() : null)).then((j) => (j && j.baseline && typeof j.baseline.hrr_kw === "number" ? j.baseline.hrr_kw : null), () => null));
 
   // The library's cached copy of a run (the index) has no "fields"; the run endpoint adds it.
@@ -177,7 +186,8 @@
     // double click as a kept tab
     extra: () => [{ id: DASH, label: "▦ Dashboard", href: DASH_SRC, on: active === DASH, onOpen: () => openTab(DASH, false), onPin: () => openTab(DASH, true) },
       { id: RESULT, label: "◆ Result", href: RESULT_SRC, on: active === RESULT, onOpen: () => openTab(RESULT, false), onPin: () => openTab(RESULT, true) }]
-      .concat(savedReports.slice(0, 8).map((r) => { const id = "report:" + r.id;
+      .filter((x) => !hiddenTab(x.id))
+      .concat((HIDE.report ? [] : savedReports).slice(0, 8).map((r) => { const id = "report:" + r.id;
         return { id, label: "★ " + (r.title || "Final report"), href: "/mir/report?id=" + r.id, on: active === id, onOpen: () => openTab(id, false), onPin: () => openTab(id, true) }; })),
     onRemove: (j) => {
       const next = tabs.has(j.id) ? tabs.close(j.id) : tabs.active();
@@ -265,7 +275,7 @@
   labHost.className = "sim-lab"; labHost.setAttribute("aria-label", "PSI dataset"); labHost.hidden = true;
   centre.appendChild(labHost);
   function showLab(id) {   // the Lab page of one dataset, in the centre
-    const src = id === RESULT ? RESULT_SRC : isReport(id) ? "/mir/report?id=" + encodeURIComponent(id.slice(7)) : "/lab?pane=1&d=" + encodeURIComponent(labKey(id));
+    const src = CASE.url(id === RESULT ? RESULT_SRC : isReport(id) ? "/mir/report?id=" + encodeURIComponent(id.slice(7)) : "/lab?pane=1&d=" + encodeURIComponent(labKey(id)));
     const f = labHost.querySelector("iframe");
     if (!f || f.dataset.src !== src) labHost.innerHTML = `<iframe title="${esc(labName(id))}" src="${esc(src)}" data-src="${esc(src)}"></iframe>`;
     labHost.hidden = false;
@@ -278,7 +288,7 @@
   repBox.className = "sim-report";
   repBox.innerHTML = `<button type="button" class="sim-report-btn" id="reportBtn"><span>★</span> Final report</button>
     <div class="sim-report-note" id="reportNote">Your finished runs, compared with NASA PSI flight data.</div>`;
-  (sh.root.querySelector(".sim-left") || sh.root).appendChild(repBox);
+  if (!HIDE.report) (sh.root.querySelector(".sim-left") || sh.root).appendChild(repBox);
   const repBtn = repBox.querySelector("#reportBtn"), repNote = repBox.querySelector("#reportNote");
   repBtn.addEventListener("click", async () => {
     const seen = new Set(), runs = SimJobs.list().filter((j) => j.status === "done" && j.run && !seen.has(j.run) && seen.add(j.run)).map((j) => ({ id: j.run, name: j.name }));
@@ -296,7 +306,7 @@
       repNote.className = "sim-report-note warn"; repNote.textContent = "The report could not be made: " + e.message;
     } finally { repBtn.disabled = false; repBtn.classList.remove("busy"); }
   });
-  loadReports();
+  if (!HIDE.report) loadReports();
 
   // the Dashboard: the Lab page in a frame, made once and kept while other tabs are shown (it keeps its own state)
   const dashHost = $("dashHost");
@@ -304,7 +314,7 @@
   function showDash() {
     if (!dashHost.firstChild) {
       const f = document.createElement("iframe");
-      f.className = "sim-dash-frame"; f.title = "Dashboard (Lab)"; f.src = DASH_SRC + "?pane=1";   // no site header in the tab (graph.css)
+      f.className = "sim-dash-frame"; f.title = "Dashboard (Lab)"; f.src = CASE.url(DASH_SRC + "?pane=1");   // no site header in the tab (graph.css)
       dashHost.appendChild(f);
     }
     dashHost.hidden = false;
@@ -471,12 +481,23 @@
     if (typeof x.start_s === "number") e.start_s = x.start_s;
     return { edits: e };
   }
+  // Moon: the one setting is gravity. The job body carries it as devices.gravity_m_s2 and, for a server that reads the top
+  // level, as gravity_m_s2; the edits are the no-extinguisher baseline (nothing of Mir's nozzle / hatch edits applies).
+  const moonEdits = () => ({ edits: { mode: "none" } });
+  const moonBody = (devices) => { const d = SimState.devicesOf(devices); return { devices: d, gravity_m_s2: d.gravity_m_s2 }; };
+  // the cached run of a setting: the page's library first, else the server's exact lookup (POST /api/sim/run); a lookup that
+  // fails counts as "not simulated"
+  async function moonLookup(devices) {
+    const hit = SimLibrary.cachedRun(devices);
+    if (hit) return { status: "done", run: hit };
+    try { const r = await SimLibrary.lookup({ devices }); return r && r.status === "done" && r.run ? r : { status: "not_simulated", run: null }; } catch (e) { return { status: "not_simulated", run: null }; }
+  }
   // POST /api/mir/jobs: the server's job (queued / running / done when the server's library already holds the setup /
   // blocked without FDS), or null when the server has no job runner (an older deploy). A refused setup throws its reason.
-  async function submitFds(name, edits) {
+  async function submitFds(name, edits, more) {
     let r;
     try {
-      r = await fetch("/api/mir/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits, name: String(name).slice(0, 60) }) });
+      r = await fetch("/api/mir/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ edits, name: String(name).slice(0, 60) }, more || {})) });
     } catch (e) { return null; }
     if (r.status === 404 || r.status === 405) return null;
     let d = null;
@@ -492,14 +513,14 @@
     const GA = window.MirGoalA;
     const pt = GA && devices.ext ? GA.nozzle(devices.ext, hint) : null;
     const hit = GA ? GA.findRun(devices, hint) : null;
-    const r = GA ? { status: hit ? "done" : "missing", run: hit } : await SimLibrary.lookup({ devices }), ok = r.status === "done" && !!r.run;
+    const r = GA ? { status: hit ? "done" : "missing", run: hit } : MOON ? await moonLookup(devices) : await SimLibrary.lookup({ devices }), ok = r.status === "done" && !!r.run;
     const hatch = devices.core_hatch === "closed" ? "closed" : "open";
     const goalA = lastCard && lastCard.devices === JSON.stringify(devices)
       ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi, hatch } : { point: pt, hatch };
     let fds = null, why = "";
-    if (!ok && GA && o && o.fds) {
-      const fe = fdsEdits(devices, pt);
-      if (fe.edits) fds = await submitFds(name, fe.edits); else why = fe.why;
+    if (!ok && (GA || MOON) && o && o.fds) {
+      const fe = MOON ? moonEdits(devices) : fdsEdits(devices, pt);
+      if (fe.edits) fds = await submitFds(name, fe.edits, MOON ? moonBody(devices) : null); else why = fe.why;
       if (fds && fds.status === "blocked") { why = fds.message || "FDS is not installed on this server"; fds = null; }
       else if (fds && fds.status === "done" && !/^job_/.test(fds.library_run || "")) {   // the server's library has it, the page's does not
         why = "the server's run library has this setup as " + fds.library_run + ", but this page has no data for it"; fds = null;
@@ -516,7 +537,7 @@
     const j = SimJobs.add({ name, devices, run: ok ? r.run.id : null, status: ok || dummy ? "queued" : "missing" });
     if (ok && pt) SimJobs.patch(j.id, { goalA: { point: pt } });
     if (dummy) SimJobs.patch(j.id, why ? { dummy: true, goalA, fdsBlocked: why } : { dummy: true, goalA });
-    if (why) sh.setStatus("No FDS run: " + why + " (dummy run instead)", "warn");
+    if (why) sh.setStatus("No FDS run: " + why + (MOON ? "" : " (dummy run instead)"), "warn");
     return j;
   }
   async function runCurrent() {
@@ -707,7 +728,7 @@
   // Sweep run (the recommended sweep popup, mir_sweep.js) and the status line; the left column keeps History and the runs
   if (cfg && cfg.runbar) {
     const parts = [formEl, sh.runBtn];
-    if (window.MirSweep) {
+    if (window.MirSweep && !HIDE.sweep) {
       const sw = document.createElement("button");
       sw.type = "button"; sw.className = "mir-btn cfg-sweep"; sw.id = "sweepBtn";
       sw.textContent = "Sweep run"; sw.title = "Run a recommended sweep around this setup (pick the runs in a popup)";
@@ -736,6 +757,7 @@
     tabs.prune();
     let id = null;
     try { id = new URLSearchParams(location.search).get("job"); } catch (e) { /* none */ }
+    if (hiddenTab(id)) id = null;
     if (!id && !SimState.linked) SimLibrary.load().then(firstVisit, () => {});
     const s = SimState.get();
     if (id !== DASH && !(id && SimJobs.get(id))) {

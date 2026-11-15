@@ -37,11 +37,16 @@
   const KNOBS = ["ext_position", "fan_on", "hrr_kw", "burn_s", "dm_hatch", "ext_agent", "ext_flow_l_s", "discharge_start_s"];
   const FIXED = Object.freeze({ atmosphere: "cabin", fan_on: true, hrr_kw: 20, burn_s: 300, dm_hatch: "open", ext_agent: "CO2", ext_flow_l_s: 20, discharge_start_s: 60 });
 
+  // the case (sim_case.js, ?case=moon): null for Mir, so every Moon branch below is skipped and Mir behaves as before
+  const CASE = (typeof window !== "undefined" && window.SimCase && window.SimCase.isMoon) ? window.SimCase : null;
+  const K = (k) => (CASE ? CASE.key(k) : k);          // storage keys: unchanged for Mir, namespaced for Moon
+  const toUrl = (u) => (CASE ? CASE.url(u) : u);      // links keep case=moon
+  const G_DEFAULT = CASE ? CASE.gravity.default : 1.62;
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const defaults = () => ({ question: "", devices: normDevices(null), run: null });
 
   const subs = [];
-  const SAVED_KEY = "sim-exp";
+  const SAVED_KEY = K("sim-exp");
   let savedMem = [];   // used when sessionStorage is unavailable
 
   // ---------------------------------------------------------------- state
@@ -68,8 +73,11 @@
   }
 
   const NUM = (v, d) => (typeof v === "number" && isFinite(v) && v > 0 ? v : d);
+  const GRAV = (v) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : G_DEFAULT);
   function normDevices(d) {
     d = d || {};
+    // Moon: one setting, gravity; the fire and the fan are fixed (no extinguisher, no hatches)
+    if (CASE) return { gravity_m_s2: GRAV(d.gravity_m_s2), fan_on: true, hrr_kw: CASE.fixed.hrr_kw, burn_s: CASE.fixed.burn_s, ext: null };
     const out = {
       fan_on: typeof d.fan_on === "boolean" ? d.fan_on : FIXED.fan_on,
       hrr_kw: NUM(d.hrr_kw, FIXED.hrr_kw),
@@ -97,6 +105,7 @@
   // Devices of a run's params (atmosphere, fan_on, hrr_kw, burn_s, dm_hatch, ext).
   function devicesOf(p) {
     p = p || {};
+    if (CASE) return normDevices({ gravity_m_s2: p.gravity_m_s2 });
     return normDevices({ fan_on: p.fan_on, hrr_kw: p.hrr_kw, burn_s: p.burn_s, dm_hatch: p.dm_hatch, core_hatch: p.core_hatch,
       ext: p.ext && p.ext.position ? { position: p.ext.position, agent: p.ext.agent, flow_l_s: p.ext.flow_l_s, start_s: p.ext.start_s } : null });
   }
@@ -104,6 +113,7 @@
   // The run library's factor query for a state: every factor pinned.
   function toQuery(s) {
     const d = normDevices(s && s.devices), ext = d.ext;
+    if (CASE) return { atmosphere: CASE.atmosphere, fan_on: true, hrr_kw: d.hrr_kw, gravity_m_s2: d.gravity_m_s2 };
     const q = { atmosphere: FIXED.atmosphere, fan_on: d.fan_on, hrr_kw: d.hrr_kw, burn_s: d.burn_s, dm_hatch: d.dm_hatch };
     if (!ext) { q.ext_position = "none"; return q; }
     q.ext_position = ext.position;
@@ -135,7 +145,7 @@
   }
   // The address bar stays clean (/mir/main): a link's ?s= and ?q= are read once on entry, then dropped. The setup is kept
   // in sessionStorage ("sim-state", devices only) so a reload in the same tab comes back to it.
-  const STATE_KEY = "sim-state";
+  const STATE_KEY = K("sim-state");
   function writeUrl() {
     try { sessionStorage.setItem(STATE_KEY, JSON.stringify({ devices: state.devices })); } catch (e) { /* this page only */ }
     try {
@@ -149,7 +159,7 @@
   function storedDevices() {
     try { const d = JSON.parse(sessionStorage.getItem(STATE_KEY) || "null"); return d && d.devices && typeof d.devices === "object" ? d.devices : null; } catch (e) { return null; }
   }
-  function url(path, s) { return path + "?s=" + encode(packed(s || state)); }
+  function url(path, s) { return toUrl(path + "?s=" + encode(packed(s || state))); }
 
   // ---------------------------------------------------------------- saved runs (EXP tabs)
   function saved() {
@@ -172,7 +182,7 @@
   }
 
   // ---------------------------------------------------------------- saved sweeps (SWEEPn entries)
-  const SWEEP_KEY = "sim-sweeps";
+  const SWEEP_KEY = K("sim-sweeps");
   let sweepMem = [];
   function sweeps() {
     try {
@@ -195,7 +205,7 @@
   }
   function sweepUrl(factors, s) {
     const f = typeof factors === "string" ? factors : encodeFactors(factors);
-    return "/mir/doe?f=" + f + "&s=" + encode(packed(Object.assign({}, s || state, { run: null })));
+    return toUrl("/mir/doe?f=" + f + "&s=" + encode(packed(Object.assign({}, s || state, { run: null }))));
   }
 
   // ---------------------------------------------------------------- base64url JSON
@@ -228,13 +238,17 @@
 
   const FACTOR_NAME = {
     atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", burn_s: "Burn time", dm_hatch: "Soyuz hatch", core_hatch: "Core hatch", ext_position: "Extinguisher position",
-    ext_agent: "Agent", ext_flow_l_s: "Flow", discharge_start_s: "Burst starts",
+    ext_agent: "Agent", ext_flow_l_s: "Flow", discharge_start_s: "Burst starts", gravity_m_s2: "Gravity",
   };
   const AGENT_TEXT = { CO2: "CO₂", N2: "N₂", He: "He", Ar: "Ar", SF6: "SF₆" };
 
   // Display text of one factor level. index = the run library index (for position labels).
   function levelText(f, v, index) {
     switch (f) {
+      case "gravity_m_s2": {
+        const l = CASE && CASE.gravity.levels.find((x) => x.v === v);
+        return l ? l.text : v == null ? "None" : v + " m/s²";
+      }
       case "fan_on": return v ? "On" : "Off";
       case "atmosphere": return v === "moon" ? "Moon base" : "Mir cabin";
       case "hrr_kw": return v + " kW";

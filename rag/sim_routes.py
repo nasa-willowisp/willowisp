@@ -77,6 +77,7 @@ Routes
   Cache-Control: no-cache, flow and detail files with max-age=3600.
 """
 import argparse
+import contextvars
 import importlib.util
 import json
 import math
@@ -131,6 +132,11 @@ RECOMMEND_MODEL = "claude-sonnet-5-5"
 RECOMMEND_TIMEOUT_S = 25
 RECOMMEND_PER_HOUR = int(os.environ.get("WILLOWISP_RECOMMEND_PER_HOUR", "20"))
 NONE_WORDS = ("", "none", "null", "off")
+# Moon case: factors the moon library takes (levels come from the index's "factors"); no extinguisher.
+MOON_KEYS = ("atmosphere", "gravity_m_s2", "fan_on", "hrr_kw", "burn_s")
+EXT_KEYS = ("ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s")   # ignored for the moon case
+CASE_PARAMS = ("case", "env")       # request selectors, not factors
+MOON_NA = "not available for the moon case yet"
 NO_CACHE = {"Cache-Control": "no-cache"}
 FLOW_CACHE = {"Cache-Control": "public, max-age=3600"}
 
@@ -158,8 +164,54 @@ def _finite(x):
 
 router = APIRouter()
 _lock = threading.Lock()
-_index_cache: dict = {}   # path -> (mtime_ns, size, data)
-_lib_cache: dict = {}     # "mod" -> (mtime_ns, module)
+_index_cache: dict = {}   # index.json path (differs per case) -> (mtime_ns, size, data)
+_lib_cache: dict = {}     # library.py path -> (mtime_ns, module)
+
+# ---------------------------------------------------------------- case selection
+# The simulation case of the current request: "mir" (default) or "moon". Set per request by CaseMiddleware
+# from the `case` query parameter (`env=moon` is an alias when `case` is absent). Sync route handlers run in
+# a threadpool, which copies the context, so they see the value too.
+CASE = contextvars.ContextVar("sim_case", default="mir")
+
+
+def current_case() -> str:
+    return CASE.get()
+
+
+def _is_moon() -> bool:
+    return CASE.get() == "moon"
+
+
+def _case_from_query(query_string: bytes) -> str:
+    q = parse_qs(query_string.decode("latin-1"))
+    val = (q.get("case") or [None])[0] if "case" in q else (q.get("env") or [None])[0]
+    return "moon" if (val or "").strip().lower() == "moon" else "mir"
+
+
+class CaseMiddleware:
+    """Pure ASGI middleware: sets CASE for the request and resets it after the response."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        token = CASE.set(_case_from_query(scope.get("query_string", b"")))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            CASE.reset(token)
+
+
+def _moon_na():
+    """Body of the Mir-only routes when asked for the moon case."""
+    return SimJSON({"detail": MOON_NA}, status_code=404, headers=NO_CACHE)
+
+
+def _empty_moon_index() -> dict:
+    return {"schema": "willowisp.mir.library/1", "case": "moon_habitat", "family": "moon",
+            "runs": [], "factors": {}, "positions": {}, "atmospheres": {}}
 
 
 # ---------------------------------------------------------------- data access
@@ -176,7 +228,11 @@ SAMPLE_BUNDLE = MIR / "sample_bundle"    # committed one-run bundle (ext360_P5),
 
 
 def bundle_dir() -> Path:
-    """$WILLOWISP_SIM_DIR, else <repo>/data/sim when it holds an index.json, else the committed sample bundle."""
+    """$WILLOWISP_SIM_DIR, else <repo>/data/sim when it holds an index.json, else the committed sample bundle.
+    Moon case: $WILLOWISP_SIM_DIR_MOON, else <repo>/simulation/moon/bundle."""
+    if _is_moon():
+        env = os.environ.get("WILLOWISP_SIM_DIR_MOON")
+        return Path(env).expanduser() if env else ROOT / "simulation" / "moon" / "bundle"
     env = os.environ.get("WILLOWISP_SIM_DIR")
     if env:
         return Path(env).expanduser()
@@ -189,7 +245,7 @@ def bundle_dir() -> Path:
 def _index_path() -> tuple[Path, bool]:
     """(path of the index.json to serve, served-from-mock)."""
     p = bundle_dir() / "index.json"
-    if p.is_file():
+    if p.is_file() or _is_moon():   # the moon case never falls back to the Mir mock
         return p, False
     return MOCK_INDEX, True
 
@@ -201,7 +257,7 @@ def _library():
     except OSError:
         return None
     with _lock:
-        hit = _lib_cache.get("mod")
+        hit = _lib_cache.get(str(LIBRARY_PY))
         if hit and hit[0] == mtime:
             return hit[1]
         name = "willowisp_mir_library"
@@ -209,7 +265,7 @@ def _library():
         mod = importlib.util.module_from_spec(spec)
         sys.modules[name] = mod
         spec.loader.exec_module(mod)
-        _lib_cache["mod"] = (mtime, mod)
+        _lib_cache[str(LIBRARY_PY)] = (mtime, mod)
         return mod
 
 
@@ -230,6 +286,8 @@ def load_index() -> tuple[dict, bool]:
     try:
         st = path.stat()
     except OSError:
+        if _is_moon():   # no moon bundle yet: an empty library, never the Mir data
+            return _empty_moon_index(), False
         log.error("no simulation library: neither %s nor %s exists", bundle_dir() / "index.json", MOCK_INDEX)
         raise HTTPException(503, "no simulation library: no index.json in the sim bundle "
                                  f"and no mock at {_rel(MOCK_INDEX)}")
@@ -289,10 +347,23 @@ def _parse_number(factor: str, v, minimum: float, strict: bool):
     return int(x) if x.is_integer() else x
 
 
+def _query_keys(index: dict) -> tuple:
+    """Factor keys the query / body may carry: the Mir set, or for the moon case the moon set plus any
+    other non-extinguisher factor the moon index lists."""
+    if not _is_moon():
+        return QUERY_KEYS
+    extra = [f for f in (index.get("factors") or {})
+             if f in QUERY_KEYS and f not in EXT_KEYS and f not in MOON_KEYS]
+    return MOON_KEYS + tuple(extra)
+
+
 def _parse_level(factor: str, v, index: dict):
     """One query/sweep level, checked and canonicalised. Raises 400 on a bad value."""
+    if factor == "gravity_m_s2":
+        return _parse_number(factor, v, 0, strict=False)
     if factor == "atmosphere":
-        allowed = sorted(set(ATMOSPHERES) | set(index.get("atmospheres", {})))
+        base = ("moon",) if _is_moon() else ATMOSPHERES
+        allowed = sorted(set(base) | set(index.get("atmospheres", {})))
         s = str(v).strip().lower() if v is not None else ""
         if s not in allowed:
             _bad(f"atmosphere must be one of {', '.join(allowed)}; got {v!r}")
@@ -332,7 +403,7 @@ def _parse_level(factor: str, v, index: dict):
         if s not in by_lower:
             _bad(f"ext_agent must be none or one of {', '.join(allowed)}; got {v!r}")
         return by_lower[s]
-    _bad(f"unknown factor {factor!r}; allowed: {', '.join(QUERY_KEYS)}")
+    _bad(f"unknown factor {factor!r}; allowed: {', '.join(_query_keys(index))}")
 
 
 def _parse_point(v, index: dict) -> dict:
@@ -437,12 +508,14 @@ def _library_or_none():
 @router.get("/api/sim/nearest")
 def sim_nearest(request: Request):
     params = request.query_params
-    unknown = sorted(set(params) - set(QUERY_KEYS))
-    if unknown:
-        _bad(f"unknown parameter(s) {', '.join(unknown)}; allowed: {', '.join(QUERY_KEYS)}")
     index, mock = load_index()
+    keys = _query_keys(index)
+    ignored = EXT_KEYS if _is_moon() else ()
+    unknown = sorted(set(params) - set(keys) - set(ignored) - set(CASE_PARAMS))
+    if unknown:
+        _bad(f"unknown parameter(s) {', '.join(unknown)}; allowed: {', '.join(keys)}")
     query = {}
-    for key in QUERY_KEYS:
+    for key in keys:
         values = [v for v in params.getlist(key) if v.strip() != ""]   # empty value = unspecified
         if not values:
             continue
@@ -463,12 +536,14 @@ def sim_exact_run(body=Body(...)):
     Never returns a different run (Run on Main never falls back to the nearest one)."""
     if not isinstance(body, dict):
         _bad("body must be a JSON object of factors, e.g. {\"ext_position\": \"P3\"}")
-    unknown = sorted(set(body) - set(QUERY_KEYS))
-    if unknown:
-        _bad(f"unknown factor(s) {', '.join(unknown)}; allowed: {', '.join(QUERY_KEYS)}")
     index, mock = load_index()
+    keys = _query_keys(index)
+    ignored = EXT_KEYS if _is_moon() else ()
+    unknown = sorted(set(body) - set(keys) - set(ignored))
+    if unknown:
+        _bad(f"unknown factor(s) {', '.join(unknown)}; allowed: {', '.join(keys)}")
     query = {k: _parse_level(k, v, index) for k, v in body.items()
-             if not (isinstance(v, str) and v.strip() == "")}   # empty value = unspecified
+             if k not in ignored and not (isinstance(v, str) and v.strip() == "")}   # empty value = unspecified
     lib = _require_library()
     try:
         found = lib.nearest(index, query)
@@ -532,9 +607,12 @@ def sim_sweep(body=Body(...)):
         _bad(f"unknown body key(s) {', '.join(extra)}; only \"factors\" is accepted")
     index, mock = load_index()
     factors = {}
+    keys = _query_keys(index)
     for key, levels in body["factors"].items():
-        if key not in QUERY_KEYS:
-            _bad(f"unknown factor {key!r}; allowed: {', '.join(QUERY_KEYS)}")
+        if _is_moon() and key in EXT_KEYS:
+            continue   # no extinguisher in the moon case
+        if key not in keys:
+            _bad(f"unknown factor {key!r}; allowed: {', '.join(keys)}")
         if not isinstance(levels, list) or not levels:
             _bad(f"factor {key} must be a non-empty list of levels")
         if len(levels) > MAX_LEVELS:
@@ -802,6 +880,8 @@ def _ask_claude(question: str, settings: dict, index: dict, levels: dict, fixed:
 
 @router.post("/api/sim/recommend")
 def sim_recommend(request: Request, body=Body(...)):
+    if _is_moon():
+        return _moon_na()
     if not isinstance(body, dict):
         _bad('body must be {"question": str, "settings": {...}}')
     question = body.get("question", "")
@@ -844,6 +924,9 @@ def sim_recommend(request: Request, body=Body(...)):
 
 def _viewer_dir() -> Path | None:
     """Directory holding the viewer index.html to serve: bundle, then v4.1 build, then v2 build."""
+    if _is_moon():   # the moon viewer is its bundle's only: no geometry_v41 fallback
+        d = bundle_dir() / "viewer"
+        return d if (d / "index.html").is_file() else None
     for d in (bundle_dir() / "viewer", V41_DIST, DIST_VIEWER):
         if (d / "index.html").is_file():
             return d
@@ -881,6 +964,8 @@ def _assembled_page() -> bytes | None:
 
 
 def _viewer_available() -> bool:
+    if _is_moon():
+        return _viewer_dir() is not None
     return _viewer_dir() is not None or _assembled_page() is not None
 
 
@@ -903,8 +988,10 @@ def mir_viewer():
     d = _viewer_dir()
     if d is not None:
         return _html(d / "index.html")
-    body = _assembled_page()
+    body = None if _is_moon() else _assembled_page()
     if body is None:
+        if _is_moon():
+            return _not_found("The moon viewer is not built: <moon bundle>/viewer/index.html is missing.")
         return _not_found(
             "The Mir viewer is not available. Build it from the repo root with "
             f"`{V41_BUILD_CMD}` or export a bundle with simulation/mir/library/export.py into the sim bundle "
@@ -942,6 +1029,8 @@ def mir_viewer_detail(name: str):
     if name not in DETAIL_MEDIA:
         return _not_found("not a detail file name")
     d = _viewer_dir()
+    if _is_moon():   # no Soyuz detail mesh for the moon habitat
+        return _not_found(f"no detail file {name}")
     for folder in ((d / "detail", V41_DETAIL) if d is not None else (V41_DETAIL,)):
         path = _inside(folder, name)
         if path is not None:
@@ -966,6 +1055,8 @@ def sim_viewer():
 def flyin_path() -> Path | None:
     """The fly-in page to serve: $WILLOWISP_FLYIN when set (only that), else DEFAULT_FLYIN, else the
     bundle's flyin.html (copied there by export.py). None when none of them exists."""
+    if _is_moon():   # no fly-in for the moon case
+        return None
     env = os.environ.get("WILLOWISP_FLYIN")
     paths = [Path(env).expanduser()] if env else [DEFAULT_FLYIN, bundle_dir() / "flyin.html"]
     if env == "":
@@ -1034,6 +1125,8 @@ def flyin_response(request: Request, path: Path) -> Response:
 @router.get("/mir/flyin.glb")
 def mir_flyin_glb(request: Request):
     """The station model the fly-in page fetches. With the current ?v= it never changes, so browsers keep it."""
+    if _is_moon():
+        return _moon_na()
     p = flyin_path()
     glb, ver = (None, "") if p is None else _flyin_current(p)[1:]
     if not glb:
@@ -1050,6 +1143,15 @@ def mir_flyin_glb(request: Request):
 def mir_flyin(request: Request):
     nxt = request.query_params.get("next") or "/mir/main"
     merged = _next_with_q(nxt, request.query_params.get("q"))
+    if _is_moon():
+        # the moon case flies in inside its own viewer page (simulation/moon/viewer, ?flyin=1), then goes on to next
+        dest = _local_next(merged)
+        if "case=moon" not in dest:
+            dest += ("&" if "?" in dest else "?") + "case=moon"
+        if not (bundle_dir() / "viewer" / "index.html").is_file():
+            return RedirectResponse(dest, status_code=307, headers=NO_CACHE)
+        qs = urlencode([("case", "moon"), ("embed", "1"), ("bg", "000000"), ("flyin", "1"), ("next", dest)], quote_via=quote)
+        return RedirectResponse("/mir/viewer/?" + qs, status_code=307, headers=NO_CACHE)
     p = flyin_path()
     if p is None:
         return RedirectResponse(_local_next(merged), status_code=307, headers=NO_CACHE)
@@ -1111,6 +1213,7 @@ def mount(app, page=None):
     """Add these routes to app. page(name) -> Response serves rag/static/<name>; the main server passes
     its page helper so Mir pages get the same cache-busting asset stamps as the other pages."""
     app.state.sim_page = page
+    app.add_middleware(CaseMiddleware)   # sets CASE from ?case=moon (or env=moon) for every request
     app.include_router(router)
     from . import sim_candidates   # noqa: PLC0415  the chat answer's candidates (/api/sim/candidates); it imports this module
     app.include_router(sim_candidates.router)
@@ -1151,6 +1254,11 @@ def make_app():
     from fastapi import FastAPI
     app = FastAPI(title="Willowisp Mir simulation library")
     mount(app)
+    try:   # the FDS job routes (the full server mounts them through mir_routes); lets Run start a new FDS job here too
+        from . import sim_jobs
+        app.include_router(sim_jobs.router)
+    except Exception:   # noqa: BLE001  a missing optional import must not stop the standalone app
+        pass
 
     # Standalone only (the main app already has these): the shared static files and a stub for the
     # corpus stats that ww.js shows in the top bar.

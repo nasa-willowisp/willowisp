@@ -29,6 +29,8 @@
 // ext.position is only a hidden key: the library position id within 0.35 m of the point, else "pt". It is never shown.
 (function () {
   "use strict";
+  // Moon: no agent cards in this pass (sim_case.js hide.agentCards): MirGoalA stays undefined, so Main takes its plain paths
+  if (window.SimCase && window.SimCase.isMoon && window.SimCase.hide.agentCards) return;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const MATCH_M = 0.35;   // a card point this close to a sim preset (same aim) is that preset
   const AG = { CO2: "CO₂", N2: "N₂", He: "He", Ar: "Ar", SF6: "SF₆" };
@@ -178,7 +180,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   // the last chat turns, kept by MirQA in sessionStorage ([{q, text}]); the question being asked is not among them yet
   function history() {
     let saved = [];
-    try { saved = JSON.parse(sessionStorage.getItem("mir-qa-thread") || "[]"); } catch (e) { saved = []; }
+    try { saved = JSON.parse(sessionStorage.getItem(window.SimCase ? window.SimCase.key("mir-qa-thread") : "mir-qa-thread") || "[]"); } catch (e) { saved = []; }
     const out = [];
     (Array.isArray(saved) ? saved : []).forEach((t) => {
       if (!t) return;

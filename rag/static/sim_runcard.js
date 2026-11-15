@@ -24,6 +24,7 @@
 (function () {
   "use strict";
   const esc = SimState.esc;
+  const MOON = () => (window.SimCase && window.SimCase.isMoon ? window.SimCase : null);   // Moon: its own rows and tiles (sim_case.js)
   const DASH = "–";
   const TRACER = "Candle O₂ is a tracer and does not feed the flame: a best case for the extinguisher.";
 
@@ -49,7 +50,20 @@
     const t = opts.title ? String(opts.title).split(" \u00b7 ")[0] : "";
     return t || SimState.runLabel(run);
   }
+  // Moon: Experiment name, Gravity, Heat release, Burn, Fan (no extinguisher, no hatches)
+  function moonFields(run, opts) {
+    const p = run.params || {};
+    const row = [
+      field("Experiment name", nameOf(run, opts)),
+      field("Gravity", fin(p.gravity_m_s2) ? SimState.levelText("gravity_m_s2", p.gravity_m_s2) : DASH),
+      field("Heat release", fin(p.hrr_kw) ? p.hrr_kw + " kW" : DASH),
+      field("Burn", fin(p.burn_s) ? p.burn_s + " s" : DASH),
+      field("Fan", p.fan_on == null ? DASH : p.fan_on === false ? "off" : "on"),
+    ];
+    return `<div class="sw-fl">${row.join("")}</div>`;
+  }
   function fields(run, control, opts) {
+    if (MOON()) return moonFields(run, opts);
     const p = run.params || {}, ext = p.ext, cp = control && control.id !== run.id ? control.params || null : null;
     // two lines: the run and its extinguisher, then its timing, the cabin and the fire
     const line1 = [
@@ -86,7 +100,23 @@
     const v = ext && fin(ext.start_s) ? meanAfter(hr, ext.start_s) : null;
     return v != null ? v : first(control.metrics || {}, ["mean_hrr_after_discharge_kw"]);
   }
+  // Moon tiles from the metrics a Moon run carries (peak_hrr_kw, <probe>_vis_below_3m_s, _max_temp_c, _min_vis_m, _min_o2);
+  // a tile whose metric is missing is left out, the peak heat release shows a dash
+  const MOON_TILES = [
+    ["stair_top_vis_below_3m_s", "Smoke at stairwell top", 0, "s", 1, "run time when visibility first drops under 3 m (ignition at 30 s)"],
+    ["airlock_hatch_vis_below_3m_s", "Smoke at airlock hatch", 0, "s", 1, "run time when visibility first drops under 3 m (ignition at 30 s)"],
+    ["upper_ceiling_max_temp_c", "Max T upper ceiling", 0, "°C", 1],
+    ["above_fire_max_temp_c", "Max T above the fire", 0, "°C", 1],
+    ["airlock_hatch_min_vis_m", "Min visibility at airlock hatch", 1, "m", 1],
+    ["upper_crew_min_o2", "Min O₂ upper level", 1, "%", 100],
+  ];
+  function moonTiles(run) {
+    const m = run.metrics || {};
+    return [tile("Peak heat release", fmt(m.peak_hrr_kw, 1, "kW"))]
+      .concat(MOON_TILES.filter((t) => fin(m[t[0]])).map((t) => tile(t[1], fmt(m[t[0]], t[2], t[3], t[4]), t[5]))).join("");
+  }
   function tiles(run, control, opts) {
+    if (MOON()) return moonTiles(run);
     const m = run.metrics || {}, ext = run.params && run.params.ext;
     const out = [];
     const after = first(m, ["hrr_after", "mean_hrr_after_discharge_kw"]), base = baselineHrr(run, control, opts);
@@ -222,6 +252,7 @@
   }, true);
   function headline(run, control, opts) {
     const m = run.metrics || {}, ext = run.params && run.params.ext;
+    if (MOON()) return "heat release peak " + fmt(m.peak_hrr_kw, 1, "kW") + " · min O₂ upper level " + fmt(m.upper_crew_min_o2, 1, "%", 100);
     if (!ext) return "heat release peak " + fmt(first(m, ["peak_hrr", "peak_hrr_kw"]), 1, "kW");
     const after = first(m, ["hrr_after", "mean_hrr_after_discharge_kw"]), base = baselineHrr(run, control, opts);
     const pct = fin(after) && fin(base) && base > 0 ? `, ${(after - base) / base < 0 ? MINUS : "+"}${Math.abs((after - base) / base * 100).toFixed(0)} % vs baseline` : "";
@@ -230,11 +261,11 @@
 
   // The whole card: head, chart, tracer note.
   function render(host, opts) {
-    host.innerHTML = `<div class="sim-card">${head(opts)}${chart(opts.run, opts.control)}<div class="sim-note">${esc(TRACER)}</div></div>`;
+    host.innerHTML = `<div class="sim-card">${head(opts)}${chart(opts.run, opts.control)}${MOON() ? "" : `<div class="sim-note">${esc(TRACER)}</div>`}</div>`;
   }
   // The head alone (title, badges, one row of tiles, tracer note); opts.title replaces the run's label.
   function renderHead(host, opts) {
-    host.innerHTML = `<div class="sim-card">${head(opts)}<div class="sim-note">${esc(TRACER)}</div></div>`;
+    host.innerHTML = `<div class="sim-card">${head(opts)}${MOON() ? "" : `<div class="sim-note">${esc(TRACER)}</div>`}</div>`;
   }
   // The plot alone: Y select (only series the run has) over the chart of opts.y against the control's.
   // The choice is kept while the same run stays on screen; a new run starts at heat release.

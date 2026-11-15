@@ -38,8 +38,10 @@
   const STEP_MS = 450;
   const BURN = 10, AGENT_LINES = [0.05, 0.2];                // kW/m3 flame outline; CO2 agent mole fractions
   // boundary-condition colours: tokens in sim_workbench.css, then the theme's own
-  const BC_TOK = { CANDLE: ["--sf-bc-candle", "--fire"], FAN_SUPPLY: ["--sf-bc-supply", "--o2"], OPEN: ["--sf-bc-open", "--ok"], EXTINGUISHER: ["--sf-bc-nozzle", "--agent"] };
-  const BC_NAME = { CANDLE: "Candle", FAN_SUPPLY: "Supply", OPEN: "Open", EXTINGUISHER: "Nozzle" };
+  const BC_TOK = { CANDLE: ["--sf-bc-candle", "--fire"], FAN_SUPPLY: ["--sf-bc-supply", "--o2"], OPEN: ["--sf-bc-open", "--ok"], EXTINGUISHER: ["--sf-bc-nozzle", "--agent"],
+    BURNER: ["--sf-bc-candle", "--fire"], HVAC_SUPPLY: ["--sf-bc-supply", "--o2"], HVAC_RETURN: ["--sf-bc-open", "--ok"] };
+  const MOON = typeof window !== "undefined" && window.SimCase && window.SimCase.isMoon ? window.SimCase : null;   // Moon: other boundary names, no agent
+  const BC_NAME = MOON ? MOON.bcNames : { CANDLE: "Candle", FAN_SUPPLY: "Supply", OPEN: "Open", EXTINGUISHER: "Nozzle" };
   // Overlay options, grouped: the physics overlays as chips in the tool row; the reference and display aids in the
   // "Show" menu; Bands beside the colour bar (it changes the colour scale, it adds nothing to the map).
   const TOGGLES = [["bands", "Bands"], ["flame", "Flame"], ["flow", "Flow"], ["co2", "CO₂ lines"], ["bcs", "Boundary conditions"], ["probes", "Probes"],
@@ -221,6 +223,7 @@
     const time = () => (meta ? meta.times[ti] : 0);
     const dpr = () => Math.min(2, window.devicePixelRatio || 1);
     const geo = () => (meta && meta.geo && run && (meta.geo[run.id] || meta.geo[String(run.id).replace(/^ext360_/, "")])) || null;
+    const meta_has = (k) => !!(meta && Array.isArray(meta.fields) && meta.fields.some((x) => x.key === k));
     const hasVel = () => !!(velBin && meta && meta.vmax && meta.layout && meta.layout.vel_plane_offsets);
     const hasLayers = () => !!(meta && meta.layers);
     const flowMode = () => (TOG.flow && hasVel() ? (mq.matches ? "arrows" : "particles") : null);
@@ -290,6 +293,7 @@
     cbar.appendChild(chipBtn("bands"));
     togBtn.bands.title = "Banded colours (fixed temperature bands) or a smooth scale";
     function syncTog() {
+      if (togBtn.co2) togBtn.co2.style.display = MOON && !meta_has("AGENT") ? "none" : "";   // Moon: no extinguisher agent, no CO₂ lines
       const dead = { flow: !hasVel(), bcs: !geo() || !hasLayers(), probes: !geo() || !hasLayers(), axes: !multi };
       Object.entries(togBtn).forEach(([k, b]) => { b.disabled = !!dead[k]; b.setAttribute("aria-pressed", String(TOG[k] && !dead[k])); });
       Object.entries(togBox).forEach(([k, b]) => { b.disabled = !!dead[k]; b.checked = !!(TOG[k] && !dead[k]); b.parentNode.classList.toggle("off", !!dead[k]); });
@@ -452,7 +456,7 @@
     function drawBCs(V, ctx, P) {
       const g = geo(), [a, b, c] = axesOf(meta, V.plane), L = meta.layers[V.plane], e = meta.planes[V.plane].ext, px = pxOf(V), py = pyOf(V);
       const items = (g.vents || []).filter((v) => BC_NAME[v.surf]).map((v) => {
-        let dir = v.surf === "CANDLE" ? [0, -1, 0] : v.surf === "FAN_SUPPLY" ? [1, 0, 0] : null, block = null;
+        let dir = v.surf === "CANDLE" ? [0, -1, 0] : v.surf === "FAN_SUPPLY" ? [1, 0, 0] : v.surf === "BURNER" ? [0, 0, 1] : null, block = null;
         if (v.surf === "EXTINGUISHER") {
           const m = g.nozzle && g.nozzle.note && g.nozzle.note.match(/aim ([+-])([xyz])/);
           dir = [0, 0, 0]; if (m) dir["xyz".indexOf(m[2])] = m[1] === "+" ? 1 : -1;
@@ -685,7 +689,7 @@
     }
     // The cell the inspector shows: pinned, else hovered, else the flame base on a cut on screen, else the middle of the first.
     function defaultCell() {
-      const g = geo(), p = g && g.probes && g.probes.flame_base, on = shown().map((V) => V.plane);
+      const g = geo(), p = g && g.probes && (g.probes.flame_base || (MOON && g.probes.above_fire)), on = shown().map((V) => V.plane);
       atFlame = false;
       if (p && hasLayers()) {
         for (const q of on) {

@@ -1,0 +1,159 @@
+{
+ "format": "moon_geometry.parameters/1",
+ "title": "Lunar surface habitat, electrical/battery rack fire scene, simplified geometry parameters, v1 (draft)",
+ "units": "mm",
+ "frame": "z = up (gravity is -z), z = 0 at the lower floor, hull axis = z. The airlock points to -x; angles are measured from +x toward +y.",
+ "tags": {
+  "CONFIRMED": "NASA primary document",
+  "SECONDARY": "encyclopedia or translated page",
+  "ESTIMATED": "our choice or an unscaled measurement, reasoning given"
+ },
+ "research_notes": "../sources.md",
+ "note": "Every value here is ESTIMATED in v1. The HDU GLB we have (Habitat Demonstration Unit, low-res) models the outer hull only and has no interior, so the interior is our own simplification. Replace values with NASA HDU/lunar-surface-habitat numbers as they are confirmed.",
+ "parameters": {
+  "hab_r": {
+   "value": 2000,
+   "tag": "ESTIMATED",
+   "source": "our choice: 4.0 m inner diameter, HDU-class two-level cylinder; verify against the NASA HDU-PEM drawings"
+  },
+  "wall_t": {
+   "value": 40,
+   "tag": "ESTIMATED",
+   "source": "display/CAD wall only; CFD uses the inner surface"
+  },
+  "lower_h": {
+   "value": 2400,
+   "tag": "ESTIMATED",
+   "source": "clear height of the lower level (our choice)"
+  },
+  "deck_t": {
+   "value": 150,
+   "tag": "ESTIMATED",
+   "source": "intermediate deck thickness (our choice)"
+  },
+  "upper_h": {
+   "value": 2400,
+   "tag": "ESTIMATED",
+   "source": "clear height of the upper level (our choice)"
+  },
+  "gas_profile": {
+   "value": [
+    [
+     0,
+     0
+    ],
+    [
+     2000,
+     0
+    ],
+    [
+     2000,
+     4950
+    ],
+    [
+     1400,
+     5250
+    ],
+    [
+     0,
+     5350
+    ]
+   ],
+   "unit": "(r, z) mm",
+   "tag": "ESTIMATED",
+   "source": "cylinder with a chamfered top cap; z = 0 is the lower floor, derived from hab_r, lower_h, deck_t, upper_h"
+  },
+  "stair_angle_deg": {
+   "value": 315,
+   "unit": "deg",
+   "tag": "ESTIMATED",
+   "source": "stairwell opening position on the deck (our choice, away from the fire rack so smoke must find it)"
+  },
+  "stair_radius": {
+   "value": 1000,
+   "tag": "ESTIMATED",
+   "source": "distance of the stairwell centre from the axis"
+  },
+  "stair_d": {
+   "value": 900,
+   "tag": "ESTIMATED",
+   "source": "stairwell opening diameter (our choice; > 0.8 m hatch clearance)"
+  },
+  "rack_radial": {
+   "value": 700,
+   "tag": "ESTIMATED",
+   "source": "rack depth, measured along the radius"
+  },
+  "rack_width": {
+   "value": 1200,
+   "tag": "ESTIMATED",
+   "source": "rack width, tangential"
+  },
+  "rack_h": {
+   "value": 1900,
+   "tag": "ESTIMATED",
+   "source": "rack height (ISS rack ~2 m)"
+  },
+  "rack_center_r": {
+   "value": 1500,
+   "tag": "ESTIMATED",
+   "source": "rack centre distance from the axis (rack back 150 mm off the wall)"
+  },
+  "rack_lower_angles_deg": {
+   "value": [
+    270,
+    45,
+    135
+   ],
+   "unit": "deg",
+   "tag": "ESTIMATED",
+   "source": "lower level racks; the first one (270) is the battery/power rack that burns"
+  },
+  "rack_upper_angles_deg": {
+   "value": [
+    45,
+    135,
+    225
+   ],
+   "unit": "deg",
+   "tag": "ESTIMATED",
+   "source": "upper level racks (avionics, crew systems)"
+  },
+  "airlock_r": {
+   "value": 600,
+   "tag": "ESTIMATED",
+   "source": "airlock tunnel inner radius (our choice, 1.2 m clear)"
+  },
+  "airlock_len": {
+   "value": 1200,
+   "tag": "ESTIMATED",
+   "source": "airlock length outside the wall"
+  },
+  "airlock_z": {
+   "value": 1100,
+   "tag": "ESTIMATED",
+   "source": "airlock axis height above the lower floor"
+  },
+  "fire_rack_angle_deg": {
+   "value": 270,
+   "unit": "deg",
+   "tag": "ESTIMATED",
+   "source": "battery rack position; the fire sits on its room-facing face"
+  },
+  "fire_r": {
+   "value": 1050,
+   "tag": "ESTIMATED",
+   "source": "fire cell distance from the axis (100 mm in front of the rack face)"
+  },
+  "fire_z": {
+   "value": 900,
+   "tag": "ESTIMATED",
+   "source": "fire cell height above the floor (mid-height of the rack)"
+  },
+  "fire_cell": {
+   "value": 200,
+   "tag": "ESTIMATED",
+   "source": "edge of the fire source cell, one grid cell"
+  }
+ }
+}

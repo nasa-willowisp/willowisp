@@ -184,7 +184,7 @@
 
   function mount(el, opts) {
     opts = opts || {};
-    var key = opts.storageKey || "mir-qa-thread";
+    var key = opts.storageKey || (window.SimCase ? window.SimCase.key("mir-qa-thread") : "mir-qa-thread");
     if (!document.getElementById(STYLE_ID)) {
       var st = document.createElement("style"); st.id = STYLE_ID; st.textContent = CSS; document.head.appendChild(st);
     }
@@ -262,7 +262,7 @@
     }
     function drawLink(t, href) {
       var l = document.createElement("div"); l.className = "mqa-links";
-      l.innerHTML = '<a class="mqa-explore" href="' + esc(href) + '" target="_blank" rel="noopener">Explore data &#9656;</a>';
+      l.innerHTML = '<a class="mqa-explore" href="' + esc(window.SimCase ? window.SimCase.url(href) : href) + '" target="_blank" rel="noopener">Explore data &#9656;</a>';
       t.appendChild(l);
     }
     function redraw(rec) {   // a saved turn, drawn again without asking

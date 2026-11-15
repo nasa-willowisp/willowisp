@@ -1,0 +1,133 @@
+{
+ "parts": {
+  "HAB_HULL": {
+   "volume_m3": 3.4026,
+   "bbox_mm": [
+    -2049.8,
+    -2053.5,
+    -45.0,
+    2054.7,
+    2053.5,
+    5418.0
+   ],
+   "role": "shell"
+  },
+  "AIRLOCK_HULL": {
+   "volume_m3": 0.254,
+   "bbox_mm": [
+    -3242.4,
+    -642.4,
+    457.6,
+    -1897.6,
+    642.4,
+    1742.4
+   ],
+   "role": "shell"
+  },
+  "DECK_MID": {
+   "volume_m3": 1.7895,
+   "bbox_mm": [
+    -2000.0,
+    -2003.7,
+    2395.1,
+    2004.9,
+    2003.7,
+    2554.9
+   ],
+   "role": "solid"
+  },
+  "RACK_BATTERY": {
+   "volume_m3": 1.596,
+   "bbox_mm": [
+    -600.0,
+    -1850.0,
+    -0.0,
+    600.0,
+    -1150.0,
+    1900.0
+   ],
+   "role": "solid"
+  },
+  "RACK_LOWER_2": {
+   "volume_m3": 1.596,
+   "bbox_mm": [
+    388.9,
+    388.9,
+    -0.0,
+    1732.4,
+    1732.4,
+    1900.0
+   ],
+   "role": "solid"
+  },
+  "RACK_LOWER_3": {
+   "volume_m3": 1.596,
+   "bbox_mm": [
+    -1732.4,
+    388.9,
+    -0.0,
+    -388.9,
+    1732.4,
+    1900.0
+   ],
+   "role": "solid"
+  },
+  "RACK_UPPER_1": {
+   "volume_m3": 1.596,
+   "bbox_mm": [
+    388.9,
+    388.9,
+    2550.0,
+    1732.4,
+    1732.4,
+    4450.0
+   ],
+   "role": "solid"
+  },
+  "RACK_UPPER_2": {
+   "volume_m3": 1.596,
+   "bbox_mm": [
+    -1732.4,
+    388.9,
+    2550.0,
+    -388.9,
+    1732.4,
+    4450.0
+   ],
+   "role": "solid"
+  },
+  "RACK_UPPER_3": {
+   "volume_m3": 1.596,
+   "bbox_mm": [
+    -1732.4,
+    -1732.4,
+    2550.0,
+    -388.9,
+    -388.9,
+    4450.0
+   ],
+   "role": "solid"
+  },
+  "FIRE_CELL": {
+   "volume_m3": 0.008,
+   "bbox_mm": [
+    -100.0,
+    -1150.0,
+    800.0,
+    100.0,
+    -950.0,
+    1000.0
+   ],
+   "role": "display"
+  }
+ },
+ "checks": {
+  "interior_volume_m3": 65.16,
+  "airlock_volume_m3": 1.47,
+  "rack_volume_m3": 9.58,
+  "deck_volume_m3": 1.79,
+  "gas_domain_volume_m3": 55.18,
+  "free_fraction": 0.828,
+  "note": "No published volume to compare against yet: all inputs are ESTIMATED (see parts.json)."
+ }
+}

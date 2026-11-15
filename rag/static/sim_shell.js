@@ -38,6 +38,7 @@
 (function () {
   "use strict";
   const esc = SimState.esc;
+  const MOON = window.SimCase && window.SimCase.isMoon ? window.SimCase : null;   // Moon: other texts, parts hidden (sim_case.js)
   const MAIN = "/mir/main";
   const TITLES = { "/mir/main": "Main", "/mir/doe": "Sweep", "/mir/dashboard": "Dashboard" };
 
@@ -88,9 +89,9 @@
     const title = opts.title || TITLES[location.pathname.replace(/\/+$/, "")] || "Main";
     shell.innerHTML =
       `<header class="sim-top">
-        <a class="back" href="/">&larr; Start</a><span class="sim-title">${esc(title)}</span><span class="env">Mir 1997 &middot; Kvant-1</span>
+        <a class="back" href="/">&larr; Start</a><span class="sim-title">${esc(title)}</span><span class="env">${MOON ? esc(MOON.title) : "Mir 1997 &middot; Kvant-1"}</span>
         <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span>
-          <span class="sim-credit-foot">Mir 3D model by tashtego (CC BY-NC 4.0)</span>
+          <span class="sim-credit-foot">${MOON ? esc(MOON.creditFoot) : "Mir 3D model by tashtego (CC BY-NC 4.0)"}</span>
           <button class="sim-credits-btn" id="simCredits" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="simCreditsPop">Credits</button></span>
       </header>
       <aside class="sim-left" aria-label="Run">
@@ -117,9 +118,9 @@
       </section>
       <div class="sim-credits" id="simCreditsPop" role="dialog" aria-label="Credits" hidden>
         <h3>Credits</h3>
-        <p>Mir station model: tashtego, <a href="https://sketchfab.com/3d-models/mir-station-with-soyuz-and-progress-docked-bd6ac084ae5645848a67597b17665579" target="_blank" rel="noopener">Sketchfab</a>, CC BY-NC 4.0, modified. Display only.</p>
+        ${MOON ? MOON.credits : `        <p>Mir station model: tashtego, <a href="https://sketchfab.com/3d-models/mir-station-with-soyuz-and-progress-docked-bd6ac084ae5645848a67597b17665579" target="_blank" rel="noopener">Sketchfab</a>, CC BY-NC 4.0, modified. Display only.</p>
         <p>Soyuz descent-module interior: Ulysse Cambier, <a href="https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4" target="_blank" rel="noopener">Sketchfab</a>, CC BY 4.0. Display only.</p>
-        <p>Flight-test data: NASA PSI. Simulations: Willowisp (FDS 6).</p>
+        <p>Flight-test data: NASA PSI. Simulations: Willowisp (FDS 6).</p>`}
       </div>
       <div class="sim-scrim" id="simScrim" hidden></div>
       <aside class="sim-drawer" id="simDrawer" role="dialog" aria-modal="true" aria-label="History" hidden>
@@ -227,7 +228,7 @@
         if (it.kind === "q") html += `<a class="hitem" href="/?ask=${encodeURIComponent(it.q)}${it.inv ? "&inv=" + encodeURIComponent(it.inv) : ""}"><span class="ic">Q</span><span class="tx">${esc(it.q)}</span></a>`;
         else {
           const r = it.r, going = r.status === "queued" || r.status === "solving";
-          html += `<button type="button" class="hitem" data-run="${esc(r.id)}" title="${esc(r.name + (r.detail && r.name.indexOf(r.detail) < 0 ? " · " + r.detail : ""))}"><span class="ic r">&#9654;</span><span class="tx">${esc(r.name)} &middot; Mir${r.status === "missing" ? " &middot; not simulated" : ""}</span>${going ? `<span class="bar"><i style="width:${Math.round((r.progress || 0) * 100)}%"></i></span>` : ""}</button>`;
+          html += `<button type="button" class="hitem" data-run="${esc(r.id)}" title="${esc(r.name + (r.detail && r.name.indexOf(r.detail) < 0 ? " · " + r.detail : ""))}"><span class="ic r">&#9654;</span><span class="tx">${esc(r.name)} &middot; ${MOON ? esc(MOON.historyLabel) : "Mir"}${r.status === "missing" ? " &middot; not simulated" : ""}</span>${going ? `<span class="bar"><i style="width:${Math.round((r.progress || 0) * 100)}%"></i></span>` : ""}</button>`;
         }
       }
       hlist.innerHTML = html;
@@ -305,7 +306,8 @@
     // ---- chat: MirQA fills this host (SA-13 replaces it through the same mount point); the context
     // chip sits above its input
     let qa = null;
-    if (window.MirQA) {
+    if (MOON && MOON.hide.chat) shell.classList.add("no-chat");   // the chat column is not offered: the layout takes its width
+    if (window.MirQA && !(MOON && MOON.hide.chat)) {
       qa = window.MirQA.mount(chat, {
         getSettings: opts.getSettings, getContextLabel: opts.getContextLabel, exploreHref: opts.exploreHref,
         initialQuestion: SimState.get().question, autoAsk: !!SimState.get().question,

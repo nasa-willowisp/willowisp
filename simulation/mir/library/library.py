@@ -22,6 +22,7 @@ face centre, jet axis), "family" and "control" (the control run id); see README.
 
 Query / factor keys (all optional; a key left out is free):
     atmosphere         "cabin" | "moon"
+    gravity_m_s2       number >= 0 (moon case only; Mir runs have none)
     fan_on             bool (strings "true"/"false"/"1"/"0" are accepted)
     hrr_kw             number
     ext_position       a preset id of index["positions"] ("P1".."P7"), or a point
@@ -70,7 +71,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 MOCK_INDEX = os.path.join(HERE, "mock", "index.json")
 
 FACTORS = ("atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s",
-           "burn_s", "dm_hatch")
+           "burn_s", "dm_hatch", "gravity_m_s2")
 HATCHES = ("open", "closed")
 DEFAULT_BURN_S, DEFAULT_HATCH = 300, "open"   # the cached ext360 family; a run that does not say has these
 EXT_DETAIL = ("ext_agent", "ext_flow_l_s", "discharge_start_s")
@@ -80,6 +81,7 @@ SWEEP_COLUMNS = ["outcome", "knockdown_pct", "min_hrr_after_discharge_kw", "crew
                  "module_center_vis_below_3m_s", "soyuz_hatch_min_vis_m", "peak_hrr_kw"]
 W_EXT, W_POS, W_AGENT, W_FLOW, W_FAN, W_HRR, W_START = 100.0, 10.0, 5.0, 2.0, 4.0, 2.0, 1.0
 W_BURN, W_HATCH = 2.0, 4.0
+W_GRAVITY = 2.0   # per m/s2 of gravity difference (moon case; Mir runs carry no gravity)
 _GROUP_RANK = {"control": 0, "scenario": 1}
 _VARIANT = re.compile(r"ext_P\d_[A-Za-z0-9]+_q\d+_.+")   # fan_off / late / hrr40 / moon suffix
 _NONE = {"none", "null", "no", "off", "false"}
@@ -156,7 +158,7 @@ def normalize(factor, v):
         if h not in HATCHES:
             raise ValueError(f"dm_hatch must be one of {', '.join(HATCHES)}; got {v!r}")
         return h
-    if factor in ("hrr_kw", "ext_flow_l_s", "discharge_start_s", "burn_s"):
+    if factor in ("hrr_kw", "ext_flow_l_s", "discharge_start_s", "burn_s", "gravity_m_s2"):
         return _num(v)
     if factor == "ext_position":
         return _canon_position(v)
@@ -310,7 +312,8 @@ def run_value(run, factor):
     return {"atmosphere": p.get("atmosphere"), "fan_on": p.get("fan_on"), "hrr_kw": p.get("hrr_kw"),
             "ext_position": ext.get("position"), "ext_agent": ext.get("agent"),
             "ext_flow_l_s": ext.get("flow_l_s"), "discharge_start_s": ext.get("start_s"),
-            "burn_s": p.get("burn_s", DEFAULT_BURN_S), "dm_hatch": p.get("dm_hatch", DEFAULT_HATCH)}[factor]
+            "burn_s": p.get("burn_s", DEFAULT_BURN_S), "dm_hatch": p.get("dm_hatch", DEFAULT_HATCH),
+            "gravity_m_s2": p.get("gravity_m_s2")}[factor]
 
 
 def _same(a, b):
@@ -376,6 +379,9 @@ def _score(index, q, want_ext, run, qkey):
     if "burn_s" in q and not _same(q["burn_s"], got["burn_s"]):
         diff("burn_s")
         d += W_BURN * abs(math.log2(float(q["burn_s"]) / float(got["burn_s"]))) if q["burn_s"] and got["burn_s"] else W_BURN
+    if "gravity_m_s2" in q and not _same(q["gravity_m_s2"], got["gravity_m_s2"]):
+        diff("gravity_m_s2")
+        d += W_GRAVITY * abs(float(q["gravity_m_s2"]) - float(got["gravity_m_s2"] or 0))
     if "dm_hatch" in q and q["dm_hatch"] != got["dm_hatch"]:
         diff("dm_hatch")
         d += W_HATCH

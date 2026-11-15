@@ -132,8 +132,9 @@
       const bg = viewerBg();
       if (bg) p.set("bg", bg);
       frame = el("iframe", "position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--bg,#0b0c10)");
-      frame.title = "Kvant-1 3D view";
-      frame.src = "/mir/viewer/?" + p.toString();
+      const sc = window.SimCase;
+      frame.title = sc && sc.viewerTitle ? sc.viewerTitle : "Kvant-1 3D view";
+      frame.src = (sc ? sc.url : (u) => u)("/mir/viewer/?" + p.toString());
       box.insertBefore(frame, note);
     }
 

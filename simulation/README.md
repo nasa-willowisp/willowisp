@@ -1,11 +1,12 @@
 # simulation
 
-3D models and fire simulations (CFD) of real spacecraft fire incidents, built so anyone on the
-team can rerun them and ask "what if?".
+3D models and fire simulations (CFD) of spacecraft fire cases (one real incident, one designed case),
+built so anyone on the team can rerun them and ask "what if?".
 
 | Case | What | Status |
 |---|---|---|
 | [`mir/`](mir/) | The Feb 1997 oxygen-candle fire in Mir's Kvant-1 module | geometry, 5 scenarios, 3D viewer |
+| [`moon/`](moon/) | A designed rack fire in a two-level lunar habitat (new geometry, same pipeline) | geometry, 7 scenario inputs, 1 cached run, 3D viewer |
 
 Each case folder is self-contained: geometry, simulation inputs, analysis, viewer, experiments.
 

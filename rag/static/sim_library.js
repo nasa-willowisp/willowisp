@@ -70,9 +70,10 @@
   function cachedRun(devices) {
     if (!index) return undefined;
     const want = JSON.stringify(SimState.devicesOf(devices));
+    const moon = typeof window !== "undefined" && window.SimCase && window.SimCase.isMoon ? window.SimCase : null;   // Moon: atmosphere "moon", gravity is the one setting
     return (index.runs || []).find((r) => {
       const p = r.params || {};
-      return r.status === "done" && p.atmosphere === SimState.FIXED.atmosphere && JSON.stringify(SimState.devicesOf(p)) === want;
+      return r.status === "done" && p.atmosphere === (moon ? moon.atmosphere : SimState.FIXED.atmosphere) && JSON.stringify(SimState.devicesOf(p)) === want;
     }) || null;
   }
   const cached = (devices) => { const r = cachedRun(devices); return r === undefined ? null : !!r; };
