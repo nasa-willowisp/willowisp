@@ -36,7 +36,7 @@
     hrr_kw: { label: "Heat release", get: (d) => d.hrr_kw, set: (d, v) => set(d, { hrr_kw: v }) },
     burn_s: { label: "Burn", get: (d) => d.burn_s, set: (d, v) => set(d, { burn_s: v }) },
     dm_hatch: { label: "Soyuz hatch", get: (d) => d.dm_hatch, set: (d, v) => set(d, { dm_hatch: v }) },
-    ext_position: { label: "Position", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => set(d, { ext: SimState.extAt(v, d.ext) }) },
+    ext_position: { label: "Nozzle", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => set(d, { ext: SimState.extAt(v, d.ext) }) },
     ext_agent: { label: "Agent", ext: true, get: (d) => d.ext && d.ext.agent, set: (d, v) => withExt(d, { agent: v }) },
     ext_flow_l_s: { label: "Flow L/s", ext: true, get: (d) => d.ext && d.ext.flow_l_s, set: (d, v) => withExt(d, { flow_l_s: v }) },
     discharge_start_s: { label: "Start", ext: true, get: (d) => d.ext && d.ext.start_s, set: (d, v) => withExt(d, { start_s: v }) },
@@ -51,30 +51,47 @@
     { tag: ["EX1"], name: "Extinguisher", rows: ["ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s"], wide: true },
   ];
 
+  // The nozzle is a free point set by the agent's cards, not one of a fixed list: the options are "None" and the current point.
+  // (SimState's ext.position is only a hidden key for the point; it is never shown.)
+  const GA = () => window.MirGoalA;
   function levels(f) {
-    if (f === "ext_position") return [null].concat(SimLibrary.positions().map((p) => p.id));
+    if (f === "ext_position") {
+      const d = SimState.get().devices, lp = GA() && GA().lastPoint && GA().lastPoint();
+      const key = d.ext ? d.ext.position : lp ? lp.key : null;
+      return key ? [null, key] : [null];
+    }
     const out = (DECLARED[f] || []).slice();
     (SimLibrary.levels(f) || []).forEach((v) => { if (v !== null && typeof v !== "object" && out.indexOf(v) < 0) out.push(v); });
     return out;
   }
 
   function chipText(f, v) {
-    if (f === "ext_position") return v === null ? "None" : String(v);
+    if (f === "ext_position") return v === null ? "None" : pointLabel();
     if (f === "ext_flow_l_s") return String(v);
     if (f === "discharge_start_s") return v + " s";
     return SimState.levelText(f, v, SimLibrary.index);
   }
   function chipTitle(f, v) {
-    if (f === "ext_position") return v === null ? "No extinguisher" : v + " " + SimLibrary.positionLabel(v);
+    if (f === "ext_position") return v === null ? "No extinguisher" : "Nozzle point " + pointLabel();
     if (f === "burn_s") return v === 840 ? "14 min" : v + " s";
     if (f === "ext_flow_l_s") return v + " L/s";
     if (f === "hrr_kw") return v + " kW";
     return chipText(f, v);
   }
 
-  // The summary line: the setup's position and what differs from the cached family.
+  // "(x, y, z) m · aim" of the nozzle on the bar (or of the card's last point while the extinguisher is off)
+  function pointLabel() {
+    const d = SimState.get().devices, g = GA();
+    if (!g) return "nozzle point";
+    return g.pointText(g.nozzle(d.ext) || g.lastPoint());
+  }
+  // A setting is cached when a library run matches it (by the nozzle's coordinates when Goal A is on the page).
+  function hit(d) { return GA() && GA().findRun ? (SimLibrary.index ? !!GA().findRun(d) : null) : SimLibrary.cached(d); }
+
+  // The summary line: the setup's nozzle point and what differs from the cached family.
   function summary(d) {
-    return window.SimJobs && SimJobs.paramText ? SimJobs.paramText(d) : d.ext ? d.ext.position : "none";
+    const t = GA() ? GA().paramText(d) : window.SimJobs && SimJobs.paramText ? SimJobs.paramText(d) : "";
+    return d.ext ? t : t.replace(/^none/, "No extinguisher");
   }
 
   function mount(centre) {
@@ -85,9 +102,10 @@
     let userOpen = null;   // the user's choice for the current view; null = the view's own (open on Main only)
     const isCollapsed = () => (userOpen === null ? centre.dataset.view !== "setup" : !userOpen);
 
+    const cachedHit = hit;
     function chip(f, v, d, off) {
       const K = FACTOR[f], on = K.get(d) === v;
-      const hit = off ? null : SimLibrary.cached(K.set(d, v));
+      const hit = off ? null : cachedHit(K.set(d, v));
       return `<button type="button" class="cfg-chip" data-f="${f}" data-v="${esc(JSON.stringify(v))}" aria-pressed="${on}" title="${esc(chipTitle(f, v) + (hit ? " · cached" : ""))}"${off ? " disabled" : ""}>${esc(chipText(f, v))}${hit ? '<i class="cfg-dot" aria-hidden="true"></i>' : ""}</button>`;
     }
     function pair(f, d) {
@@ -98,7 +116,7 @@
     const card = (k, d) => `<div class="cfg-card${k.wide ? " wide" : ""}"><div class="cfg-ch">${[].concat(k.tag).map((t) => `<b>${esc(t)}</b>`).join("")}${esc(k.name)}</div>${k.rows.map((r) => row(r, d)).join("")}</div>`;
 
     function render() {
-      const d = SimState.get().devices, c = SimLibrary.cached(d), collapsed = isCollapsed();
+      const d = SimState.get().devices, c = hit(d), collapsed = isCollapsed();
       el.classList.toggle("collapsed", collapsed);
       const status = c === null ? "" : c ? "cached ✓" : "not simulated yet";
       el.innerHTML = `<div class="cfg-head">

@@ -351,7 +351,6 @@ def _live_events(req, inv):
             from . import goal_a
             ctx = mir_routes.goal_a_ctx(req.goal.targets)
             page = goal_a.run_setup({"setup": req.goal.setup, "timing": goal_a.TIMING}, ctx["presets"]) if req.goal.setup else None
-            ctx["page_setup"] = page   # the current nozzle, for locate_nozzle_point
             goal = {"ctx": ctx, "text": goal_a.context_text(ctx["lib"], ctx["presets"], req.goal.targets, page, req.goal.history)}
             def search(query, acc):
                 with _search_lock:

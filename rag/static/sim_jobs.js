@@ -82,8 +82,8 @@
   const seedRuns = (runs) => (Array.isArray(runs) ? runs : []).filter((r) => r && r.status === "done" && typeof r.id === "string" && r.fields && r.fields.data);
   function seedName(r) {
     const F = SimState.FIXED, x = r.params && r.params.ext;
-    if (!x || !x.position) return String(r.label || r.id).split(" · ")[0];
-    return x.position + " · " + SimState.levelText("ext_agent", x.agent || F.ext_agent) + " " + (x.flow_l_s != null ? x.flow_l_s : F.ext_flow_l_s);
+    if (!x || !x.position) return String(SimState.runLabel(r)).split(" \u00b7 ")[0];
+    return (SimState.nozzleText(x) || "nozzle") + " \u00b7 " + SimState.levelText("ext_agent", x.agent || F.ext_agent) + " " + (x.flow_l_s != null ? x.flow_l_s : F.ext_flow_l_s);
   }
   function seed(runs) {
     const pick = seedRuns(runs);
@@ -118,9 +118,15 @@
     if (j) { Object.assign(j, p); change(); }
   }
   const progress = (id) => { const j = jobs.find((x) => x.id === id); return !j ? 0 : j.status === "done" ? 1 : j.status === "solving" ? prog[id] || 0 : 0; };
-  // "P5" | "none", then what differs from the cached family: " · fan off · 40 kW · short burn · hatch closed · N₂ · 6 L/s · 120 s"
-  function paramText(d) {
-    const F = SimState.FIXED, x = d && d.ext, t = [x ? x.position : "none"];
+  // "(x, y, z) m · aim" | "none" (hint: a job's saved point {xyz, aim}), then what differs from the cached family: " · fan off · 40 kW · short burn · hatch closed · N₂ · 6 L/s · 120 s"
+  // the nozzle as a point, never the hidden position key: the hint, the card point (MirGoalA), else the library position's coordinates
+  function nozzleLabel(x, hint) {
+    const g = window.MirGoalA, nz = g && g.nozzle ? g.nozzle(x, hint) : hint;
+    if (nz && Array.isArray(nz.xyz)) return "(" + nz.xyz.map((v) => (+v).toFixed(2)).join(", ") + ") m \u00b7 " + (nz.aim || "auto");
+    return SimState.nozzleText(x) || "nozzle point";
+  }
+  function paramText(d, hint) {
+    const F = SimState.FIXED, x = d && d.ext, t = [x ? nozzleLabel(x, hint) : "none"];
     if (!d) return t[0];
     if (d.fan_on === false) t.push("fan off");
     if (d.hrr_kw != null && d.hrr_kw !== F.hrr_kw) t.push(d.hrr_kw + " kW");
@@ -172,7 +178,7 @@
   // ---------------------------------------------------------------- left column: form
   // The knobs the library offers (a factor with more than one level) that a setup can carry.
   const KNOBS = {
-    ext_position: { label: "Nozzle", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => Object.assign({}, d, { ext: SimState.extAt(v) }) },
+    ext_position: { label: "Nozzle", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => Object.assign({}, d, { ext: SimState.extAt(v) }) },   // read-only point (set by a card) or None
     fan_on: { label: "Fan", get: (d) => d.fan_on, set: (d, v) => Object.assign({}, d, { fan_on: !!v }) },
   };
   function knobsOf() {
@@ -198,11 +204,12 @@
         const row = document.createElement("div"); row.className = "sj-knob";
         row.innerHTML = `<span class="lab">${esc(K.label)}</span><span class="mm-chips" role="group" aria-label="${esc(K.label)}"></span>`;
         const chips = row.lastChild;
-        (SimLibrary.levels(k) || []).filter((v) => v === null || typeof v !== "object").forEach((v) => {
+        // no nozzle presets: the options are None and the current point (set by an agent card), never a list of positions
+        const lv = k === "ext_position" ? [null].concat(cur ? [cur] : []) : (SimLibrary.levels(k) || []);
+        lv.filter((v) => v === null || typeof v !== "object").forEach((v) => {
           const b = document.createElement("button");
           b.type = "button"; b.className = "mir-chip";
-          b.textContent = v === null ? "None" : k === "ext_position" ? String(v) : SimState.levelText(k, v, SimLibrary.index);
-          if (k === "ext_position" && v !== null) { const t = SimLibrary.positionLabel(v); if (t) b.title = t; }
+          b.textContent = v === null ? "None" : k === "ext_position" ? nozzleLabel(d.ext) : SimState.levelText(k, v, SimLibrary.index);
           if (o.isCached(Object.assign({}, d, K.set(d, v))) === false) b.classList.add("faded");
           b.setAttribute("aria-pressed", String(v === cur));
           b.onclick = () => o.setDevices(Object.assign({}, d, K.set(o.getDevices(), v)));
@@ -336,7 +343,7 @@
     const sections = [
       ["Scenario", [
         ["Case", IX.case === "mir_kvant1_1997" ? "Mir 1997 · Kvant-1" : IX.case],
-        ["Run", run && (run.label || run.id)],
+        ["Run", run && SimState.runLabel(run)],
         ["Atmosphere", atm && atm.label ? atm.label : P.atmosphere],
         ["O₂", fin(P.o2) ? num(P.o2 * 100, 0) + " %" : null],
         ["Pressure", fin(P.p_kpa) ? num(P.p_kpa, 1) + " kPa" : null]]],
@@ -348,12 +355,11 @@
         ["Fan flow", P.fan_on && fin(P.fan_flow_m3_s) ? num(P.fan_flow_m3_s, 3) + " m³/s" : null],
         ["Soyuz hatch", P.dm_hatch ? P.dm_hatch.charAt(0).toUpperCase() + P.dm_hatch.slice(1) : null]]],
       ["Extinguisher", X ? [
-        ["Position", X.position + (pos && pos.label ? " · " + pos.label : "")],
         ["Agent", X.agent === "CO2" ? "CO₂" : X.agent === "N2" ? "N₂" : X.agent],
         ["Flow", fin(X.flow_l_s) ? num(X.flow_l_s, 0) + " L/s" : null],
         ["Discharge", fin(X.start_s) ? num(X.start_s, 0) + "–" + num(X.start_s + (X.duration_s || 0), 0) + " s" : null],
-        ["Nozzle", xyz(X.xyz)],
-        ["Aim", X.aim]] : [["Extinguisher", "None"]]],
+        ["Nozzle", xyz(Array.isArray(X.xyz) ? X.xyz : pos && (pos.xyz_m || pos.xyz))],
+        ["Aim", X.aim || (pos && (pos.aim || pos.dir))]] : [["Extinguisher", "None"]]],
       ["Solver", [
         ["Code", solve && solve.version ? solve.version.replace(/-0-g[0-9a-f]+-release$/, "") : null],
         ["End time", fin((solve && solve.t_end_s) || P.t_end_s) ? num((solve && solve.t_end_s) || P.t_end_s, 0) + " s" : null],

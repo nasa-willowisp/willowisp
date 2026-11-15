@@ -554,10 +554,11 @@ function label(text, pos, cls) {
   el.parentElement.appendChild(d); labels.push({ d, pos, grp: cls }); return d;
 }
 label('TGK candle', jetO.clone(), bc);
-// extinguisher preset positions (display markers)
+// extinguisher preset positions (display markers). Not in the embed: the parent page treats the nozzle as a free point
+// (mir:setPosition + mir:setJet), so there are no preset spheres, P tags or picking there.
 const extMarks = new THREE.Group(); scene.add(extMarks);
 const extSph = {}, extTag = {}, extHits = [];
-if (PAR.extinguisher && PAR.extinguisher.presets) {
+if (PAR.extinguisher && PAR.extinguisher.presets && !EMBED) {
   const actId = CON.extinguisher && CON.extinguisher.position;
   const C = [mm(P.tgk_x.value), sgn * mm(P.eq_side_d.value - P.tgk_box_out.value), mm(P.tgk_z.value)];
   Object.entries(PAR.extinguisher.presets).forEach(([id, d]) => {

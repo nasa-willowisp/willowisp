@@ -11,6 +11,7 @@ Charts are drawn from the database; Claude never supplies plotted numbers.
 stream_with_tools() yields (event, data) tuples: ("delta", text), ("chart", spec), ("tests", [...]).
 """
 import json
+import sys
 import math
 import re
 
@@ -545,7 +546,7 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
     goal_tools = {}
     if goal:
         system += goal_a.guide() + goal["text"]
-        goal_tools = {t["name"]: t for t in (goal_a.propose_tool(), goal_a.LOCATE_TOOL, goal_a.EVIDENCE_TOOL)}
+        goal_tools = {t["name"]: t for t in goal_a.tools()}
         tools = tools + list(goal_tools.values())
     known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
     for _ in range(max_rounds):
@@ -590,6 +591,7 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
                                                "Send the same calls again as valid JSON (escape quotes inside strings) and write no other text."})
                     continue
                 elif u.name in goal_tools:
+                    print(f"goal_a tool {u.name} {json.dumps(args, ensure_ascii=False)[:200]}", file=sys.stderr, flush=True)
                     text, events = goal_a.run_tool(u.name, args, goal["ctx"])
                     for ev in events:
                         yield ev

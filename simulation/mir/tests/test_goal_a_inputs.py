@@ -10,15 +10,14 @@ sys.path.insert(0, os.path.join(MIR, "simulation"))
 import scenarios as SC  # noqa: E402
 
 C = SC.load()
-SPOT = {"nozzle": {"spot": "P5"}}
+SPOT = {"nozzle": {"xyz": [3.3, 0.95, -0.95], "aim": "-x"}}
 
 
 def test_schema_json_and_enums():
     sch = SC.input_schema(C)
     json.dumps(sch)
     by = {i["key"]: i for i in sch}
-    assert by["nozzle.spot"]["enum"] == ["P1", "P2", "P3", "P4", "P5", "P6"]
-    assert by["nozzle.spot"]["positions"]["P5"]["dir"] == "-x"
+    assert "nozzle.spot" not in by and "positions" not in by["nozzle.xyz"]
     assert set(by["agent"]["enum"]) == {"CO2", "N2", "He", "Ar", "SF6"}
     ag = by["agent"]["agents"]
     assert ag["CO2"]["crew_toxic"] and ag["CO2"]["molar_mass_g_mol"] == pytest.approx(44.01)
@@ -29,7 +28,7 @@ def test_schema_json_and_enums():
 
 def test_defaults():
     s = SC.normalise_inputs(C, SPOT)
-    assert s == {"nozzle": {"spot": "P5", "xyz": None, "aim": "-x"}, "agent": "CO2", "flow_l_s": 20.0,
+    assert s == {"nozzle": {"xyz": [3.3, 0.95, -0.95], "aim": "-x"}, "agent": "CO2", "flow_l_s": 20.0,
                  "start_s": 30.0, "mode": "discharge", "fan_on": True, "hatch": "open", "timing": "continuous"}
 
 
@@ -55,17 +54,12 @@ def test_flow_forms(f, v):
 
 def test_explicit_xyz():
     s = SC.normalise_inputs(C, {"nozzle": {"xyz": [2, "0.5", 0], "aim": "+y"}, "start_s": 0})
-    assert s["nozzle"] == {"spot": None, "xyz": [2.0, 0.5, 0.0], "aim": "+y"} and s["start_s"] == 0.0
-
-
-def test_preset_other_aim_kept():
-    assert SC.normalise_inputs(C, {"nozzle": {"spot": "p2", "aim": "+z"}})["nozzle"]["aim"] == "+z"
-    assert SC.normalise_inputs(C, {"nozzle": {"spot": "P2"}})["nozzle"]["aim"] == "+x"
+    assert s["nozzle"] == {"xyz": [2.0, 0.5, 0.0], "aim": "+y"} and s["start_s"] == 0.0
 
 
 @pytest.mark.parametrize("edits,frag", [
     ({"mode": "burst"}, "allowed: discharge"),
-    ({"nozzle": {"spot": "P9"}}, "allowed: P1"),
+    ({"nozzle": {"spot": "P5"}}, "no preset nozzle spots"),
     ({**SPOT, "agent": "Kr"}, "allowed: CO2"),
     ({**SPOT, "flow_l_s": 0.1}, "0.5 to 100 L/s"),
     ({**SPOT, "flow_l_s": 150}, "0.5 to 100 L/s"),
@@ -78,13 +72,12 @@ def test_preset_other_aim_kept():
     ({"nozzle": {"xyz": [0, 3, 0], "aim": "+x"}}, "-2.2 to 2.2 m"),
     ({"nozzle": {"xyz": [1, 0, 0], "aim": "up"}}, "invalid aim"),
     ({"nozzle": {"xyz": [1, 0, 0]}}, "needs nozzle.aim"),
-    ({"nozzle": {"spot": "P1", "xyz": [1, 0, 0], "aim": "+x"}}, "not both"),
-    ({"nozzle": {"aim": "+x"}}, "spot"),
+    ({"nozzle": {"aim": "+x"}}, "needs xyz"),
     ({}, "needs a nozzle"),
     ({"mode": "fan_off"}, "needs a nozzle"),
     ({**SPOT, "duration_s": 20}, "no duration"),
     ({**SPOT, "colour": 1}, "unknown input"),
-    ({"nozzle": {"spot": "P1", "speed": 3}}, "unknown nozzle field"),
+    ({"nozzle": {"xyz": [1, 0, 0], "aim": "+x", "speed": 3}}, "unknown nozzle field"),
 ])
 def test_refusals(edits, frag):
     with pytest.raises(ValueError) as e:

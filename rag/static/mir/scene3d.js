@@ -1,12 +1,12 @@
 // The Kvant-1 fire scene in three.js, shared by the Mir pages: Main's internal view, the 3D result pane, the
-// sweep spot map and the fly-in. The geometry (integer millimetres, world frame x along the module, z up) and the
-// six nozzle spots come from /static/mir/scene.json, the same data as the team's geometry view.
-//   const api = await MirScene.create(host, { onPick(id) });   api.setSelected("P2"); api.setFan(true); api.setFire(40)
-//   api.setValues({ P2: { value: .4, label: "0.40 agent at jet" } })   colours the spots by a result
-//   api.setAvailable({ P3: false })                                   fades spots the library does not have
+// sweep nozzle map and the fly-in. The geometry (integer millimetres, world frame x along the module, z up) comes from
+// /static/mir/scene.json, the same data as the team's geometry view. The nozzle is a free point, not a preset.
+//   const api = await MirScene.create(host, { onPick(id) });   api.setCustom({ xyz: [2.1, .95, -.95], aim: "+x", label: "start point" }); api.setFan(true); api.setFire(40)
+//   api.setLibraryPoints([{ xyz, aim, title }])                       small dots for existing library runs, title on hover
+//   api.setCandidates([{ id, xyz, aim, label }]); api.setSelected(id)   labelled clickable points (the sweep map)
 //   await api.loadFlow(url); api.showFrame(i); api.setSurface("temperature" | "smoke")   the viewer's .b64 iso-surfaces
 //   api.flyIn(ms)   camera from far out to the home view, for the station-exterior page
-//   api.setJet({ agent: "CO2" | "N2" | "He", flow: 2 | 6 | 20 | 60 } | null)   the jet arrow on the selected spot and the custom coordinate: length by flow, colour by agent
+//   api.setJet({ agent: "CO2" | "N2" | "He", flow: 2 | 6 | 20 | 60 } | null)   the jet arrow on the custom nozzle point: length by flow, colour by agent
 //   api.setHatch(closed)   the core-module hatch at x = -0.1 m (r 0.4 m, on the axis): open outline, or a filled disc when closed
 (function () {
   const W = (x, y, z) => new THREE.Vector3(x, z, -y);   // world (x,y,z), z up  ->  three (x,z,-y)
@@ -60,7 +60,7 @@
     });
     const grid = new THREE.GridHelper(16, 16, 0x888888, 0x888888); grid.material.transparent = true; grid.material.opacity = .18; grid.position.set(3.3, -2.0, 0); scene.add(grid);
 
-    // ---- fire jet, fan duct, P1 ring ----
+    // ---- fire jet, fan duct ----
     const jetO = W(2.7, 1.0, -0.9), jetD = W(0, -1, 0).normalize();
     const flameM = new THREE.MeshBasicMaterial({ transparent: true, opacity: .55, side: THREE.DoubleSide, depthWrite: false });
     const coreM = new THREE.MeshBasicMaterial({ transparent: true, opacity: .85, side: THREE.DoubleSide, depthWrite: false });
@@ -74,15 +74,13 @@
     placeFire();
     const duct = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(.6, .2, .4)), new THREE.LineBasicMaterial()); duct.position.copy(W(.3, 0, .5)); scene.add(duct);
     const fanArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), W(.6, 0, .5), 1.0, 0xffffff, .16, .09); scene.add(fanArrow);
-    const ringL = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([W(2.5, 1.4, -1.1), W(2.9, 1.4, -1.1), W(2.9, 1.4, -.7), W(2.5, 1.4, -.7)]), new THREE.LineBasicMaterial()); scene.add(ringL);
 
-    // ---- pick targets: nozzle spots (constant pixel size) and probes ----
-    const NOZ = DATA.nozzles, PRB = DATA.probes || {}, picks = [], labels = [];
+    // ---- pick targets: the nozzle point, candidate points, library dots and probes (constant pixel size) ----
+    const PRB = DATA.probes || {}, picks = [], labels = [];
     const sphGeo = new THREE.SphereGeometry(1, 16, 12);
     const mkLab = (txt, cls, pos) => { const d = document.createElement("div"); d.className = "ms-lab " + cls; d.textContent = txt; host.appendChild(d); const o = { d, pos }; labels.push(o); return o; };
     const addPick = (o) => { const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }); const s = new THREE.Mesh(sphGeo, mat); s.position.copy(o.pos);
       const h = new THREE.Mesh(sphGeo, new THREE.MeshBasicMaterial({ visible: false })); s.add(h); o.mesh = s; o.hit = h; o.mat = mat; scene.add(s); picks.push(o); return o; };
-    Object.keys(NOZ).forEach((k) => { const n = NOZ[k]; const o = addPick({ id: k, kind: "noz", px: 7, pos: W(n.p[0], n.p[1], n.p[2]), dir: W(n.d[0], n.d[1], n.d[2]).normalize(), n }); o.lab = mkLab(k, "", null); });
     if (opts.probes) Object.keys(PRB).forEach((k) => { const p = PRB[k]; addPick({ id: k, kind: "probe", px: 3.5, pos: W(p[0], p[1], p[2]) }); });
     if (opts.labels !== false) [["core module", W(-3.3, 0, 2.2)], ["Kvant-1", W(3.0, 0, 2.1)], ["Soyuz", W(7.9, 0, 1.3)], ["TGK fire", W(2.7, 1.5, -.6)], ["fan", W(.3, 0, .8)]].forEach((a) => mkLab(a[0], "part", a[1]));
 
@@ -93,47 +91,55 @@
     scene.add(hatchLine); scene.add(hatchFill);
     let hatchClosed = false; const hatchLab = opts.labels !== false ? mkLab("core hatch", "part", W(-.1, 0, .6)) : null;
 
-    let arrow = null, sel = null, values = {}, avail = null, fanOn = true, custom = null, customArrow = null;
-    const dyn = [];   // candidate markers from the LLM, replaced on each call
+    let arrow = null, sel = null, fanOn = true, custom = null, customArrow = null;
+    const dyn = [], libDots = [];   // candidate markers (replaced on each call) and library-run dots
     const applyTheme = () => { readTokens();
       M.hull.color.copy(T.muted); M.soyuz.color.copy(mix(T.muted, T.o2, .4)); M.panel.color.copy(mix(T.muted, T.paper, .45));
       M.tgk.color.copy(mix(T.ink, T.muted, .3)); M.cart.color.copy(mix(T.ember, T.ink, .35));
       edgeMats.forEach((m) => m.color.copy(T.muted));
       flameM.color.copy(T.ember); coreM.color.copy(T.emberSoft);
-      duct.material.color.copy(T.o2); fanArrow.setColor(T.o2); ringL.material.color.copy(T.o2); grid.material.color.copy(T.line); hatchLine.material.color.copy(T.muted);
+      duct.material.color.copy(T.o2); fanArrow.setColor(T.o2); grid.material.color.copy(T.line); hatchLine.material.color.copy(T.muted);
       recolor(); };
     const fmt = (v) => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
     function recolor() {
-      const ks = Object.keys(values); let lo = Infinity, hi = -Infinity;
-      ks.forEach((k) => { const v = values[k].value; if (typeof v === "number" && isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
       picks.forEach((o) => {
         if (o.kind === "probe") { o.mat.color.copy(T.muted); return; }
+        if (o.kind === "lib") { o.mat.color.copy(T.o2); o.mat.opacity = .75; return; }
         if (o.kind === "cand") { o.mat.color.copy(o === sel ? T.ember : T.emberSoft); o.mat.opacity = o.ok === false ? .4 : 1; o.lab.d.classList.toggle("sel", o === sel); return; }
         if (o.kind === "custom") { o.mat.color.copy(T.ember); return; }
-        const v = values[o.id]; let c = T.o2Soft.clone();
-        if (v && typeof v.value === "number" && isFinite(v.value)) { const t = hi > lo ? (v.value - lo) / (hi - lo) : 1; c = mix(T.o2Soft, T.o2, t); }
-        else if (!ks.length) c = T.o2.clone();
-        if (o === sel) c = T.ember.clone();
-        const dim = avail && avail[o.id] === false;
-        o.mat.color.copy(c); o.mat.opacity = dim ? .35 : 1;
-        o.lab.d.textContent = o.id + (v && v.label != null ? " " + v.label : "");
-        o.lab.d.classList.toggle("sel", o === sel); o.lab.d.classList.toggle("dim", !!dim);
       });
-      if (opts.onScale) opts.onScale(ks.length && isFinite(lo) ? { lo: fmt(lo), hi: fmt(hi) } : null);
+      if (opts.onScale) opts.onScale(null);
       need();
     }
-    // ---- jet arrow: length by flow, colour by agent; the selected spot and the custom coordinate share it ----
+    // ---- jet arrow: length by flow, colour by agent; the custom nozzle point and a selected candidate share it ----
     const JET_LEN = { 2: .4, 6: .7, 20: 1.0, 60: 1.3 }, JET_COL = { CO2: 0xd7b4ff, N2: 0x58b4e6, He: 0x4cc79a };
     let jet = null, customC = null;   // jet: {agent, flow} or null; customC: the last setCustom() argument
     const jetArrow = (dir, pos) => { const len = (jet && JET_LEN[jet.flow]) || .75, col = (jet && JET_COL[jet.agent]) || T.ember.getHex(), head = Math.min(.3, .18 * len / .75);
       return new THREE.ArrowHelper(dir, pos, len, col, head, head * .55); };
     const aimDir = (a) => /^[+-][xyz]$/.test(a || "") ? W(a[1] === "x" ? (a[0] === "-" ? -1 : 1) : 0, a[1] === "y" ? (a[0] === "-" ? -1 : 1) : 0, a[1] === "z" ? (a[0] === "-" ? -1 : 1) : 0) : null;
     const drawCustomArrow = () => { if (customArrow) { scene.remove(customArrow); customArrow = null; } const d = custom && customC && aimDir(customC.aim); if (d) { customArrow = jetArrow(d, custom.pos); scene.add(customArrow); } };
+    // A cabin extinguisher about 0.45 m tall: the bottle stands behind the nozzle (against the aim), the horn sits at the point
+    const extinguisher = (pos, dir) => {
+      const g = new THREE.Group();
+      const red = new THREE.MeshStandardMaterial({ color: 0xc8231b, roughness: .45, metalness: .2 });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: .6 });
+      const up = W(0, 0, 1), back = dir.clone().multiplyScalar(-1);
+      if (Math.abs(dir.dot(up)) > .9) back.copy(W(-1, 0, 0));   // aimed up or down: the bottle stands toward the hatch side
+      const base = pos.clone().add(back.clone().multiplyScalar(.16)).add(up.clone().multiplyScalar(-.3));
+      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, .34, 24), red); bottle.position.copy(base).add(up.clone().multiplyScalar(.17)); g.add(bottle);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(.06, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), red); dome.position.copy(base).add(up.clone().multiplyScalar(.34)); g.add(dome);
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(.022, .03, .07, 12), dark); head.position.copy(base).add(up.clone().multiplyScalar(.42)); g.add(head);
+      const top = head.position.clone().add(up.clone().multiplyScalar(.03));
+      const hose = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(top, top.clone().add(up.clone().multiplyScalar(.08)).add(dir.clone().multiplyScalar(.05)), pos.clone().add(back.clone().multiplyScalar(.06))), 12, .012, 8), dark); g.add(hose);
+      const horn = new THREE.Mesh(new THREE.CylinderGeometry(.035, .012, .1, 16, 1, true), dark);
+      horn.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); horn.position.copy(pos).add(dir.clone().multiplyScalar(-.01)); g.add(horn);
+      return g;
+    };
     const select = (o, fire) => {
       sel = o; if (arrow) { scene.remove(arrow); arrow = null; }
-      if (o && (o.kind === "noz" || (o.kind === "cand" && o.dir))) { arrow = o.kind === "noz" ? jetArrow(o.dir, o.pos) : new THREE.ArrowHelper(o.dir, o.pos, .75, T.ember.getHex(), .18, .1); scene.add(arrow); }
+      if (o && o.kind === "cand" && o.dir) { arrow = new THREE.ArrowHelper(o.dir, o.pos, .75, T.ember.getHex(), .18, .1); scene.add(arrow); }
       recolor();
-      if (fire && opts.onPick) opts.onPick(o ? o.id : null, o && o.n);
+      if (fire && opts.onPick) opts.onPick(o ? o.id : null);
     };
 
     // ---- orbit (minimal: drag to rotate, wheel / pinch to zoom) ----
@@ -156,12 +162,15 @@
       cvs.addEventListener("wheel", (e) => { e.preventDefault(); rad = Math.max(2.5, Math.min(40, rad * Math.exp(e.deltaY * .001))); need(); }, { passive: false });
     }
     const ray = new THREE.Raycaster(), mv = new THREE.Vector2();
+    if (opts.interactive !== false) cvs.addEventListener("pointermove", (e) => { if (Object.keys(ptrs).length || !libDots.length) return;
+      const r = cvs.getBoundingClientRect(); mv.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)); ray.setFromCamera(mv, camera);
+      const h = ray.intersectObjects(libDots.map((o) => o.hit), false)[0], o = h && libDots.find((d) => d.hit === h.object); cvs.title = o ? o.title : ""; });
     function click(e) {
       if (opts.pickable === false) return;
       const r = cvs.getBoundingClientRect(); mv.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)); ray.setFromCamera(mv, camera);
-      const hits = ray.intersectObjects(picks.map((o) => o.hit), false);
+      const hits = ray.intersectObjects(picks.filter((o) => o.kind !== "lib").map((o) => o.hit), false);
       if (!hits.length) { if (opts.onPick) opts.onPick(null); return; }
-      let best = null; hits.forEach((x) => { for (const o of picks) if (o.hit === x.object && (!best || (o.kind === "noz" && best.kind !== "noz"))) best = o; });
+      let best = null; hits.forEach((x) => { for (const o of picks) if (o.hit === x.object && !best) best = o; });
       select(best, true);
     }
 
@@ -210,7 +219,7 @@
         if (k >= 1) { const done = anim.done; anim = null; if (done) done(); } else need(); }
       place(); camera.updateMatrixWorld();
       const H = cvs.clientHeight || 1, tn = 2 * Math.tan(camera.fov * Math.PI / 360) / H, w = cvs.clientWidth;
-      picks.forEach((o) => { const d = camera.position.distanceTo(o.pos), r = o.px * tn * d; o.mesh.scale.setScalar(r); o.hit.scale.setScalar(Math.max(1, (o.kind === "noz" ? 15 : 8) / o.px)); });
+      picks.forEach((o) => { const d = camera.position.distanceTo(o.pos), r = o.px * tn * d; o.mesh.scale.setScalar(r); o.hit.scale.setScalar(Math.max(1, 8 / o.px)); });
       renderer.render(scene, camera);
       picks.forEach((o) => { if (o.lab) placeLab(o.lab, o.pos, w, H); });
       labels.forEach((l) => { if (l.pos) placeLab(l, l.pos, w, H); });
@@ -225,32 +234,39 @@
     applyTheme(); resize(); need();
 
     return {
-      setSelected: (id) => select(picks.find((o) => o.id === id) || null, false),
+      setSelected: (id) => select(picks.find((o) => o.id === id && o.kind === "cand") || null, false),
       getSelected: () => (sel ? sel.id : null),
-      // candidates: [{id, xyz, aim, ok}] in the world frame; clicking one calls onPick(id)
+      // candidates: [{id, xyz, aim, ok, label}] in the world frame; clicking one calls onPick(id)
       setCandidates: (list) => {
         dyn.forEach((o) => { scene.remove(o.mesh); o.lab.d.remove(); picks.splice(picks.indexOf(o), 1); labels.splice(labels.indexOf(o.lab), 1); if (sel === o) sel = null; });
         dyn.length = 0;
         (list || []).forEach((c) => { const d = /^[+-][xyz]$/.test(c.aim || "") ? W(...[c.aim[1] === "x" ? (c.aim[0] === "-" ? -1 : 1) : 0, c.aim[1] === "y" ? (c.aim[0] === "-" ? -1 : 1) : 0, c.aim[1] === "z" ? (c.aim[0] === "-" ? -1 : 1) : 0]) : null;
-          const o = addPick({ id: c.id, kind: "cand", px: 7.5, pos: W(c.xyz[0], c.xyz[1], c.xyz[2]), dir: d, ok: c.ok }); o.lab = mkLab(c.id, "cand", null); dyn.push(o); });
+          const o = addPick({ id: c.id, kind: "cand", px: 7.5, pos: W(c.xyz[0], c.xyz[1], c.xyz[2]), dir: d, ok: c.ok }); o.lab = mkLab(c.label != null ? c.label : c.id, "cand", null); dyn.push(o); });
         recolor();
       },
-      // the chosen explicit coordinate: a diamond-ish marker with its blow arrow
+      // library runs as small dots: [{xyz, aim, title}]; the title shows on hover
+      setLibraryPoints: (list) => {
+        libDots.forEach((o) => { scene.remove(o.mesh); picks.splice(picks.indexOf(o), 1); });
+        libDots.length = 0;
+        (list || []).forEach((c) => { const o = addPick({ id: "lib", kind: "lib", px: 3.5, pos: W(c.xyz[0], c.xyz[1], c.xyz[2]) }); o.title = c.title || ""; libDots.push(o); });
+        recolor();
+      },
+      // the nozzle: a small extinguisher model (red bottle, valve head, hose, horn along the aim) and the jet arrow; no 3D label
       setCustom: (c) => {
-        if (custom) { scene.remove(custom.mesh); custom.lab.d.remove(); picks.splice(picks.indexOf(custom), 1); labels.splice(labels.indexOf(custom.lab), 1); custom = null; }
+        if (custom) { scene.remove(custom.mesh); custom = null; }
         if (customArrow) { scene.remove(customArrow); customArrow = null; }
         customC = c || null;
         if (!c) { need(); return; }
-        custom = addPick({ id: "custom", kind: "custom", px: 9, pos: W(c.xyz[0], c.xyz[1], c.xyz[2]) }); custom.lab = mkLab(`✦ ${c.label || "nozzle"} (${c.xyz.map((v) => v.toFixed(2)).join(", ")})`, "sel", null);
+        const pos = W(c.xyz[0], c.xyz[1], c.xyz[2]), d = aimDir(c.aim) || W(1, 0, 0);
+        custom = { pos, mesh: extinguisher(pos, d) };
+        scene.add(custom.mesh);
         drawCustomArrow();
         recolor();
       },
-      // j: {agent: "CO2"|"N2"|"He"|null, flow: 2|6|20|60|null} or null; re-draws the selected spot's and the custom coordinate's arrows
+      // j: {agent: "CO2"|"N2"|"He"|null, flow: 2|6|20|60|null} or null; re-draws the arrows
       setJet: (j) => { jet = j || null; if (sel) select(sel, false); drawCustomArrow(); need(); },
       // closed: a filled disc; open: outline only. Not clipped by the cutaway
       setHatch: (closed) => { hatchClosed = !!closed; hatchFill.visible = hatchClosed; if (hatchLab) hatchLab.d.textContent = hatchClosed ? "core hatch · closed" : "core hatch"; need(); },
-      setValues: (vals) => { values = {}; if (vals) Object.keys(vals).forEach((k) => { if (NOZ[k] && vals[k]) values[k] = vals[k]; }); recolor(); },
-      setAvailable: (map) => { avail = map || null; recolor(); },
       setFan: (on) => { fanOn = !!on; fanArrow.visible = fanOn; duct.visible = true; need(); },
       setFire: (kw) => { fireKw = kw || 20; placeFire(); need(); },
       showFire: (on) => { fire.visible = !!on; need(); },
@@ -261,7 +277,7 @@
         anim = { a: { th, ph, rad, target: target.clone() }, b: h, t0: performance.now(), ms, done }; need(); },
       loadFlow, showFrame, clearFlow,
       setSurface: (s) => { FLOW.surface = s; showFrame(FLOW.frame); },
-      nozzles: NOZ, probes: PRB,
+      probes: PRB,
       refresh: () => { applyTheme(); resize(); },
       dispose: () => { if (ro) ro.disconnect(); mo.disconnect(); renderer.dispose(); labels.forEach((l) => l.d.remove()); cvs.remove(); },
     };

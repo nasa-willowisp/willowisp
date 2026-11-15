@@ -259,8 +259,21 @@
   try { linked = new URLSearchParams(location.search).has("s"); } catch (e) { /* no URL: a bare page */ }
   try { if (new URLSearchParams(location.search).has("q")) writeUrl(); } catch (e) { /* URL left as it is */ }
 
+  // The nozzle of a run's params.ext as "(x, y, z) m · aim": its own xyz, else the library position's xyz_m; "" when unknown.
+  // Preset ids (P1-P7) are never shown: a run label that starts with one gets the point instead.
+  function nozzleText(x) {
+    if (!x) return "";
+    const pos = (((window.SimLibrary && window.SimLibrary.index) || {}).positions || {})[x.position] || {};
+    const xyz = Array.isArray(x.xyz) ? x.xyz : (pos.xyz_m || pos.xyz), aim = x.aim || pos.aim || pos.dir || "auto";
+    return Array.isArray(xyz) ? "(" + xyz.map((v) => (+v).toFixed(2)).join(", ") + ") m \u00b7 " + aim : "";
+  }
+  function runLabel(run) {
+    const l = String((run && (run.label || run.id)) || ""), t = run && run.params && nozzleText(run.params.ext);
+    return t && /^P\d+\b/.test(l) ? t + l.replace(/^[^\u00b7]*/, "") : l;
+  }
+
   window.SimState = {
-    KNOBS, FIXED, get, set, on, url, linked, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
+    KNOBS, FIXED, nozzleText, runLabel, get, set, on, url, linked, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
     esc, FACTOR_NAME, levelText, OUTCOME, outcomeColor,
   };
 })();

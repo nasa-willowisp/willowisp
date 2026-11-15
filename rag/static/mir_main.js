@@ -28,7 +28,8 @@
     // its dashboard link here later. Unset, the answer links to the Lab on its main study (a.lab).
     getSettings: () => {
       const s = SimState.get(), j = openJob(), d = j ? j.devices : s.devices, ext = d.ext;
-      return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
+      const nz = ext && window.MirGoalA ? window.MirGoalA.nozzle(ext, j && j.goalA && j.goalA.point) : null;
+      return { env: "mir", ext: ext ? { position: ext.position, xyz: nz ? nz.xyz : undefined, aim: nz ? nz.aim : undefined, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
     },
     // Goal A (mir_goal_a.js): every question carries the setup as Goal A context; the answer's proposed runs show as cards
     extraBody: window.MirGoalA ? () => window.MirGoalA.extraBody() : undefined,
@@ -57,18 +58,15 @@
   const $ = (id) => document.getElementById(id);
   const head = $("runHead"), plot = $("runPlot"), solveHost = $("solveHost"), tabsEl = $("jobTabs");
   const showError = (msg) => { head.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; plot.innerHTML = ""; };
-  const titleOf = (j) => (SimJobs.paramText(j.devices) === j.name ? j.name : j.name + " \u00b7 " + SimJobs.paramText(j.devices));
+  // the setting as text: the nozzle point, never a preset id (SimJobs.paramText starts with the hidden position key)
+  const ptxt = (d, j) => (window.MirGoalA ? window.MirGoalA.paramText(d, j && j.goalA && j.goalA.point) : SimJobs.paramText(d));
+  const titleOf = (j) => (ptxt(j.devices, j) === j.name ? j.name : j.name + " \u00b7 " + ptxt(j.devices, j));
   const openJob = () => (active ? SimJobs.get(active) : null);
 
   // ---- 3D view
   viewer = SimViewer.mount($("viewer"), { q: "both" });
-  viewer.on("pick", (pos) => {
-    const s = SimState.get();
-    if (s.run) { syncViewer(); return; }                       // a run is open: the picked tag snaps back
-    if (pos !== null && !SimLibrary.positions().some((p) => p.id === pos)) { syncViewer(); return; }
-    if (window.MirGoalA) window.MirGoalA.clearPoint();          // a preset picked by hand replaces an applied card's point
-    SimState.set({ devices: Object.assign({}, s.devices, { ext: SimState.extAt(pos, s.devices.ext) }) });
-  });
+  // no nozzle presets: the viewer no longer offers markers to pick, so a pick (an older viewer build) changes nothing
+  viewer.on("pick", () => { syncViewer(); });
   // 3D and Fields follow each other's time; setTime on either side does not echo back.
   viewer.on("time", (t) => { clock = t; if (fields) fields.setTime(t); });
   function syncViewer() {
@@ -80,9 +78,9 @@
       viewer.highlight(null); viewer.setScenario(null);          // the workbench has its own 3D view
     } else {
       viewer.setScenario(null);
-      const pt = window.MirGoalA && s.devices.ext ? window.MirGoalA.point() : null;   // an applied Goal A card off every preset
-      if (pt) viewer.setPosition(Object.assign({}, pt.uvw, { aim: pt.aim }));
-      else viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
+      const nz = window.MirGoalA && s.devices.ext ? window.MirGoalA.nozzle(s.devices.ext) : null;   // the nozzle is a free point
+      if (nz) viewer.setPosition(Object.assign(window.MirGoalA.toViewer(nz.xyz), { aim: nz.aim }));
+      else viewer.highlight(null);
     }
   }
 
@@ -111,7 +109,8 @@
 
   // ---- left column: the form and the jobs
   // A setting is cached when the index holds a done run with exactly its factors (SimLibrary.cached).
-  const isCached = (devices) => SimLibrary.cached(devices);
+  // (matched by coordinates when Goal A is on the page: the nozzle is a free point, not a preset id)
+  const isCached = (devices) => (window.MirGoalA ? (SimLibrary.index ? !!window.MirGoalA.findRun(devices) : null) : SimLibrary.cached(devices));
   const form = SimJobs.mountForm(document.createElement("div"), {
     getDevices: () => SimState.get().devices,
     setDevices: (d) => SimState.set({ devices: d }),
@@ -144,7 +143,7 @@
     label(id) {
       const j = SimJobs.get(id);
       if (!j) return { name: id };
-      const p = SimJobs.paramText(j.devices);
+      const p = ptxt(j.devices, j);
       const mark = j.status === "done" ? "✓" : j.status === "missing" ? "✗" : j.status === "solving" ? Math.round(SimJobs.progress(j.id) * 100) + "%" : "⋯";
       return { name: j.name, detail: p === j.name ? "" : p, mark, status: j.status };
     },
@@ -183,7 +182,7 @@
   function contextLabel() {
     const j = openJob();
     if (j) return titleOf(j);
-    const d = SimState.get().devices, x = d.ext, t = SimJobs.paramText(d);
+    const d = SimState.get().devices, x = d.ext, t = ptxt(d);
     return x ? `${t} · ${SimState.levelText("ext_agent", x.agent)} ${x.flow_l_s} L/s` : t.replace(/^none/, "No extinguisher");
   }
   const renderContext = () => sh.refreshContext();
@@ -222,7 +221,7 @@
   }
 
   function showSolve(j, my) {
-    if (j.status === "missing" || !j.run) { SimRunCard.notSimulated(solveHost, SimJobs.paramText(j.devices)); return; }
+    if (j.status === "missing" || !j.run) { SimRunCard.notSimulated(solveHost, ptxt(j.devices, j)); return; }
     live = j.status !== "done";
     const m = mon = SimJobs.monitor(solveHost, { title: titleOf(j) });
     m.jobId = j.id;
@@ -248,9 +247,9 @@
       run = await withFields(run);
       if (control) control = await withFields(control);
       if (my !== seq || SimState.get().run !== id) return;
-      viewing = { id, label: run.label || id, ext: run.params && run.params.ext, flow: !!run.flow, run };
+      viewing = { id, label: SimState.runLabel(run), ext: run.params && run.params.ext, flow: !!run.flow, run };
       bench = SimWorkbench.mount(wbHost, { run, control, runs: (SimLibrary.index && SimLibrary.index.runs) || [], mock: SimLibrary.mock,
-        title: (SimJobs.paramText(j.devices) === j.name ? "" : j.name + " \u00b7 ") + (run.label || id) });
+        title: (ptxt(j.devices, j) === j.name ? "" : j.name + " \u00b7 ") + SimState.runLabel(run) });
       SimLayout.attachWorkbench(wbHost);
       restoreView(j.id);
       syncViewer(); renderContext();
@@ -289,11 +288,14 @@
     if (SimJobs.nameTaken(name)) { sh.setStatus(name + " is taken", "warn"); form.input.focus(); return; }
     sh.runBtn.disabled = true;
     try {
-      const pt = window.MirGoalA ? window.MirGoalA.point() : null;
-      const r = pt ? { status: "missing" } : await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
-      // a setting the library lacks (or an applied card's free nozzle point) runs as a dummy FDS job: progress, no solver
+      // a library run matches when its nozzle point is within 0.35 m, the aim is the same and every other input is equal
+      const pt = window.MirGoalA && s.devices.ext ? window.MirGoalA.nozzle(s.devices.ext) : null;
+      const hit = window.MirGoalA ? window.MirGoalA.findRun(s.devices) : null;
+      const r = window.MirGoalA ? { status: hit ? "done" : "missing", run: hit } : await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
+      // a setting the library lacks runs as a dummy FDS job: progress, no solver
       const dummy = !ok && !!window.MirGoalA;
       const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok || dummy ? "queued" : "missing" });
+      if (ok && pt) SimJobs.patch(j.id, { goalA: { point: pt } });
       if (dummy) SimJobs.patch(j.id, { dummy: true, goalA: lastCard && lastCard.devices === JSON.stringify(s.devices)
         ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi, hatch: window.MirGoalA.hatch() } : { point: pt, hatch: window.MirGoalA.hatch() } });
       form.reset();
@@ -341,7 +343,7 @@
   });
   SimState.on((s, old) => {
     if (JSON.stringify(s.devices) !== JSON.stringify(old.devices)) {
-      if (!applying && window.MirGoalA && JSON.stringify(s.devices.ext) !== JSON.stringify(old.devices.ext)) window.MirGoalA.clearPoint();
+      if (!applying && window.MirGoalA) window.MirGoalA.sync(s.devices.ext);   // another nozzle key: the card point is gone
       form.render(); renderStatus();
       if (!s.run) syncViewer();
     }
@@ -351,8 +353,9 @@
   SimLibrary.load().then(() => {
     sh.setMock(SimLibrary.mock);
     const s = SimState.get();
-    if (s.devices.ext && !SimLibrary.positions().some((p) => p.id === s.devices.ext.position)) {
-      SimState.set({ devices: Object.assign({}, s.devices, { ext: null }) });   // a position the index lacks
+    const keep = (x) => SimLibrary.positions().some((p) => p.id === x.position) || (window.MirGoalA && !!window.MirGoalA.nozzle(x));
+    if (s.devices.ext && !keep(s.devices.ext)) {
+      SimState.set({ devices: Object.assign({}, s.devices, { ext: null }) });   // a hidden key the index lacks and no card point backs
     }
     form.render(); renderStatus(); jobList.render(); renderContext();
   }, (e) => {
