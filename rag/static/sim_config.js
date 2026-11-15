@@ -1,5 +1,7 @@
-// Experiment configuration bar of the Mir sim (global SimConfig): one compact card per device along the bottom of
-// Main's centre, one chip group per factor, and one status for the whole setup ("cached ✓" / "not simulated yet").
+// Experiment configuration bar of the Mir sim (global SimConfig): the "Devices" panel along the bottom of Main's centre,
+// laid out as on /mir (rag/static/mir/main.js renderDevices), kept bare: one row per factor, a label and square level
+// buttons; a level the run library lacks is faded (the button's title says why). One status for the whole setup
+// ("cached ✓" / "not simulated yet").
 // It reads and writes the shared SimState (so the URL, the job form's Run and the 3D nozzle highlight follow it)
 // and marks which levels have a cached run (a dot) from SimLibrary.cached. Classic script; load after
 // sim_state.js and sim_library.js; styles in sim_config.css.
@@ -69,13 +71,20 @@
     discharge_start_s: { label: "Start", ext: true, get: (d) => d.ext && d.ext.start_s, set: (d, v) => withExt(d, { start_s: v }) },
   };
 
-  // The cards, left to right: what burns, the cabin around it, the extinguisher. Each card has its device tags (as on
-  // the plan's Devices panel), a name, and one factor per row, so the labels line up in one column (sim_layout.css).
-  // A list of factors in one row still shares a line.
-  const CARDS = [
-    { tag: ["FS"], name: "Fire", rows: ["hrr_kw", "burn_s"] },
-    { tag: ["V1", "H1"], name: "Cabin", rows: ["fan_on", "core_hatch", "dm_hatch"] },
-    { tag: ["EX1"], name: "Extinguisher", rows: ["ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s"], wide: true },
+  // The rows, top to bottom, as on /mir's Devices panel: the cabin, the fire, then the extinguisher (its detail rows
+  // only while there is one). The longer explanations live in the buttons' titles.
+  const AIM_TEXT = (pos) => { const p = SimLibrary.index && SimLibrary.index.positions && SimLibrary.index.positions[pos]; return p && (p.aim || p.dir) ? " · blows " + (p.aim || p.dir) : ""; };
+  const ROWS = [
+    { f: "fan_on", label: "Cabin fan" },
+    { f: "core_hatch", label: "Core hatch" },
+    { f: "hrr_kw", label: "Fire" },
+    { f: "burn_s", label: "Burn" },
+    { f: "dm_hatch", label: "Soyuz hatch" },
+    { f: "ext_position", label: "Extinguisher" },
+    { f: "coord", label: "Coordinate", ext: true },
+    { f: "ext_agent", label: "Agent", ext: true },
+    { f: "ext_flow_l_s", label: "Flow", ext: true },
+    { f: "discharge_start_s", label: "Start", ext: true },
   ];
 
   function levels(f) {
@@ -86,7 +95,7 @@
   }
 
   function chipText(f, v) {
-    if (f === "ext_position") return v === null ? "None" : String(v);
+    if (f === "ext_position") return v === null ? "none" : String(v);
     if (f === "ext_flow_l_s" || f === "discharge_start_s") return String(v);   // the unit follows the number box
     return SimState.levelText(f, v, SimLibrary.index);
   }
@@ -118,42 +127,79 @@
     let userOpen = null;   // the user's choice for the current view; null = the view's own (open on Main only)
     const isCollapsed = () => (userOpen === null ? centre.dataset.view !== "setup" : !userOpen);
 
-    function chip(f, v, d, off, pt) {
+    // one level button: pressed when it is the setting, faded when the library has no run with it (as /mir's .lv)
+    function chip(f, v, d, pt) {
       const K = FACTOR[f], on = K.get(d) === v && !(pt && f === "ext_position");
-      const hit = off || pt ? null : SimLibrary.cached(K.set(d, v));
+      const hit = pt ? null : SimLibrary.cached(K.set(d, v));
       const nopsi = f === "ext_agent" && CAT && CAT.agents[v] && !CAT.agents[v].psi;
-      return `<button type="button" class="cfg-chip${nopsi ? " nopsi" : ""}" data-f="${f}" data-v="${esc(JSON.stringify(v))}" aria-pressed="${on}" title="${esc(chipTitle(f, v) + (hit ? " · cached" : ""))}"${off ? " disabled" : ""}>${esc(chipText(f, v))}${hit ? '<i class="cfg-dot" aria-hidden="true"></i>' : ""}</button>`;
+      return `<button type="button" class="cfg-chip${hit === false ? " faded" : ""}${nopsi ? " nopsi" : ""}" data-f="${f}" data-v="${esc(JSON.stringify(v))}" aria-pressed="${on}" title="${esc(chipTitle(f, v) + (hit ? " · in the library" : hit === false ? " · no library run for this mix" : ""))}">${esc(chipText(f, v))}</button>`;
     }
-    // the applied Goal A card's nozzle point, pressed in place of its nearest preset; × goes back to that preset
-    const pointChip = (pt) => `<span class="cfg-chip cfg-pt" aria-pressed="true" title="${esc((pt.label ? pt.label + " · " : "") + "nozzle at " + xyzText(pt.xyz) + " m, blowing " + pt.aim + (pt.nearest ? " · nearest preset " + pt.nearest : "") + " · not in the run library")}">✦ ${esc(xyzText(pt.xyz))} m · ${esc(pt.aim)}<button type="button" class="cfg-pt-x" aria-label="Back to the preset${pt.nearest ? " " + esc(pt.nearest) : ""}">×</button></span>`;
-    function numBox(f, d, off) {
+    function numBox(f, d) {
       const r = range(f), v = FACTOR[f].get(d);
-      return `<input class="cfg-num" type="number" inputmode="decimal" data-f="${f}" min="${r.min}" max="${r.max}" step="any" value="${off || v == null ? "" : esc(v)}" aria-label="${esc(FACTOR[f].label)}, ${r.min}-${r.max} ${esc(r.unit)}" title="any value, ${r.min}-${r.max} ${esc(r.unit)}"${off ? " disabled" : ""}><span class="cfg-unit">${esc(r.unit)}</span>`;
+      return `<span class="cfg-numw"><input class="cfg-num" type="number" inputmode="decimal" data-f="${f}" min="${r.min}" max="${r.max}" step="any" value="${v == null ? "" : esc(v)}" aria-label="${esc(FACTOR[f].label)}, ${r.min}-${r.max} ${esc(r.unit)}" title="any value, ${r.min}-${r.max} ${esc(r.unit)}"><small>${esc(r.unit)}</small></span>`;
     }
-    function pair(f, d) {
-      const K = FACTOR[f], off = !!K.ext && !d.ext, pt = f === "ext_position" ? goalPoint(d) : null;
-      return `<span class="cfg-pair" data-f="${f}"><span class="cfg-lab">${esc(K.label)}</span><span class="cfg-chips" role="group" aria-label="${esc(K.label)}">${levels(f).map((v) => chip(f, v, d, off, pt)).join("")}${pt ? pointChip(pt) : ""}${NUMBER[f] ? numBox(f, d, off) : ""}</span></span>`;
+    // the nozzle's coordinate: the applied Goal A card's point (× back to the preset), else the preset's own; then, as on
+    // /mir, "✦ Ask the LLM for a coordinate" (MirGoalA.place): its candidates list under the row, each with Use
+    let cands = null, candSrc = "", candNote = "", asking = false, askErr = "";
+    const askBtn = () => (window.MirGoalA && window.MirGoalA.place
+      ? `<button type="button" class="cfg-ask"${asking ? " disabled" : ""}>${asking ? "✦ Thinking…" : cands ? "✦ Ask again" : "✦ Ask the LLM for a coordinate"}</button>` : "");
+    function coordCell(d) {
+      const pt = goalPoint(d);
+      if (pt) return `<span class="cfg-coord" title="${esc((pt.label ? pt.label + " · " : "") + (pt.nearest ? "matched to " + pt.nearest + " · " : "") + "not in the run library")}"><b>✦ ${esc(xyzText(pt.xyz))} m</b><span>blows ${esc(pt.aim)}</span></span>${askBtn()}<button type="button" class="cfg-pt-x">back to the preset</button>`;
+      const p = SimLibrary.index && SimLibrary.index.positions && SimLibrary.index.positions[d.ext.position], xyz = p && (p.xyz_m || p.xyz);
+      return `<span class="cfg-coord" title="${esc("preset " + d.ext.position + " · " + SimLibrary.positionLabel(d.ext.position))}">${Array.isArray(xyz) ? esc(xyzText(xyz)) + " m" : "preset " + esc(d.ext.position)}${esc(AIM_TEXT(d.ext.position))}</span>${askBtn()}`;
     }
-    const row = (r, d) => `<div class="cfg-row">${[].concat(r).map((f) => pair(f, d)).join("")}</div>`;
-    const card = (k, d) => `<div class="cfg-card${k.wide ? " wide" : ""}"><div class="cfg-ch">${[].concat(k.tag).map((t) => `<b>${esc(t)}</b>`).join("")}${esc(k.name)}</div>${k.rows.map((r) => row(r, d)).join("")}</div>`;
+    function candsHtml(d) {
+      if (askErr) return `<div class="cfg-cands"><div class="src bad">Could not get coordinates: ${esc(askErr)}</div></div>`;
+      if (!cands) return "";
+      const pt = goalPoint(d);
+      return `<div class="cfg-cands"><div class="src">${esc(candSrc)}${candNote ? " · " + esc(candNote) : ""} · frame: x along the module from the core hatch toward Soyuz, z up</div>` +
+        cands.map((c, i) => {
+          const bad = c.in_air === false, on = !!pt && xyzText(pt.xyz) === xyzText(c.xyz) && pt.aim === (c.aim || "auto");
+          const flags = (!c.checked ? `<span class="warn">not checked against the grid</span>` : bad ? `<span class="bad">✕ not in open air${c.reason ? " · " + esc(c.reason) : ""}</span>` : `<span class="ok">✓ open cabin air${c.wall_adjacent ? ", next to a wall" : ""}</span>`) +
+            (c.snapped_from ? `<span class="warn">moved from ${esc(xyzText(c.snapped_from))} to the nearest open cell</span>` : "");
+          return `<div class="cfg-cand${bad ? " bad" : ""}${on ? " on" : ""}"><span class="cid">${esc(c.id || "C" + (i + 1))}</span><span class="ct"><b>${esc(c.label || "")}</b>` +
+            `<span class="xyz">${esc(xyzText(c.xyz))} m <small>blows ${esc(c.aim || "auto")}${c.nearest_spot ? " · " + (+c.nearest_spot_m || 0).toFixed(2) + " m from /mir's " + esc(c.nearest_spot) : ""}</small></span>` +
+            `${c.why ? `<span class="why">${esc(c.why)}</span>` : ""}<span class="flags">${flags}</span></span>` +
+            `<button type="button" class="use" data-i="${i}"${bad ? " disabled" : ""}>${on ? "in use" : "Use"}</button></div>`;
+        }).join("") + "</div>";
+    }
+    function askLLM() {
+      if (asking || !window.MirGoalA) return;
+      asking = true; askErr = ""; render();
+      window.MirGoalA.place(null).then((r) => { cands = r.candidates || []; candSrc = r.source || ""; candNote = r.note || ""; },
+        (e) => { askErr = e.message || String(e); }).then(() => { asking = false; render(); });
+    }
+    function rowHtml(r, d) {
+      const K = FACTOR[r.f];
+      let v;
+      if (r.f === "coord") v = coordCell(d);
+      else {
+        const pt = r.f === "ext_position" ? goalPoint(d) : null;
+        v = (NUMBER[r.f] ? numBox(r.f, d) : "") + levels(r.f).map((x) => chip(r.f, x, d, pt)).join("");
+      }
+      return `<div class="cfg-k">${esc(r.label)}</div><div class="cfg-v" role="group" aria-label="${esc(K ? K.label : r.label)}" data-f="${r.f}">${v}</div>` +
+        (r.f === "coord" ? candsHtml(d) : "");
+    }
 
     function render() {
       const d = SimState.get().devices, c = goalPoint(d) ? false : SimLibrary.cached(d), collapsed = isCollapsed();
       el.classList.toggle("collapsed", collapsed);
       const status = c === null ? "" : c ? "cached ✓" : "not simulated yet";
       el.innerHTML = `<div class="cfg-head">
-          <span class="cfg-title">${collapsed ? esc(summary(d)) : "Setup"}</span>
-          <button type="button" class="cfg-add" disabled>+ Add device</button>
+          <span class="cfg-title">${collapsed ? esc(summary(d)) : "Devices"}</span>
           <span class="cfg-status${c ? " ok" : ""}" role="status">${esc(status)}</span>
           <button type="button" class="cfg-fold" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Expand setup" : "Collapse setup"}">${collapsed ? "▴" : "▾"}</button>
-        </div>` + (collapsed ? "" : `<div class="cfg-cards">${CARDS.map((k) =>
-          Array.isArray(k) ? `<div class="cfg-stack">${k.map((x) => card(x, d)).join("")}</div>` : card(k, d)).join("")}</div>`);
+        </div>` + (collapsed ? "" : `<div class="cfg-list">${ROWS.filter((r) => !r.ext || d.ext).map((r) => rowHtml(r, d)).join("")}</div>`);
     }
 
     el.addEventListener("click", (e) => {
       const fold = e.target.closest(".cfg-fold");
       if (fold) { userOpen = isCollapsed(); render(); return; }
       if (e.target.closest(".cfg-pt-x")) { if (window.MirGoalA) window.MirGoalA.clearPoint(); return; }
+      if (e.target.closest(".cfg-ask")) { askLLM(); return; }
+      const use = e.target.closest(".cfg-cand .use");
+      if (use) { if (!use.disabled && cands && window.MirGoalA) window.MirGoalA.usePoint(cands[+use.dataset.i]); return; }
       const b = e.target.closest("button.cfg-chip");
       if (!b || b.disabled) return;
       const f = b.dataset.f, K = FACTOR[f];

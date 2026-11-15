@@ -7,7 +7,12 @@
 //   MirGoalA.onApply(fn)            fn(card, devices, point) when a card is applied (mir_main.js sets the state and run name)
 //   MirGoalA.point()                the applied card's nozzle point {xyz, uvw, aim, label} when no sim preset matches, else null
 //   MirGoalA.clearPoint()           drop it (the user picked a preset by hand)
-//   MirGoalA.on(fn)                 fn() after the point changes (a card applied, clearPoint); returns the unsubscribe
+//   MirGoalA.on(fn)                 fn() after the point changes (a card applied, usePoint, clearPoint); returns the unsubscribe
+//   MirGoalA.place(question?)       Promise of {candidates, note, source}: the LLM's nozzle coordinates for the page's setup
+//                                   (POST /api/mir/place, as /mir's "✦ Ask the LLM for a coordinate"); each candidate is checked
+//                                   against the voxel grid there (in_air, snapped_from, wall_adjacent, nearest_spot)
+//   MirGoalA.usePoint(c)            a candidate {xyz, aim, label} becomes the nozzle: the nearest sim preset on the bar, the
+//                                   point in the 3D view (as an applied card's point)
 //   MirGoalA.hatch()                the core-module hatch, "open" | "closed": SimState devices.core_hatch (the setup bar's
 //                                   Cabin card sets it, and so does a card). Not dm_hatch, the Soyuz descent-module hatch.
 //   MirGoalA.toViewer(xyz)          FDS metres -> the v4.1 viewer's {u, v, w} (metres from the candle face centre)
@@ -79,6 +84,22 @@
   }
   const extraBody = () => ({ goal: { goal: "A", setup: goalSetup() } });
 
+  // ---------------------------------------------------------------- coordinates from the LLM (/mir's placeCandidates)
+  function place(question) {
+    const s = goalSetup();
+    if (s.nozzle) s.nozzle = { xyz: s.nozzle.xyz, aim: /^[+-][xyz]$/.test(s.nozzle.aim) ? s.nozzle.aim : "auto", label: String(s.nozzle.label || "").slice(0, 80) };
+    const body = { setup: Object.assign(s, { agent: s.agent || "CO2", flow: s.flow || 20, discharge: "continuous" }), question: question ? String(question).slice(0, 600) : null };
+    return fetch("/api/mir/place", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then((r) => (r.ok ? r.json() : r.status === 404 ? Promise.reject(new Error("coordinates need the full app (/api/mir/place)")) : r.json().then((j) => Promise.reject(new Error(j.detail || "HTTP " + r.status)), () => Promise.reject(new Error("HTTP " + r.status)))));
+  }
+  function usePoint(c) {
+    const xyz = c.xyz.map((v) => +(+v).toFixed(2)), aim = c.aim || "auto", near = nearestPreset(xyz, aim), cur = SimState.get().devices;
+    const ext = Object.assign({ agent: SimState.FIXED.ext_agent, flow_l_s: SimState.FIXED.ext_flow_l_s, start_s: SimState.FIXED.discharge_start_s }, cur.ext || {}, { position: near ? near.id : "P1" });
+    SimState.set({ devices: Object.assign({}, cur, { ext }) });   // the page drops any earlier point when ext changes ...
+    point = { xyz, uvw: toViewer(xyz), aim, label: c.label || "", nearest: near ? near.id : null, source: "LLM candidate " + (c.id || "") };
+    changed();                                                    // ... so the new point is set after it
+  }
+
   // ---------------------------------------------------------------- cards
   function kpiChips(k) {
     if (!k) return "";
@@ -145,7 +166,7 @@
   }
 
   window.MirGoalA = {
-    extraBody, renderCards, renderDummy, toViewer, nearestPreset,
+    extraBody, renderCards, renderDummy, toViewer, nearestPreset, place, usePoint,
     onApply: (fn) => { applyFn = fn; },
     point: () => point,
     hatch,
