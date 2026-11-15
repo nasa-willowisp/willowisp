@@ -169,7 +169,7 @@ _lib_cache: dict = {}     # library.py path -> (mtime_ns, module)
 
 # ---------------------------------------------------------------- case selection
 # The simulation case of the current request: "mir" (default) or "moon". Set per request by CaseMiddleware
-# from the `case` query parameter (`env=moon` is an alias when `case` is absent). Sync route handlers run in
+# from the `case` query parameter. Sync route handlers run in
 # a threadpool, which copies the context, so they see the value too.
 CASE = contextvars.ContextVar("sim_case", default="mir")
 
@@ -184,7 +184,7 @@ def _is_moon() -> bool:
 
 def _case_from_query(query_string: bytes) -> str:
     q = parse_qs(query_string.decode("latin-1"))
-    val = (q.get("case") or [None])[0] if "case" in q else (q.get("env") or [None])[0]
+    val = (q.get("case") or [None])[0]   # only `case`: ?env=moon is the Mir page's Moon-atmosphere mode, not this case
     return "moon" if (val or "").strip().lower() == "moon" else "mir"
 
 
@@ -1014,7 +1014,9 @@ def mir_viewer_flow(name: str):
             return JSONResponse({}, headers=NO_CACHE)  # built without 3-D results: empty index
         return _not_found(f"no flow file {name}")
     media = "application/json" if name.endswith(".json") else "text/plain; charset=utf-8"
-    return FileResponse(path, media_type=media, headers=FLOW_CACHE)
+    # the index changes whenever runs are added to the bundle: revalidate it, so a browser that cached an older list
+    # still finds the new runs' 3-D results (the flow files themselves keep FLOW_CACHE)
+    return FileResponse(path, media_type=media, headers=NO_CACHE if name == "index.json" else FLOW_CACHE)
 
 
 def _inside(folder: Path, name: str) -> Path | None:
@@ -1213,7 +1215,7 @@ def mount(app, page=None):
     """Add these routes to app. page(name) -> Response serves rag/static/<name>; the main server passes
     its page helper so Mir pages get the same cache-busting asset stamps as the other pages."""
     app.state.sim_page = page
-    app.add_middleware(CaseMiddleware)   # sets CASE from ?case=moon (or env=moon) for every request
+    app.add_middleware(CaseMiddleware)   # sets CASE from ?case=moon for every request
     app.include_router(router)
     from . import sim_candidates   # noqa: PLC0415  the chat answer's candidates (/api/sim/candidates); it imports this module
     app.include_router(sim_candidates.router)

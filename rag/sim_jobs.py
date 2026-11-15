@@ -845,14 +845,14 @@ class JobReq(BaseModel):
 
 
 def request_case(request: Request) -> str:
-    """"moon" or "mir": sim_routes.current_case() when it exists, else the `case` (or `env`) query parameter."""
+    """"moon" or "mir": sim_routes.current_case() when it exists, else the `case` query parameter."""
     try:
         from . import sim_routes as SR
         case = getattr(SR, "current_case", lambda: "mir")()
     except Exception:
         case = "mir"
     if case != "moon":
-        q = request.query_params.get("case") or request.query_params.get("env")
+        q = request.query_params.get("case")
         case = "moon" if q == "moon" else "mir"
     return case
 

@@ -1,6 +1,6 @@
 // Case selection of the sim lab (global SimCase). Classic script; load FIRST on every lab page (before sim_state.js).
 //
-// The page URL picks the case: ?case=moon (alias ?env=moon) is the Moon base; anything else, or nothing, is the Mir case
+// The page URL picks the case: ?case=moon is the Moon base habitat (?env=moon is something else: the Mir page's Moon-atmosphere mode); anything else, or nothing, is the Mir case
 // (Kvant-1), which behaves exactly as before: for it SimCase is a set of no-ops (url() and key() return their argument,
 // every hide.* is false, every config field is null) and window.fetch is not touched.
 //
@@ -19,12 +19,10 @@
 (function () {
   "use strict";
   var w = window;
-  var id = "mir", fromAlias = false;
+  var id = "mir";
   try {
     var p = new URLSearchParams(w.location.search);
-    var c = (p.get("case") || "").toLowerCase(), e = (p.get("env") || "").toLowerCase();
-    if (c === "moon") id = "moon";
-    else if (!c && e === "moon") { id = "moon"; fromAlias = true; }
+    if ((p.get("case") || "").toLowerCase() === "moon") id = "moon";
   } catch (err) { /* no URL: the Mir case */ }
   var moon = id === "moon";
 
@@ -66,14 +64,6 @@
       } catch (err) { /* the request goes out as it is */ }
       return raw.call(this, input, init);
     };
-  }
-  // the page URL itself keeps case=moon (an ?env=moon entry is rewritten once), so a reload or a copied link stays Moon
-  if (fromAlias) {
-    try {
-      var cur = new URL(w.location.href);
-      cur.searchParams.delete("env"); cur.searchParams.set("case", "moon");
-      w.history.replaceState(w.history.state, "", cur.pathname + cur.search + cur.hash);
-    } catch (err) { /* the alias still selects the case on reload */ }
   }
 
   var LEVELS = [

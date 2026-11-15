@@ -126,6 +126,14 @@ def test_a_run_that_puts_the_fire_out_wins():
     assert b["short"] == "B" and "put the fire out 40 s" in b["why"] and b["coolest"]["short"] == "C"
 
 
+def test_among_put_outs_the_safest_crew_air_wins_over_the_fastest():
+    runs = [{"id": i, "short": i, "agent": "CO2", "flow_l_s": q, "xyz": None, "aim": "+y",
+             "metrics": {"mean_hrr_after_discharge_kw": 1.0, "t_out_after_discharge_s": t, "core_hatch_max_co2": c, "core_hatch_min_o2": o, "core_hatch_max_temp_c": 80}}
+            for i, q, t, c, o in (("q40", 40, 36.0, 0.269, 0.1475), ("q80", 80, 12.0, 0.4456, 0.1119), ("q160", 160, 8.4, 0.6729, 0.0656))]
+    b = S.best_of(runs)
+    assert b["short"] == "q40" and "safest crew air" in b["why"] and "unsafe (CO2 26.9 %, O2 14.8 %)" in b["why"] and b["crew_unsafe"]
+
+
 def test_every_report_is_kept_and_listed():
     a = S.create(None, "m", RUNS[:1])
     b = S.create(None, "m", RUNS[:2])
@@ -140,3 +148,16 @@ def test_the_page_and_main_show_the_best_place_and_saved_reports():
     assert 'id="best"' in page and "Best place found" in page and "Heat release, all runs" in page
     m = (STATIC / "mir_main.js").read_text()
     assert '"/api/sim/reports?limit=8"' in m and "savedReports" in m
+    assert '(j.created || 0) >= visitStart' in m and '"sim-visit-start"' in m   # only the runs of this visit go into a report
+    assert "repBtn.hidden = !n" in m and "Ask the assistant first" in m and '"sim-ask-first"' in m   # ask first; the report button after a run
+
+
+def test_the_moon_base_card_opens_main_in_moon_mode():
+    start = (STATIC / "start.html").read_text()
+    # the card now enters the lunar habitat case (?case=moon, through its fly-in); the Mir page's Moon-atmosphere mode
+    # (?env=moon, asserted below) is still there, reached by URL
+    assert 'href="/mir/flyin?case=moon&amp;next=%2Fmir%2Fmain%3Fcase%3Dmoon"' in start and "coming later</span></div>\n      </article>\n      <article class=\"card custom\"" not in start
+    assert "sessionStorage.removeItem('sim-env')" in start
+    m = (STATIC / "mir_main.js").read_text()
+    assert 'q === "moon"' in m and "return { env: ENV" in m and "no Moon runs are simulated yet" in m
+    assert 'settings.env === "moon"' in (STATIC / "ask_client.js").read_text()

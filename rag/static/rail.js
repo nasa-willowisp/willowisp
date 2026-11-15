@@ -71,7 +71,7 @@ header.top, header.bar { display: none !important; }
     return `<a class="rw ${cls}${on ? " on" : ""}" href="${href}"${on ? ' aria-current="page"' : ""}><span class="ri k-${k}">${ICONS[k]}</span>
       <span class="rt"><b>${esc(title)}</b>${on ? '<span class="rw-here">You are here</span>' : `<span>${esc(sub)}</span>`}</span><span class="rg" aria-hidden="true">→</span></a>`;
   };
-  const onAnswer = path === "/ask";   // the question page; Flight data and Simulation are left off it
+  const onAnswer = path === "/ask";   // the question page (the rail lists Lab, Paper and Knowledge gaps; no Flight data or Simulation)
   const rail = document.createElement("aside");
   rail.className = "ww-rail"; rail.setAttribute("aria-label", "Willowisp");
   rail.innerHTML = `<a class="rw-mark" href="/" title="Start screen">Willowisp</a>
@@ -79,8 +79,6 @@ header.top, header.bar { display: none !important; }
     card("/lab", "lab", "Lab", onAnswer ? "Replay the tests behind this answer" : "Turn the flight tests around and watch any flame replay") +
     card("/investigations", "paper", "Paper", onAnswer ? "Read the papers it cites, page by page" : "The papers and reports, page by page") +
     card("/gaps", "gaps", "Knowledge gaps", onAnswer ? "What this answer could not cover" : "What no test has covered yet") +
-    (onAnswer ? "" : card("/explore", "flight", "Flight data", "Filter every test record yourself")) +
-    (onAnswer ? "" : card("/mir", "sim", "Simulation", "The 1997 Mir fire, rebuilt in 3D")) +
     `<div class="rw-gap"></div>` +
     (!onAnswer && last && last.q ? card(last.href || ("/ask?ask=" + encodeURIComponent(last.q) + (last.inv ? "&inv=" + encodeURIComponent(last.inv) : "")), "back", last.href ? "Back to the simulation" : "Back to your question", last.q, "back") : "") +
     card("/ask", "plus", "New question", "Start a fresh search", "new");

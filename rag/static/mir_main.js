@@ -26,8 +26,22 @@
   let lmon = null;           // the live FDS monitor on screen (SimJobs.liveMonitor), for a job with fdsJob
   let clock = null;          // run time (s) shared by the 3D playback and the Fields slider; null until one moves
 
+  // ---- the environment of this visit: the Mir cabin, or the Moon base (?env=moon from the start page's Moon Base card;
+  // ?env=mir switches back). The Moon base changes what the assistant answers for (30 % O2 at 70.3 kPa, NASA's planned
+  // lunar cabin); the 3D runs are still the Mir cabin library, which has no Moon runs yet, and the page says so.
+  const ENV_KEY = "sim-env";
+  let ENV = "mir";
+  try {
+    const q = new URLSearchParams(location.search).get("env");
+    if (q === "moon" || q === "mir") sessionStorage.setItem(ENV_KEY, q);
+    ENV = sessionStorage.getItem(ENV_KEY) === "moon" ? "moon" : "mir";
+    if (q) { const u = new URL(location.href); u.searchParams.delete("env"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
+  } catch (e) { /* the Mir cabin */ }
+  if (MOON) ENV = "mir";   // ?case=moon is the lunar habitat itself (sim_case.js): this Mir-cabin Moon mode and its note do not apply
+
   // ---- frame and centre
   const sh = SimShell.mount(document.body, {
+    envLabel: ENV === "moon" ? "Moon base · 30 % O₂ · 70.3 kPa" : null,
     runInCentre: true,   // Run, the run name and Sweep run sit in the Setup panel's footer (below), not in the left column
     onRun: () => runCurrent(),
     onRecommend: () => runRecommended(),
@@ -38,7 +52,7 @@
       const s = SimState.get(), j = openJob(), d = j ? j.devices : s.devices, ext = d.ext;
       const nz = ext && window.MirGoalA ? window.MirGoalA.nozzle(ext, j && j.goalA && j.goalA.point) : null;
       if (MOON) return { env: "moon", ext: null, fan_on: true, hrr_kw: d.hrr_kw != null ? d.hrr_kw : MOON.fixed.hrr_kw, gravity_m_s2: d.gravity_m_s2 };
-      return { env: "mir", ext: ext ? { position: ext.position, xyz: nz ? nz.xyz : undefined, aim: nz ? nz.aim : undefined, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
+      return { env: ENV, ext: ext ? { position: ext.position, xyz: nz ? nz.xyz : undefined, aim: nz ? nz.aim : undefined, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
     },
     // Goal A (mir_goal_a.js): every question carries the setup as Goal A context; the answer's proposed runs show as cards
     extraBody: window.MirGoalA ? () => window.MirGoalA.extraBody() : undefined,
@@ -47,7 +61,8 @@
     // drawn as summary, candidates, graph, DAG, answer, citations (mir_goal_a.js draws the middle three)
     pipeline: !!window.MirGoalA,
     welcome: MOON ? MOON.welcome : "Ask anything about fire safety in this module. I search NASA's PSI flight-test data and can place an extinguisher for you.",
-    examples: MOON ? MOON.examples : ["How should I design my fire extinguisher?", "How much flow does a CO2 nozzle need to put out the candle fire?"],   // both are committed demo answers (rag/demo_answers/)
+    // no example questions under the greeting (the demo questions still replay their committed answers when typed)
+    examples: MOON ? MOON.examples : undefined,
     renderFinal: window.MirGoalA ? (host, f) => window.MirGoalA.drawFinal(host, f) : undefined,
     // History drawer: this browser's runs (the jobs), each opening as a kept tab
     historyRuns: () => SimJobs.list().map((j) => ({ id: j.id, name: j.name, detail: ptxt(j.devices, j), at: j.created,
@@ -282,17 +297,58 @@
   }
   window.SimLabTabs = { open(key, acr) { const id = "lab:" + key; tabs.pin(id); goTab(id); } };
 
+  if (ENV === "moon") {   // what the Moon base mode covers, at the top of the chat
+    const n = document.createElement("div");
+    n.className = "sim-env-note";
+    n.innerHTML = `<b>Moon base</b> · answers are for 30 % O₂ at 70.3 kPa (10.2 psi), NASA's planned lunar cabin, from the PSI data.
+      The 3D runs are still the Mir cabin library (21 % O₂, 101 kPa): no Moon runs are simulated yet. <a href="/mir/main?env=mir">Switch to the Mir cabin</a>`;
+    (sh.chat || centre).prepend(n);   // the chat panel: the centre's layout shows only its own views
+  }
+
   // ---- Final report: every finished run compared with the PSI data, written by the AI (POST /api/sim/report), as a tab.
   // Every report is kept on the server (data/answer_cache/reports); the left list shows the latest ones (GET /api/sim/reports).
   const repBox = document.createElement("div");
   repBox.className = "sim-report";
-  repBox.innerHTML = `<button type="button" class="sim-report-btn" id="reportBtn"><span>★</span> Final report</button>
-    <div class="sim-report-note" id="reportNote">Your finished runs, compared with NASA PSI flight data.</div>`;
+  // the three steps of a visit: ask first (the chat glows until then), run a setting, then the Final report button appears
+  repBox.innerHTML = `<ol class="sim-steps" id="simSteps" aria-label="How to use this page">
+      <li data-s="ask"><b>1</b><span>Ask the assistant first<small>right panel · it finds the PSI evidence and places candidates in 3D</small></span></li>
+      <li data-s="run"><b>2</b><span>Run a setting<small>a candidate, or your own change in Setup</small></span></li>
+      <li data-s="report"><b>3</b><span>Final report<small>appears once you have finished a run</small></span></li></ol>
+    <button type="button" class="sim-report-btn" id="reportBtn" hidden><span>★</span> Final report</button>
+    <div class="sim-report-note" id="reportNote" hidden></div>`;
   if (!HIDE.report) (sh.root.querySelector(".sim-left") || sh.root).appendChild(repBox);
   const repBtn = repBox.querySelector("#reportBtn"), repNote = repBox.querySelector("#reportNote");
+  // the report covers the runs of this visit only: jobs created since the visit began (sessionStorage keeps the start
+  // through a reload of this tab; a new visit starts a new report), not the older runs the list still holds
+  const VISIT_KEY = "sim-visit-start";
+  let visitStart = Date.now();
+  try { const v = +sessionStorage.getItem(VISIT_KEY); if (v > 0) visitStart = v; else sessionStorage.setItem(VISIT_KEY, String(visitStart)); } catch (e) { /* this page load */ }
+  const currentRuns = () => { const seen = new Set();
+    return SimJobs.list().filter((j) => j.status === "done" && j.run && (j.created || 0) >= visitStart && !seen.has(j.run) && seen.add(j.run)).map((j) => ({ id: j.run, name: j.name })); };
+  const ASKED_KEY = "sim-visit-asked", qa = HIDE.report ? null : (sh.chat || document.getElementById("qa"));   // no ask-first steps where the report is not offered
+  let asked = false;
+  try { asked = sessionStorage.getItem(ASKED_KEY) === "1"; } catch (e) { /* this page load */ }
+  const badge = document.createElement("div");
+  badge.className = "sim-ask-badge"; badge.textContent = "Start here · ask a question first";
+  if (qa) qa.prepend(badge);
+  const repHint = () => {
+    if (!asked && qa && qa.querySelector(".mqa-q")) { asked = true; try { sessionStorage.setItem(ASKED_KEY, "1"); } catch (e) { /* memory */ } }
+    const n = currentRuns().length;
+    if (qa) qa.classList.toggle("sim-ask-first", !asked);
+    badge.hidden = asked;
+    const st = { ask: asked ? "done" : "now", run: n ? "done" : asked ? "now" : "next", report: n ? "now" : "next" };
+    repBox.querySelectorAll(".sim-steps li").forEach((li) => { li.className = st[li.dataset.s]; });
+    repBtn.hidden = !n;
+    if (repBtn.disabled) return;   // a report is being written: its note stays
+    repNote.hidden = !n;
+    repNote.className = "sim-report-note"; repNote.textContent = n ? `Covers the ${n} run${n > 1 ? "s" : ""} you finished in this visit.` : "";
+  };
+  SimJobs.on(() => repHint());
+  if (qa && window.MutationObserver) new MutationObserver(() => { if (!asked) repHint(); }).observe(qa, { childList: true, subtree: true });
+  repHint();
   repBtn.addEventListener("click", async () => {
-    const seen = new Set(), runs = SimJobs.list().filter((j) => j.status === "done" && j.run && !seen.has(j.run) && seen.add(j.run)).map((j) => ({ id: j.run, name: j.name }));
-    if (!runs.length) { repNote.textContent = "Run at least one setting first: the report needs finished runs."; repNote.className = "sim-report-note warn"; return; }
+    const runs = currentRuns();
+    if (!runs.length) { repNote.textContent = "Run at least one setting in this visit first: the report covers this visit's finished runs."; repNote.className = "sim-report-note warn"; return; }
     repBtn.disabled = true; repBtn.classList.add("busy");
     repNote.className = "sim-report-note"; repNote.textContent = `Writing the report on ${runs.length} run${runs.length > 1 ? "s" : ""}… this takes up to a minute.`;
     try {
@@ -741,14 +797,11 @@
   SimLayout.attachSetup(centre);
 
   // ---- first visit (a bare /mir/main, no ?s= or job=): a setting with no cached run moves to the first run with
-  // field data, and an empty job list is filled once with the library's runs (SimJobs.seed), the first one open
-  // (in the preview tab).
+  // field data. The library's runs are not listed as saved runs: the list holds only the runs the user starts.
   function firstVisit(idx) {
     const runs = SimJobs.seedRuns(idx && idx.runs), s = SimState.get();
     if (!runs.length) return;
     if (SimLibrary.cached(s.devices) === false) SimState.set({ devices: SimState.devicesOf(runs[0].params) });
-    const added = SimJobs.seed(runs);
-    if (added.length && active === null) openTab(added[0].id, false);
   }
 
   // ---- first view: the job in the URL, else the job of the run in the URL (a link from DoE), else Main.

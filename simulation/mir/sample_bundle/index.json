@@ -1619,7 +1619,11 @@
      ]
     ]
    },
-   "flow": null,
+   "flow": {
+    "file": "flow/flow_ext360_C2_CO2q3.b64.txt",
+    "frames": 72,
+    "bytes": 10918920
+   },
    "seed": false
   },
   {
@@ -2311,7 +2315,11 @@
      ]
     ]
    },
-   "flow": null,
+   "flow": {
+    "file": "flow/flow_ext360_C3_N2q4.b64.txt",
+    "frames": 72,
+    "bytes": 11022640
+   },
    "seed": false
   },
   {
@@ -3003,7 +3011,11 @@
      ]
     ]
    },
-   "flow": null,
+   "flow": {
+    "file": "flow/flow_ext360_C4_Heq3.b64.txt",
+    "frames": 72,
+    "bytes": 10959180
+   },
    "seed": false
   },
   {
@@ -3695,7 +3707,11 @@
      ]
     ]
    },
-   "flow": null,
+   "flow": {
+    "file": "flow/flow_ext360_C1mod_N2q15.b64.txt",
+    "frames": 72,
+    "bytes": 11425456
+   },
    "seed": false
   },
   {
@@ -4387,7 +4403,11 @@
      ]
     ]
    },
-   "flow": null,
+   "flow": {
+    "file": "flow/flow_ext360_C1_CO2q5.b64.txt",
+    "frames": 72,
+    "bytes": 11099548
+   },
    "seed": false
   },
   {
@@ -5079,7 +5099,11 @@
      ]
     ]
    },
-   "flow": null,
+   "flow": {
+    "file": "flow/flow_ext360_FS_CO2q20.b64.txt",
+    "frames": 72,
+    "bytes": 11499040
+   },
    "seed": false
   },
   {
@@ -5772,7 +5796,11 @@
      ]
     ]
    },
-   "flow": null,
+   "flow": {
+    "file": "flow/flow_ext360_FS_CO2q40.b64.txt",
+    "frames": 72,
+    "bytes": 4938268
+   },
    "seed": false
   },
   {
@@ -6465,7 +6493,11 @@
      ]
     ]
    },
-   "flow": null,
+   "flow": {
+    "file": "flow/flow_ext360_FS_CO2q80.b64.txt",
+    "frames": 72,
+    "bytes": 2913276
+   },
    "seed": false
   },
   {
@@ -7158,7 +7190,11 @@
      ]
     ]
    },
-   "flow": null,
+   "flow": {
+    "file": "flow/flow_ext360_FS_CO2q160.b64.txt",
+    "frames": 72,
+    "bytes": 2600940
+   },
    "seed": false
   }
  ]

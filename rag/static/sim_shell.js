@@ -89,7 +89,7 @@
     const title = opts.title || TITLES[location.pathname.replace(/\/+$/, "")] || "Main";
     shell.innerHTML =
       `<header class="sim-top">
-        <a class="back" href="/">&larr; Start</a><span class="sim-title">${esc(title)}</span><span class="env">${MOON ? esc(MOON.title) : "Mir 1997 &middot; Kvant-1"}</span>
+        <a class="back" href="/">&larr; Start</a><span class="sim-title">${esc(title)}</span><span class="env">${MOON ? esc(MOON.title) : "Mir 1997 &middot; Kvant-1"}</span>${opts.envLabel ? `<span class="env moon">${esc(opts.envLabel)}</span>` : ""}
         <span class="end"><span class="mir-badge mock" id="simMock" hidden>Synthetic data</span>
           <span class="sim-credit-foot">${MOON ? esc(MOON.creditFoot) : "Mir 3D model by tashtego (CC BY-NC 4.0)"}</span>
           <button class="sim-credits-btn" id="simCredits" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="simCreditsPop">Credits</button></span>

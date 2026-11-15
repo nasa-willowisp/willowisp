@@ -323,3 +323,30 @@ body:has(> .sim-shell) .sw-head .mir-kv > div + div { border-left-color: var(--l
 .sim-report-note { font: 11px/1.45 var(--mono, ui-monospace); color: var(--muted, #8a929c); }
 .sim-report-note.warn { color: var(--warn, #ffbe55); }
 .sim-shell.left-folded .sim-left > .sim-report { display: none; }
+
+/* the visit's steps at the foot of Main's left column (mir_main.js): 1 ask, 2 run, 3 Final report */
+.sim-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sim-steps li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line, #262b33);
+  font: 600 12.5px/1.35 var(--sans, system-ui); color: var(--muted, #8a929c); }
+.sim-steps li b { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 600 11.5px var(--mono, ui-monospace); border: 1px solid currentColor; }
+.sim-steps li small { display: block; font: 400 11px/1.4 var(--sans, system-ui); color: var(--muted, #8a929c); margin-top: 2px; }
+.sim-steps li.now { color: var(--ink, #eef1f4); border-color: rgba(255, 140, 60, .7); background: rgba(255, 122, 46, .08); }
+.sim-steps li.now b { color: #1a0b03; background: #ff8c3c; border-color: #ff8c3c; }
+.sim-steps li.done { color: var(--ink-2, #b8c0c9); }
+.sim-steps li.done b { color: var(--ok, #52d18a); border-color: var(--ok, #52d18a); }
+.sim-steps li.done small { display: none; }
+/* until the first question of the visit, the chat says it comes first */
+.sim-ask-badge { flex: none; align-self: center; margin: 10px 12px 0; white-space: nowrap; padding: 4px 12px; border-radius: 999px;
+  font: 600 12px var(--sans, system-ui); color: #1a0b03; background: #ff8c3c; box-shadow: 0 4px 16px -4px rgba(255, 122, 46, .8); }
+.sim-ask-badge[hidden] { display: none; }
+.sim-chat.sim-ask-first { box-shadow: 0 0 0 2px rgba(255, 140, 60, .85), 0 0 26px -4px rgba(255, 122, 46, .6); }
+.sim-chat.sim-ask-first .mqa-form { border-color: #ff8c3c; }
+@media (prefers-reduced-motion: no-preference) { .sim-chat.sim-ask-first { animation: sim-ask-glow 1.8s ease-in-out infinite alternate; } }
+@keyframes sim-ask-glow { from { box-shadow: 0 0 0 2px rgba(255, 140, 60, .55), 0 0 14px -6px rgba(255, 122, 46, .4); } to { box-shadow: 0 0 0 2px rgba(255, 140, 60, .95), 0 0 30px -2px rgba(255, 122, 46, .65); } }
+
+/* Main's Moon base mode (mir_main.js ENV): the header chip and the note above the 3D view */
+.sim-top .env.moon { color: #ffd9b8; border-color: rgba(255, 160, 90, .6); background: rgba(255, 140, 60, .1); }
+.sim-env-note { flex: none; margin: 10px 12px 0; padding: 8px 12px; border-radius: 9px; border: 1px solid rgba(255, 160, 90, .45); background: rgba(255, 140, 60, .07);
+  font: 12.5px/1.5 var(--sans, system-ui); color: var(--ink-2, #b8c0c9); }
+.sim-env-note b { color: #ffd9b8; }
+.sim-env-note a { color: #ffb36b; margin-left: 4px; white-space: nowrap; }

@@ -75,7 +75,7 @@ def test_case_var_default_and_sync_threadpool():
         assert c.get(path).json() == {"case": "mir"}
         assert c.get(path + "?case=moon").json() == {"case": "moon"}
         assert c.get(path + "?case=mars").json() == {"case": "mir"}
-        assert c.get(path + "?env=moon").json() == {"case": "moon"}
+        assert c.get(path + "?env=moon").json() == {"case": "mir"}   # env=moon is the Mir page's Moon-atmosphere mode
         assert c.get(path + "?case=mir&env=moon").json() == {"case": "mir"}
     assert sim_routes.current_case() == "mir"   # reset after the request
     assert not seen
@@ -99,7 +99,7 @@ def test_moon_library_and_run(moon_dir, client):
     run = client.get("/api/sim/run/moon_baseline?case=moon").json()
     assert run["solve"] == "/mir/solve/moon_baseline.json"
     assert client.get("/api/sim/run/moon_baseline").status_code == 404   # not a Mir run
-    assert client.get("/api/sim/run/moon_baseline?env=moon").status_code == 200
+    assert client.get("/api/sim/run/moon_baseline?case=moon").status_code == 200
 
 
 def test_moon_exact_and_not_simulated(moon_dir, client):
