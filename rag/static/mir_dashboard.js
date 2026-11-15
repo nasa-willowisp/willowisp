@@ -40,10 +40,8 @@
       .slice(0, n == null ? 3 : n);
   }
 
-  function evidenceFor(row) {
-    const e = (row.params || {}).ext || {};
-    return { flex: FLEX[e.agent] || [], bass: JET_POSITIONS.includes(e.position), saffire: true };
-  }
+  // every run shows FLEX and Saffire; BASS (a GN2 jet at the flame) only for jet-style nozzle spots
+  const wantsBass = (row) => JET_POSITIONS.includes(((row.params || {}).ext || {}).position);
 
   function byId(data) { const m = {}; for (const t of (data && data.tests) || []) m[t.id] = t; return m; }
 
@@ -86,32 +84,11 @@
     return "/mir/doe" + (s ? "?" + s : "");
   }
 
-  const API = { FLEX, JET_POSITIONS, SAFFIRE_FAN, TOWER, LAB, bestRuns, evidenceFor, flexTests, bassJetTests,
-    saffireTests, doeHref, towerFor, outcomeOf };
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
-  if (typeof document === "undefined") return;
-
-  // ---------------------------------------------------------------- page
-  const $ = (id) => document.getElementById(id);
+  // ---------------------------------------------------------------- run cards (pure: string in, HTML out)
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pct = (v, d) => (num(v) ? (v * 100).toFixed(d == null ? 1 : d) + " %" : "–");
-  const params = new URLSearchParams(location.search);
-  const env = params.get("env") === "moon" ? "moon" : "mir";
-  const question = (params.get("q") || "").trim();
   const AGENT_SUB = { CO2: "CO&#8322;", N2: "N&#8322;", He: "He" };
-  let library = { positions: {} }, mock = false;
-
-  function decodeFactors(s) {
-    if (!s) return null;
-    try {
-      let b = s.replace(/-/g, "+").replace(/_/g, "/");
-      while (b.length % 4) b += "=";
-      const f = JSON.parse(decodeURIComponent(escape(atob(b))));
-      if (!f || typeof f !== "object" || Array.isArray(f) || !Object.keys(f).length) return null;
-      for (const k of Object.keys(f)) if (!Array.isArray(f[k]) || !f[k].length) return null;
-      return f;
-    } catch (e) { return null; }
-  }
+  let library = { positions: {} };
   function posName(p) {
     const pos = library.positions && library.positions[p];
     return pos && pos.label ? p + " " + pos.label : String(p);
@@ -119,17 +96,6 @@
   function runName(r) {
     const e = r.params.ext;
     return `${esc(posName(e.position))} · ${AGENT_SUB[e.agent] || esc(e.agent)} · ${esc(e.flow_l_s)} L/s`;
-  }
-
-  function renderHead() {
-    $("db-head").innerHTML = `<div class="eyebrow">Sim + Dashboard · ${env === "moon" ? "Moon base" : "Mir cabin"}</div>` +
-      `<h1 class="title">${question ? esc(question) : "Best runs"}</h1>` +
-      `<div class="row2"><a class="mir-btn" href="${esc(doeHref(location.search))}">&larr; Sweep results</a>` +
-      (mock ? `<span class="mir-badge mock">Synthetic data</span>` : "") + `</div>`;
-  }
-  function fail(msg) {
-    renderHead();
-    $("db-msg").innerHTML = `<div class="mir-note warn"><b>${esc(msg)}</b></div>`;
   }
 
   function flexBlock(r, flex) {
@@ -171,21 +137,56 @@
     return h + `</div></div>`;
   }
 
+  // one best run: its numbers beside the evidence blocks (ev = {flex, bass, saffire}, each the Lab file or null)
+  function runHtml(r, i, ev, search) {
+    const m = r.metrics || {}, o = outcomeOf(r);
+    const badge = o in OUTCOME ? `<span class="mir-badge ${o}">${OUTCOME[o]}</span>` : `<span class="mir-badge none">–</span>`;
+    return `<section class="panel db-run"><div class="panel-h"><span class="rank">#${i + 1}</span><h2>${runName(r)}</h2>${badge}` +
+      `<a href="${esc(doeHref(search, r.id))}">Sweep results &rarr;</a></div><div class="panel-b"><div class="db-pair">` +
+      `<div class="mir-kv"><div><div class="k">Knock-down</div><div class="v">${pct(m.knockdown_pct, 0)}</div></div>` +
+      `<div><div class="k">Flame O&#8322; min</div><div class="v">${pct(m.flame_base_min_o2)}</div></div>` +
+      `<div><div class="k">Flame ${AGENT_SUB[r.params.ext.agent] || "agent"} max</div><div class="v">${pct(m.flame_base_max_agent)}</div></div>` +
+      `<div><div class="k">Fan</div><div class="v">${r.params.fan_on === false ? "Off" : "On"}</div></div></div>` +
+      `<div class="db-ev">${flexBlock(r, ev.flex)}${wantsBass(r) ? bassBlock(ev.bass) : ""}${saffireBlock(r, ev.saffire)}</div>` +
+      `</div></div></section>`;
+  }
+
+  const API = { FLEX, JET_POSITIONS, SAFFIRE_FAN, TOWER, LAB, bestRuns, wantsBass, flexTests, bassJetTests,
+    saffireTests, doeHref, towerFor, outcomeOf, runHtml };
+  if (typeof module !== "undefined" && module.exports) module.exports = API;
+  if (typeof document === "undefined") return;
+
+  // ---------------------------------------------------------------- page
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const env = params.get("env") === "moon" ? "moon" : "mir";
+  const question = (params.get("q") || "").trim();
+  let mock = false;
+
+  function decodeFactors(s) {
+    if (!s) return null;
+    try {
+      let b = s.replace(/-/g, "+").replace(/_/g, "/");
+      while (b.length % 4) b += "=";
+      const f = JSON.parse(decodeURIComponent(escape(atob(b))));
+      if (!f || typeof f !== "object" || Array.isArray(f) || !Object.keys(f).length) return null;
+      for (const k of Object.keys(f)) if (!Array.isArray(f[k]) || !f[k].length) return null;
+      return f;
+    } catch (e) { return null; }
+  }
+  function renderHead() {
+    $("db-head").innerHTML = `<div class="eyebrow">Sim + Dashboard · ${env === "moon" ? "Moon base" : "Mir cabin"}</div>` +
+      `<h1 class="title">${question ? esc(question) : "Best runs"}</h1>` +
+      `<div class="row2"><a class="mir-btn" href="${esc(doeHref(location.search))}">&larr; Sweep results</a>` +
+      (mock ? `<span class="mir-badge mock">Synthetic data</span>` : "") + `</div>`;
+  }
+  function fail(msg) {
+    renderHead();
+    $("db-msg").innerHTML = `<div class="mir-note warn"><b>${esc(msg)}</b></div>`;
+  }
+
   function renderRuns(best, ev) {
-    let h = "";
-    best.forEach((r, i) => {
-      const m = r.metrics || {}, o = outcomeOf(r), want = evidenceFor(r);
-      const badge = o in OUTCOME ? `<span class="mir-badge ${o}">${OUTCOME[o]}</span>` : `<span class="mir-badge none">–</span>`;
-      h += `<section class="panel db-run"><div class="panel-h"><span class="rank">#${i + 1}</span><h2>${runName(r)}</h2>${badge}` +
-        `<a href="${esc(doeHref(location.search, r.id))}">Sweep results &rarr;</a></div><div class="panel-b"><div class="db-pair">` +
-        `<div class="mir-kv"><div><div class="k">Knock-down</div><div class="v">${pct(m.knockdown_pct, 0)}</div></div>` +
-        `<div><div class="k">Flame O&#8322; min</div><div class="v">${pct(m.flame_base_min_o2)}</div></div>` +
-        `<div><div class="k">Flame ${AGENT_SUB[r.params.ext.agent] || "agent"} max</div><div class="v">${pct(m.flame_base_max_agent)}</div></div>` +
-        `<div><div class="k">Fan</div><div class="v">${r.params.fan_on === false ? "Off" : "On"}</div></div></div>` +
-        `<div class="db-ev">${flexBlock(r, ev.flex)}${want.bass ? bassBlock(ev.bass) : ""}${saffireBlock(r, ev.saffire)}</div>` +
-        `</div></div></section>`;
-    });
-    $("db-runs").innerHTML = h;
+    $("db-runs").innerHTML = best.map((r, i) => runHtml(r, i, ev, location.search)).join("");
   }
 
   async function getJSON(url) {

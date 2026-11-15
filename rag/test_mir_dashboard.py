@@ -95,11 +95,19 @@ def test_best_runs_are_done_extinguisher_runs_best_first():
 
 
 @need_node
-def test_jet_style_spots_get_bass_and_every_run_gets_flex_and_saffire():
+def test_every_run_shows_flex_and_saffire_and_only_jet_spots_show_bass():
     got = _node(f"""{json.dumps(ROWS)}.filter(r => r.params.ext).map(r => {{
-        const e = D.evidenceFor(r); return [r.id, !!e.bass, e.flex.length > 0, !!e.saffire]; }})""")
+        const h = D.runHtml(r, 0, {{flex, bass, saffire}}, '?f=F');
+        return [r.id, h.includes('/lab?d=psi-26#'), h.includes('/tower/PSI-69') && h.includes('/lab?d=psi-69#C04H101_20110817'),
+                h.includes('/lab?d=saffire#I-S1')]; }})""")
     assert got == [["a", False, True, True], ["b", True, True, True], ["c", True, True, True],
                    ["d", False, True, True], ["e", True, True, True]]
+
+
+@need_node
+def test_run_without_evidence_files_says_so():
+    h = _node(f"D.runHtml({json.dumps(ROWS[2])}, 0, {{}}, '')")
+    assert "FLEX data not available" in h and "BASS data not available" in h and "Saffire data not available" in h
 
 
 @need_node
@@ -133,8 +141,8 @@ def test_saffire_fan_tests_exist_in_lab_data():
 
 @need_node
 def test_links_keep_the_sweep():
-    got = _node("[D.doeHref('?env=mir&q=fire&f=eyJ4IjpbMV19&sel=b'), D.doeHref('?env=mir&f=eyJ4IjpbMV19', 'c'), "
+    got = _node("[D.doeHref('?q=fire&f=eyJ4IjpbMV19&s=SET&sel=b'), D.doeHref('?q=fire&f=eyJ4IjpbMV19&s=SET&sel=b', 'c'), "
                 "D.TOWER.flex, D.towerFor('PSI-26')]")
-    assert got[0] == "/mir/doe?env=mir&q=fire&f=eyJ4IjpbMV19"
-    assert got[1] == "/mir/doe?env=mir&f=eyJ4IjpbMV19&sel=c"
+    assert got[0] == "/mir/doe?q=fire&f=eyJ4IjpbMV19&s=SET&sel=b"
+    assert got[1] == "/mir/doe?q=fire&f=eyJ4IjpbMV19&s=SET&sel=c"
     assert got[2] == "/tower/PSI-69" and got[3] is None
