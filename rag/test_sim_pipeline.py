@@ -144,3 +144,16 @@ def test_graph_axes():
     assert P.graph_axes({"type": "flammability_map"})[0].startswith("air speed")
     assert P.graph_axes({"type": "o2_limits"}) is None
     assert P.graph_axes({"type": "conditions_3d", "axes": {"x": {"title": "O2", "unit": "%"}, "y": {"title": "CO2", "unit": "%"}}}) == ("O2, %", "CO2, %")
+
+
+def test_graph_agent_falls_back_to_the_bass_ii_map(monkeypatch):
+    import types
+    from rag import testdb
+    msgs = iter([types.SimpleNamespace(stop_reason="end_turn", content=[]), types.SimpleNamespace(stop_reason="end_turn", content=[])])
+    monkeypatch.setattr(P, "_call", lambda *a, **k: next(msgs))
+    said = []
+    spec = P.graph_agent(None, "m", testdb.connect, "Where should the extinguisher go?", [], said.append)
+    assert spec and spec["type"] == "flammability_map" and len(spec["points"]) > 50 and any("BASS-II" in m for m in said)
+    msgs2 = iter([types.SimpleNamespace(stop_reason="end_turn", content=[])] * 2)
+    monkeypatch.setattr(P, "_call", lambda *a, **k: next(msgs2))
+    assert P.graph_agent(None, "m", testdb.connect, "banana bread?", []) is None

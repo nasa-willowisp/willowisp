@@ -134,10 +134,16 @@ def graph_agent(client, model, connect, question, hits, say=lambda m: None):
     messages = [{"role": "user", "content": f"{_excerpts(hits[:6])}\n\nQuestion: {question}"}]
     spec = None
     try:
-        for _ in range(5):
+        nudged = False
+        for _ in range(6):
             msg = _call(client, model, GRAPH_SYSTEM, tools, messages, max_tokens=3000, effort="low")
             uses = [b for b in msg.content if getattr(b, "type", None) == "tool_use"]
             if msg.stop_reason != "tool_use" or not uses:
+                if spec is None and not nudged:   # it stopped without a chart: one more turn, told to draw
+                    nudged = True
+                    messages += [{"role": "assistant", "content": msg.content or [{"type": "text", "text": "(no chart)"}]},
+                                 {"role": "user", "content": "Draw the chart now: call exactly one chart tool with the best data you found."}]
+                    continue
                 break
             messages.append({"role": "assistant", "content": msg.content})
             results = []
@@ -161,9 +167,21 @@ def graph_agent(client, model, connect, question, hits, say=lambda m: None):
             messages.append({"role": "user", "content": results})
             if spec is not None and len(spec.get("points") or spec.get("tests") or spec.get("rows") or []) >= MIN_ITEMS:
                 break
+        if spec is None and question_is_on_fire(question):   # still nothing: the BASS-II air-speed map, PSI flight tests on flows
+            _, events = chat.run_tool(con, "show_flammability_map", {"title": "BASS-II: flame survival by air speed and O2"}, question)
+            spec = next((d for e, d in events if e == "chart"), None)
+            if spec:
+                say(f"Graph: drew the BASS-II air-speed map ({len(spec.get('points') or [])} tests)")
     finally:
         con.close()
     return spec
+
+
+FIRE_WORDS = re.compile(r"fire|flame|burn|combust|extingu|suppress|oxygen|o2|smoke|ignit|nozzle|co2|nitrogen|helium|candle|fan|flow", re.I)
+
+
+def question_is_on_fire(q: str) -> bool:
+    return bool(FIRE_WORDS.search(q or ""))
 
 
 # ---------------------------------------------------------------- the final agent
