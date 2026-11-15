@@ -1,8 +1,8 @@
 // Main page of the Mir simulation: the sim frame (sim_shell.js), then the centre. The left column is the case
 // tree (sim_jobs.js): a run name, the parameters the library offers, Run, and the named jobs. Run starts a job that
 // replays the run's cached FDS solve (queued, solving N%, done; "not simulated yet" for a setting the library
-// lacks, SA-3). A job opens in the centre as the solver monitor, then, once done, as the result: 3D | Fields,
-// the run card and its plot, with a "Solve log" tab to watch the solve again. Main (pinned) is the 3D setup view.
+// lacks, SA-3). A job opens in the centre as the solver monitor, then, once done, as the result: the run
+// workbench (sim_workbench.js: run card, 3D, field map with cell inspector, chart grid), with a "Solve log" tab. Main (pinned) is the 3D setup view.
 // The settings are on the configuration bar docked under the centre (sim_config.js). Built on SimState, SimLibrary,
 // SimJobs, SimConfig, SimRunCard, SimViewer and SimFields. The open job is in the URL (job=),
 // the open run in s.run.

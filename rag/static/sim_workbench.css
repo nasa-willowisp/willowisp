@@ -1,65 +1,90 @@
 /* Run workbench (sim_workbench.js): the result view of a run, in the centre column of the sim frame.
-   Built on ww.css tokens (--panel, --sunk, --line, --ink, --muted, --accent); the agent colours come from mir.css with fallbacks. */
+   Built on ww.css tokens (--panel, --sunk, --line, --ink, --muted, --accent); the agent colours come from mir.css with fallbacks.
+   Load after mir.css and sim_config.css. */
 .sw-host { display: none; }
-.sim-centre[data-view="run"] > .sw-host { display: block; flex: 1 1 0; min-height: 0; }
+.sim-centre[data-view="run"] > .sw-host { display: block; flex: 1 1 0; min-height: 0; overflow-y: auto; }
 .sim-centre[data-view="run"] > .sim-stage { display: none; }   /* the setup 3D view: the workbench brings its own */
 
-.sw { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.sw-head { flex: none; padding: 8px 12px; }
-.sw-head .sim-card { gap: 6px; }
-.sw-head .sim-card h3 { font-size: 14px; }
-.sw-head .mir-row { gap: 6px; }
-.sw-head .mir-kv > div { padding: 5px 10px; }
-.sw-head .mir-kv .v { font-size: 13.5px; margin-top: 1px; }
-.sw-head .sim-note { display: none; }
+.sw-host { container-type: inline-size; }
+.sw { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+
+/* run card header, compact: badges and title on one line, one strip of tiles */
+.sw-head { flex: none; padding: 8px 10px; }
+.sw-head .sim-card { display: flex; flex-flow: row wrap; align-items: center; gap: 6px 10px; }
+.sw-head .sim-card > .mir-row { gap: 6px; flex: none; }
+.sw-head .sim-card h3 { font-size: 13.5px; flex: 1 1 auto; min-width: 0; }
+.sw-head .mir-kv { flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.sw-head .mir-kv > div { padding: 4px 8px 5px; }
+.sw-head .mir-kv .k { font-size: 9.5px; letter-spacing: .04em; line-height: 1.3; }
+.sw-head .mir-kv .v { font-size: 13px; margin-top: 1px; }
+.sw-head .sim-note { display: none; }   /* the tracer note sits under the probe charts */
 
 /* top row: 3D | field map with inspector, side by side */
-.sw-top { flex: 1.25 1 0; min-height: 250px; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 10px; }
+.sw-top { flex: 1.45 1 0; min-height: 280px; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 8px; }
 .sw-3d, .sw-fields { min-width: 0; min-height: 0; position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
 .sw-3d { background: var(--bg); }
 .sw-fields .sf { padding: 6px 10px 8px; gap: 5px; }
 .sw-fields .sf-bar { gap: 4px 12px; }
 .sw-fields .sf-tog { gap: 3px 4px; }
-.sw-fields .sf-tog .mir-chip { padding: 1px 7px; font-size: 11.5px; }
-.sw-fields .sf-body { gap: 10px; }
-.sw-fields .sf-read { width: clamp(150px, 34%, 190px); display: flex; flex-direction: column; font-size: 11px; line-height: 1.45; border-left: 1px solid var(--line); padding-left: 8px; }
-.sw-fields .sf-rh { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 0 3px; color: var(--ink-2); font: 500 11px/1.4 var(--mono); }
-.sw-fields .sf-cell { margin: 0; }
-.sw-fields .sf-unpin { font: 500 10.5px var(--mono); color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 999px; padding: 0 7px; cursor: pointer; }
-.sw-fields .sf-rl { margin: 0; flex: 1; min-height: 0; overflow-y: auto; }
-.sw-fields .sf-row { padding: 0 4px; }
-.sw-fields .sf-row:hover { background: var(--sunk); }
-.sw-fields .sf-row.on:hover { background: var(--accent-soft); }
+.sw-fields .sf-tog .mir-chip { padding: 1px 7px; font-size: 11px; }
+.sw-fields .sf-body { gap: 10px; overflow: hidden; }
 .sw-fields .sf-time .mir-btn { padding: 1px 10px; min-width: 56px; }
 .sw-fields .sf-clock { font-size: 12px; }
 .sw-fields .sf-cbar { font-size: 10.5px; }
 .sw-msg { color: var(--muted); font-size: 13px; padding: 14px; }
 
+/* cell inspector: every value at the pinned (or hovered) cell; beside the map for the square cut, under it for the long ones */
+.sw-fields .sf-read { width: clamp(160px, 36%, 200px); display: flex; flex-direction: column; font-size: 11px; line-height: 1.4; border-left: 1px solid var(--line); padding-left: 8px; }
+.sw-fields .sf-rh { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 0 3px; color: var(--ink-2); font: 500 11px/1.4 var(--mono); }
+.sw-fields .sf-cell { margin: 0; }
+.sw-fields .sf-unpin { font: 500 10.5px var(--mono); color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 999px; padding: 0 7px; cursor: pointer; }
+.sw-fields .sf-rl { margin: 0; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.sw-fields .sf-row { padding: 0 4px; }
+.sw-fields .sf-row:hover { background: var(--sunk); }
+.sw-fields .sf-row.on:hover { background: var(--accent-soft); }
+.sw-fields .sf:not([data-plane="x"]) .sf-body { flex-direction: column; gap: 4px; }
+.sw-fields .sf:not([data-plane="x"]) .sf-map { flex: 1 1 0; min-height: 70px; }
+.sw-fields .sf:not([data-plane="x"]) .sf-read { flex: 0 1 auto; width: auto; max-height: 48%; min-height: 48px; border-left: 0; border-top: 1px solid var(--line); padding: 4px 0 0; }
+.sw-fields .sf:not([data-plane="x"]) .sf-rl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); column-gap: 10px; align-content: start; }
+
 /* chart grid: small multiples, scrolls inside the centre column */
-.sw-charts { flex: 1 1 0; min-height: 150px; overflow-y: auto; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.sw-charts { flex: 1 1 0; min-height: 170px; overflow-y: auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; }
+.sw-charts > * { flex: none; }
 .sw-charts > .sim-ysel { flex: none; }
-.sw-key { position: sticky; top: -8px; z-index: 1; margin: -8px -12px 0; padding: 6px 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center;
-  background: var(--panel); border-bottom: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.sw-key { position: sticky; top: -8px; z-index: 1; margin: -8px -10px 0; padding: 5px 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center;
+  background: var(--panel); border-bottom: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 .sw-key i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--accent); vertical-align: middle; margin-right: 5px; }
 .sw-key i.ctrl { border-top: 2px dashed var(--muted); }
 .sw-key i.oth { border-top: 1px solid var(--muted); opacity: .4; }
 .sw-key i.band { height: 8px; border: 0; background: var(--agent-soft, #10283a); outline: 1px solid var(--agent-line, #1f4a66); }
-.sw-key .sw-hint { margin-left: auto; font-size: 11px; }
-.sw-sech { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin-bottom: 6px; }
-.sw-sech h4 { margin: 0; font: 600 11px/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
-.sw-legend { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 11px; color: var(--muted); }
+.sw-key .sw-hint { margin-left: auto; font-size: 10.5px; }
+.sw-sech { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin-bottom: 4px; }
+.sw-sech h4 { margin: 0; font: 600 10.5px/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.sw-legend { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 10.5px; color: var(--muted); }
 .sw-legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
-.sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
-.sw-chart { margin: 0; min-width: 0; padding: 5px 7px 4px; background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; }
-.sw-chart figcaption { display: flex; justify-content: space-between; gap: 8px; font: 500 11px/1.4 var(--mono); }
+.sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 6px; }
+.sw-chart { margin: 0; min-width: 0; padding: 4px 6px 3px; background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; }
+.sw-chart figcaption { display: flex; justify-content: space-between; gap: 8px; font: 500 10.5px/1.35 var(--mono); }
 .sw-chart figcaption b { font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-chart figcaption span { color: var(--muted); white-space: nowrap; }
 .sw-chart svg { display: block; width: 100%; height: auto; }
-.sw-chart svg text { fill: var(--muted); font: 8.5px var(--mono); }
-.sw-chart .sw-legend { margin-top: 1px; font-size: 10px; }
-.sw-note { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.sw-chart svg text { fill: var(--muted); font: 9px var(--mono); }
+.sw-chart .sw-legend { margin-top: 1px; font-size: 9.5px; gap: 0 8px; }
+.sw-note { margin-top: 4px; font-size: 11px; color: var(--muted); }
 
-/* narrow centre: stack the top row */
-@media (max-width: 1100px) {
-  .sw-top { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, 1fr) minmax(300px, 1.3fr); }
+/* page-scroll frame (mir.css, max-width 960px): the centre has no height of its own, so give the parts one */
+@media (max-width: 960px) {
+  .sim-centre[data-view="run"] > .sw-host { flex: none; }
+  .sw { height: auto; }
+  .sw-top { flex: none; height: 400px; min-height: 0; }
+  .sw-charts { flex: none; max-height: 72vh; }
+  /* the setup 3D view (Main, no run open) keeps its height above the configuration bar */
+  .sim-centre[data-view="setup"] > .sim-stage > .mir-viewer { flex: none; height: 56vh; min-height: 320px; }
+}
+
+/* narrow centre: stack the top row, each part at a fixed usable height (the host scrolls) */
+@container (max-width: 640px) {
+  .sw { height: auto; }
+  .sw-charts { flex: none; max-height: 72vh; }
+  .sw-top { flex: none; height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: 340px 420px; }
 }
