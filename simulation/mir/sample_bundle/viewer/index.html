@@ -583,6 +583,40 @@ if (PAR.extinguisher && PAR.extinguisher.presets) {
   });
 }
 
+// Embedded views (the sim pages) do not show the P1-P7 preset spots; ?presets=1 brings them back.
+if (EMBED && new URLSearchParams(location.search).get('presets') !== '1') extMarks.visible = false;
+
+/* ---------- the agent's candidates (embed): mir:setCandidates draws an answer's proposed nozzles ---------- */
+const candMarks = new THREE.Group(); scene.add(candMarks);
+const candTags = [], CAND_COL = ['#1971c2', '#2b8a3e', '#c2255c', '#e67700', '#7048e8', '#0c8599'];
+let candList = null;
+function setCandidates(list, active) {
+  while (candMarks.children.length) candMarks.remove(candMarks.children[0]);
+  candTags.splice(0).forEach(b => { b.remove(); const i = labels.findIndex(l => l.d === b); if (i >= 0) labels.splice(i, 1); });
+  candList = Array.isArray(list) && list.length ? list : null;
+  if (!candList) return;
+  const C = [mm(P.tgk_x.value), sgn * mm(P.eq_side_d.value - P.tgk_box_out.value), mm(P.tgk_z.value)];
+  const lim = [[-4, 3], [-0.4, 3], [-1, 1.8]];
+  candList.forEach((c, n) => {
+    const uvw = [c.u, c.v, c.w].map((x, i) => Math.min(lim[i][1], Math.max(lim[i][0], +x || 0)));
+    const pos = [C[0] + uvw[0], C[1] - sgn * uvw[1], C[2] + uvw[2]];
+    let a = c.aim || 'auto', dir = [0, 0, 0];
+    if (a === 'jet') dir = [0, -sgn, 0];
+    else if (a === 'auto') { const dv = [C[0] - pos[0], C[1] - pos[1], C[2] - pos[2]], k = dv.map(Math.abs).indexOf(Math.max(...dv.map(Math.abs))); dir[k] = Math.sign(dv[k]) || 1; }
+    else dir['xyz'.indexOf(a[1])] = a[0] === '-' ? -1 : 1;
+    const on = c.id === active, col = CAND_COL[n % CAND_COL.length], p3 = W(...pos);
+    const sph = new THREE.Mesh(new THREE.SphereGeometry(on ? 0.11 : 0.08, 20, 14), new THREE.MeshBasicMaterial({ color: col }));
+    sph.position.copy(p3); candMarks.add(sph);
+    candMarks.add(new THREE.ArrowHelper(W(...dir).normalize(), p3, on ? 0.6 : 0.45, new THREE.Color(col), 0.12, 0.07));
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ptag';
+    b.textContent = c.id + (c.label ? ' · ' + c.label : '');
+    b.style.background = col; b.style.color = '#fff'; b.style.borderColor = col; if (on) b.style.outline = '2px solid ' + col;
+    b.setAttribute('aria-label', 'Candidate ' + c.id); b.setAttribute('aria-pressed', String(on));
+    b.addEventListener('click', () => { setCandidates(candList, c.id); post({ type: 'mir:pickCandidate', id: c.id }); });
+    el.parentElement.appendChild(b); labels.push({ d: b, pos: W(pos[0], pos[1], pos[2] + 0.16), grp: candMarks }); candTags.push(b);
+  });
+}
+
 /* ---------- parametric extinguisher panel ---------- */
 const GRID = (() => {
   try {
@@ -1048,8 +1082,9 @@ async function loadScenario(name) {
 /* ---------- postMessage API (embed=1 only; parent page <-> this viewer in an iframe) ----------
    parent -> viewer: mir:setScenario {id|null} | mir:highlight {position|null} | mir:setPosition {u, v, w, aim?} | mir:setQuantity {q}
                      | mir:setJet {agent, flow} (agent null: the default arrow) | mir:setCoreHatch {state: "open"|"closed"|null}
+                     | mir:setCandidates {list: [{id, u, v, w, aim?, label?}] | null, active?} (the agent's proposed nozzles; null clears them)
                      | mir:setTime {t} (seconds; shows the nearest snapshot, held until a run is loaded; no mir:time comes back)
-   viewer -> parent: mir:ready {scenarios, positions} | mir:loaded {id, frames, error?} | mir:pick {position}
+   viewer -> parent: mir:ready {scenarios, positions} | mir:loaded {id, frames, error?} | mir:pick {position} | mir:pickCandidate {id}
                      | mir:time {t} (seconds of the snapshot on screen, while playing or when the slider is moved by hand)
    Both ways only with the viewer's own origin; incoming only from window.parent, a known type and valid fields. */
 function post(msg) { if (EMBED && FRAMED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} }
@@ -1084,6 +1119,14 @@ const ON_MSG = {
   'mir:setCoreHatch': d => { if (d.state === null || d.state === 'open' || d.state === 'closed') coreHatch(d.state); },
   'mir:setQuantity': d => { if (typeof d.q === 'string') setQuantity(d.q); },
   'mir:setTime': d => { if (typeof d.t === 'number' && isFinite(d.t)) { wantT = d.t; applyTime(); } },
+  'mir:setCandidates': d => {
+    if (d.list === null) { setCandidates(null); return; }
+    if (!Array.isArray(d.list)) return;
+    const ok = d.list.filter(c => c && typeof c.id === 'string' && /^[A-Za-z0-9_-]{1,8}$/.test(c.id) && [c.u, c.v, c.w].every(x => typeof x === 'number' && isFinite(x))
+      && (c.aim === undefined || AIMS.includes(c.aim))).slice(0, 8)
+      .map(c => ({ id: c.id, u: c.u, v: c.v, w: c.w, aim: c.aim || 'auto', label: typeof c.label === 'string' ? c.label.slice(0, 40) : '' }));
+    setCandidates(ok, typeof d.active === 'string' ? d.active : null);
+  },
 };
 // The core-module hatch (x = -0.1 m, r 0.4 m, on the axis), shown only when the parent sets it: an outline when open,
 // a filled disc when closed. Not part of the geometry; the Goal A runs close it with an FDS obstruction.
