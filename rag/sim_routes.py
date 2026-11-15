@@ -36,12 +36,12 @@ Routes
   POST /api/sim/sweep              {"factors": {"ext_agent": ["CO2","N2"], "ext_flow_l_s": [2,20], ...}}
                                    -> {"rows", "missing" (first 200), "missing_count", "columns"};
                                    400 if the level counts multiply to more than 2048
-  POST /api/sim/recommend          {"question": str, "settings": {env, fan_on, hrr_kw, ext}}
-                                   -> {"source": "claude"|"rules", "rationale", "factors",
-                                       "evidence": [{"psi","text"}], "note"}
-  GET  /api/sim/viewer             {"built": bool, "scenarios": [ids]} (no-cache): ids = keys of
-                                   the viewer's flow/index.json that pass the id rule and have a
-                                   truthy value, sorted; [] when that index is missing or bad
+  POST /api/sim/recommend          {"question"?: str, "settings"?: {devices: {fan_on, ext}} or
+                                   {env, fan_on, hrr_kw, ext}}
+                                   -> {"source": "claude"|"rules", "rationale",
+                                       "factors" (the knobs to vary: ext_position, "none" = no
+                                       extinguisher), "fixed" (every other factor, pinned),
+                                       "evidence": [{"psi","text","href"}], "note"}
   GET  /mir/viewer                 307 -> /mir/viewer/ (query string kept)
   GET  /mir/viewer/                the viewer, from the first dir holding index.html:
                                    <dir>/viewer/, simulation/mir/geometry_v41/viewer/dist/ (v4.1,
@@ -378,6 +378,38 @@ def sim_exact_run(body=Body(...)):
     return SimJSON(result, headers=_mock_headers(mock))
 
 
+EXT_ONLY = ("ext_agent", "ext_flow_l_s", "discharge_start_s")
+
+
+def _sweep_with_none(lib, index: dict, factors: dict) -> dict:
+    """lib.sweep, except that the no-extinguisher level of ext_position ignores the agent, flow and
+    discharge factors (a run with no extinguisher has none of them). Without that, pinning the
+    agent would drop the control run from a nozzle sweep that includes "none". That level is the
+    control run (group "control") when the index has one, not the plain fire scenarios."""
+    pos = factors.get("ext_position") or []
+    if None not in pos or not any(f in factors for f in EXT_ONLY):
+        return lib.sweep(index, factors)
+    no_ext = {f: v for f, v in factors.items() if f not in EXT_ONLY}
+    no_ext["ext_position"] = [None]
+    none_part = lib.sweep(index, no_ext)
+    controls = {r.get("id") for r in index.get("runs", []) if r.get("group") == "control"}
+    if any(r.get("id") in controls for r in none_part.get("rows") or []):
+        none_part = dict(none_part, rows=[r for r in none_part["rows"] if r.get("id") in controls])
+    parts = [none_part]
+    with_ext = [p for p in pos if p is not None]
+    if with_ext:
+        part = lib.sweep(index, dict(factors, ext_position=with_ext))
+        parts = parts + [part] if pos[0] is None else [part] + parts
+    rows, seen, missing = [], set(), []
+    for part in parts:
+        for r in part.get("rows") or []:
+            if r.get("id") not in seen:
+                seen.add(r.get("id"))
+                rows.append(r)
+        missing += part.get("missing") or []
+    return dict(parts[0], rows=rows, missing=missing)
+
+
 @router.post("/api/sim/sweep")
 def sim_sweep(body=Body(...)):
     if not isinstance(body, dict) or not isinstance(body.get("factors"), dict):
@@ -405,7 +437,7 @@ def sim_sweep(body=Body(...)):
         _bad(f"sweep has {combos} level combinations; at most {MAX_SWEEP_COMBOS}")
     lib = _require_library()
     try:
-        result = lib.sweep(index, factors)
+        result = _sweep_with_none(lib, index, factors)
     except (ValueError, KeyError, TypeError) as e:
         _bad(f"sweep rejected by the library: {e}")
     missing = result.get("missing") or []
@@ -417,18 +449,22 @@ def sim_sweep(body=Body(...)):
 
 SWEEP_FACTORS = ("atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent",
                  "ext_flow_l_s", "discharge_start_s")
+# SA-4: only the nozzle position is a knob for now. Every other factor is pinned to the current
+# setting, with these values when the setting does not give one. Adding a knob later = moving a
+# factor from FIXED_DEFAULTS to RECOMMEND_KNOBS (its levels come from the index).
+RECOMMEND_KNOBS = ("ext_position",)
+FIXED_DEFAULTS = {"atmosphere": "cabin", "fan_on": True, "hrr_kw": 20, "ext_agent": "CO2",
+                  "ext_flow_l_s": 20, "discharge_start_s": 60}
 _rec_lock = threading.Lock()
 _rec_hits: dict[str, deque] = defaultdict(deque)
 _NO = object()
 
-EV_FLEX = {"psi": "PSI-69", "text": "FLEX tests: nitrogen is the most robust diluent per mole needed, "
+EV_FLEX = {"psi": "PSI-69", "href": "/lab?d=psi-69",
+           "text": "FLEX tests: nitrogen is the most robust diluent per mole needed, "
            "CO2 is the strongest per mole, helium the strongest per kg."}
-EV_BASS = {"psi": "PSI-26", "text": "BASS tests with an N2 jet: 18 tests, only 2 put the flame out "
-           "and 1 only partly, so a gas jet alone does not reliably end the fire."}
-EV_REACH = {"psi": "Stage-1 transport", "text": "Share of agent reaching the candle jet: P2 0.40, P5 0.36, "
-            "P1 0.24, P3 0.06, P4 0, P6 0. P6 floods the crew corridor instead."}
-EV_GATE = {"psi": "Stage-2 fire runs", "text": "CO2 at P1, 20 L/s knocks the fire from 20 kW to 1.8 kW, "
-           "but the 480 C candle jet re-lights it about 30 s later, as Mir's crew saw."}
+EV_BASS = {"psi": "PSI-26", "href": "/lab?d=psi-26",
+           "text": "BASS tests with an N2 jet: 18 tests, only 2 put the flame out "
+           "and 1 only partly, so where and how the jet meets the flame decides the outcome."}
 
 
 def _client_ip(request: Request) -> str:
@@ -458,23 +494,49 @@ def _allow_claude(ip: str) -> bool:
 
 
 def _factor_levels(index: dict) -> dict:
-    """Sweepable levels per factor from the index (the 'none' level of ext_position removed)."""
+    """Levels of each knob from the index; the no-extinguisher level of ext_position is "none"."""
     out = {}
-    for f in SWEEP_FACTORS:
-        lv = [v for v in (index.get("factors", {}).get(f) or []) if v is not None]
+    for f in RECOMMEND_KNOBS:
+        lv = list(index.get("factors", {}).get(f) or [])
+        if f == "ext_position":
+            if not lv:
+                lv = [None] + sorted(index.get("positions", {}))
+            lv = ["none" if v is None else v for v in lv if v is None or isinstance(v, str)]
+            lv.sort(key=lambda v: v != "none")
         if lv:
             out[f] = lv
     return out
 
 
 def _canon_settings(settings) -> dict:
+    """{env, fan_on, hrr_kw, ext} from either the Main page's {devices: {fan_on, ext}} state or
+    the older flat shape."""
     s = settings if isinstance(settings, dict) else {}
+    if isinstance(s.get("devices"), dict):
+        s = dict(s, **s["devices"])
     ext = s.get("ext") if isinstance(s.get("ext"), dict) else None
     hrr = s.get("hrr_kw")
     return {"env": "moon" if s.get("env") == "moon" else "mir",
             "fan_on": s.get("fan_on") is not False,
-            "hrr_kw": hrr if isinstance(hrr, (int, float)) and not isinstance(hrr, bool) else 20,
+            "hrr_kw": hrr if _is_num(hrr) else FIXED_DEFAULTS["hrr_kw"],
             "ext": ext}
+
+
+def _is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
+
+
+def _fixed(settings: dict) -> dict:
+    """Every factor that is not a knob, pinned to the current setting (SA-4 defaults otherwise)."""
+    ext = settings["ext"] or {}
+    agent = ext.get("agent")
+    cur = {"atmosphere": "moon" if settings["env"] == "moon" else "cabin",
+           "fan_on": settings["fan_on"], "hrr_kw": settings["hrr_kw"],
+           "ext_agent": agent if isinstance(agent, str) and agent.strip() else None,
+           "ext_flow_l_s": ext.get("flow_l_s") if _is_num(ext.get("flow_l_s")) else None,
+           "discharge_start_s": ext.get("start_s") if _is_num(ext.get("start_s")) else None}
+    return {f: (cur[f] if cur[f] is not None else d) for f, d in FIXED_DEFAULTS.items()
+            if f not in RECOMMEND_KNOBS}
 
 
 def _level_match(levels: list, v):
@@ -503,47 +565,17 @@ def _fit_budget(factors: dict) -> dict:
 
 
 def _rules_sweep(question: str, settings: dict, levels: dict) -> tuple[dict, str, list]:
-    """Deterministic fallback: (factors, rationale, evidence)."""
-    q = question.lower()
-    ext = settings["ext"] or {}
-    pos = ext.get("position") or "P2"
+    """Deterministic fallback: (factors, rationale, evidence). With the nozzle as the only knob,
+    every question gets the position sweep."""
+    factors = {"ext_position": levels.get("ext_position", [])}
+    why = ("Try the nozzle at every position, and once with no extinguisher, with the same gas, "
+           "flow and fire. Where the jet meets the flame decides how much agent reaches it.")
+    return _fit_budget({f: v for f, v in factors.items() if v}), why, [EV_BASS, EV_FLEX]
 
-    def has(*words):
-        return any(re.search(r"\b" + w, q) for w in words)
 
-    if has("agent", "gas", "co2", "n2", "nitrogen", "helium", r"he\b", "carbon"):
-        factors = {"ext_agent": levels.get("ext_agent", []), "ext_flow_l_s": levels.get("ext_flow_l_s", [])}
-        factors["ext_position"] = [pos] if pos in levels.get("ext_position", []) else levels.get("ext_position", [])[:1]
-        why = (f"Compare the gases (CO2, N2, helium) at several flow rates, all discharged at {pos}. "
-               "This shows which gas knocks the fire down hardest and whether it stays down.")
-        ev = [EV_FLEX, EV_GATE]
-    elif has("position", "where", "place", "nozzle", "location", "spot"):
-        factors = {"ext_position": levels.get("ext_position", [])}
-        why = ("Try the extinguisher at each position with the same gas and flow. "
-               "Where the nozzle sits decides how much agent reaches the candle jet.")
-        ev = [EV_REACH, EV_GATE]
-    elif has("fan", "vent", "ventilation", "airflow"):
-        factors = {"fan_on": levels.get("fan_on", [])}
-        why = "Run with the cabin fan on and off to see how ventilation carries the agent and the smoke."
-        ev = [EV_REACH, EV_BASS]
-    elif has("moon", "lunar"):
-        factors = {"atmosphere": levels.get("atmosphere", [])}
-        why = "Run the same fire and discharge in the Mir cabin and in the Moon Base atmosphere (more oxygen, lower pressure)."
-        ev = [EV_FLEX, EV_BASS]
-    elif has("late", "timing", "delay"):
-        factors = {"discharge_start_s": levels.get("discharge_start_s", [])}
-        why = "Start the discharge at different times to see how the growing fire changes the outcome."
-        ev = [EV_GATE, EV_FLEX]
-    else:
-        factors = {"ext_position": levels.get("ext_position", [])}
-        why = ("Try the extinguisher at each position with the same gas and flow. "
-               "Position changes the result more than the other settings.")
-        ev = [EV_REACH, EV_GATE]
-    factors = {f: v for f, v in factors.items() if v}
-    if not settings["ext"] and "ext_position" not in factors and factors and "ext_position" in levels:
-        # a discharge sweep needs a position even when the current settings have no extinguisher
-        factors["ext_position"] = [pos] if pos in levels["ext_position"] else levels["ext_position"][:1]
-    return _fit_budget(factors), why, ev
+def _evidence_href(psi: str) -> str:
+    m = re.fullmatch(r"PSI-(\d{1,3})", psi.strip(), re.I)
+    return f"/lab?d=psi-{m.group(1)}" if m else ""
 
 
 def _validate_claude(out, levels: dict) -> tuple[dict, str, list]:
@@ -574,27 +606,28 @@ def _validate_claude(out, levels: dict) -> tuple[dict, str, list]:
     evs = out.get("evidence")
     for e in (evs if isinstance(evs, list) else [])[:3]:
         if isinstance(e, dict) and isinstance(e.get("psi"), str) and isinstance(e.get("text"), str):
-            evidence.append({"psi": e["psi"].strip()[:40], "text": " ".join(e["text"].split())[:300]})
+            psi = e["psi"].strip()[:40]
+            evidence.append({"psi": psi, "href": _evidence_href(psi),
+                             "text": " ".join(e["text"].split())[:300]})
     return factors, rationale, evidence
 
 
-def _claude_system(index: dict, levels: dict) -> str:
+def _claude_system(index: dict, levels: dict, fixed: dict) -> str:
     pos = "\n".join(f"  {k}: {v.get('label', k)} - {v.get('about', '')}"
                     for k, v in sorted(index.get("positions", {}).items()))
     done = [r.get("id") for r in index.get("runs", []) if r.get("status") == "done"][:60]
     lv = "\n".join(f"  {f}: {json.dumps(v)}" for f, v in levels.items())
+    pinned = ", ".join(f"{f}={json.dumps(v)}" for f, v in fixed.items())
     return (
         "You plan a small design-of-experiments sweep for a fire simulation of the 1997 Mir Kvant-1 "
-        "oxygen-candle fire. Call propose_sweep with the factors worth varying and their levels. "
-        f"Use at most 3 factors and at most {MAX_RECOMMEND_RUNS} runs in total (product of level counts). "
-        "Every factor you do not list is held at the user's current setting. Use only the levels below.\n\n"
+        "oxygen-candle fire. Call propose_sweep with the levels worth running. "
+        f"Use at most {MAX_RECOMMEND_RUNS} runs in total (product of level counts). "
+        "Only the factors below can vary; \"none\" means no extinguisher (the control). "
+        f"Every other factor is pinned: {pinned}. Use only the levels below.\n\n"
         f"Factors and levels:\n{lv}\n\nExtinguisher positions:\n{pos}\n\n"
         f"Runs already computed (the rest are not computed yet): {', '.join(map(str, done)) or 'none'}\n\n"
         "Findings so far:\n"
-        "- Stage 1 transport, share of agent reaching the candle jet: P2 0.40, P5 0.36, P1 0.24, P3 0.06, "
-        "P4 0, P6 0. P6 floods the crew corridor.\n"
-        "- Gate run: CO2 at P1, 20 L/s knocks a 20 kW fire to 1.8 kW, then the 480 C candle jet re-lights it "
-        "about 30 s later (the oxygen candle keeps feeding the flame).\n"
+        "- The oxygen candle's hot jet re-lights a flame that a short CO2 burst knocks down.\n"
         "- FLEX (PSI-69) diluent limits: N2 is the most robust per mole needed, CO2 the strongest per mole, "
         "helium the strongest per kg.\n"
         "- BASS (PSI-26) N2-jet tests: 18 tests, 2 extinguished, 1 partial.\n\n"
@@ -623,19 +656,16 @@ def _claude_tool(levels: dict) -> dict:
     }
 
 
-def _ask_claude(question: str, settings: dict, index: dict, levels: dict):
+def _ask_claude(question: str, settings: dict, index: dict, levels: dict, fixed: dict):
     """Raw tool input from Claude. anthropic is imported here so the module import stays light."""
     import anthropic   # noqa: PLC0415
     client = anthropic.Anthropic(timeout=RECOMMEND_TIMEOUT_S, max_retries=0)
     ext = settings["ext"]
-    cur = (f"environment {settings['env']}, fan {'on' if settings['fan_on'] else 'off'}, "
-           f"fire {settings['hrr_kw']} kW, "
-           + (f"extinguisher {ext.get('position')} {ext.get('agent')} {ext.get('flow_l_s')} L/s "
-              f"at {ext.get('start_s')} s" if ext else "no extinguisher"))
+    cur = f"extinguisher at {ext.get('position')}" if ext and ext.get("position") else "no extinguisher"
     msg = client.messages.create(
-        model=RECOMMEND_MODEL, max_tokens=1024, system=_claude_system(index, levels),
+        model=RECOMMEND_MODEL, max_tokens=1024, system=_claude_system(index, levels, fixed),
         tools=[_claude_tool(levels)], tool_choice={"type": "tool", "name": "propose_sweep"},
-        messages=[{"role": "user", "content": f"Question: {question}\nCurrent settings: {cur}"}])
+        messages=[{"role": "user", "content": f"Question: {question or '(none)'}\nCurrent setting: {cur}"}])
     for block in msg.content:
         if getattr(block, "type", None) == "tool_use" and getattr(block, "name", "") == "propose_sweep":
             return block.input
@@ -646,13 +676,16 @@ def _ask_claude(question: str, settings: dict, index: dict, levels: dict):
 def sim_recommend(request: Request, body=Body(...)):
     if not isinstance(body, dict):
         _bad('body must be {"question": str, "settings": {...}}')
-    question = body.get("question")
-    if not isinstance(question, str) or not (1 <= len(question.strip()) <= 2000):
-        _bad("question must be a string of 1 to 2000 characters")
+    question = body.get("question", "")
+    if question is None:
+        question = ""
+    if not isinstance(question, str) or len(question.strip()) > 2000:
+        _bad("question must be a string of at most 2000 characters")
     question = question.strip()
     if body.get("settings") is not None and not isinstance(body["settings"], dict):
         _bad("settings must be an object")
     settings = _canon_settings(body.get("settings"))
+    fixed = _fixed(settings)
     index, mock = load_index()
     levels = _factor_levels(index)
     if not levels:
@@ -665,14 +698,15 @@ def sim_recommend(request: Request, body=Body(...)):
     else:
         try:
             factors, rationale, evidence = _validate_claude(
-                _ask_claude(question, settings, index, levels), levels)
+                _ask_claude(question, settings, index, levels, fixed), levels)
             return SimJSON({"source": "claude", "rationale": rationale, "factors": factors,
-                            "evidence": evidence or [EV_GATE], "note": ""}, headers=_mock_headers(mock))
+                            "fixed": fixed, "evidence": evidence or [EV_BASS], "note": ""},
+                           headers=_mock_headers(mock))
         except Exception as e:   # no package, timeout, API error or an unusable answer: use the rules
             log.warning("recommend: Claude unavailable, using rules: %s: %s", type(e).__name__, e)
             note = "Suggested by built-in rules (Claude could not be used just now)."
     factors, rationale, evidence = _rules_sweep(question, settings, levels)
-    return SimJSON({"source": "rules", "rationale": rationale, "factors": factors,
+    return SimJSON({"source": "rules", "rationale": rationale, "factors": factors, "fixed": fixed,
                     "evidence": evidence, "note": note}, headers=_mock_headers(mock))
 
 

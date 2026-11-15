@@ -1,82 +1,85 @@
-/* MirSweep: editable parameter table for the "recommended experiment" sweep.
-   MirSweep.mount(el, {library, settings, spec, onRun(factors)}) -> {setSpec(spec), getFactors()}
-   Styles are injected once, all classes use the .msw- prefix. Needs ww.css + mir.css. */
+/* MirSweep: the "Recommended experiment" sweep table on Main.
+   MirSweep.mountRecommended(host, opts) -> {ask(), el}
+     Draws a "Recommended experiment" button and, on click, asks /api/sim/recommend for a sweep
+     around the current setting, shows it as an editable table and opens DoE on "Run sweep".
+     opts (all optional): getState() -> {question, devices} (default SimState.get()),
+     library (index object or promise; default SimLibrary.load() or /api/sim/library),
+     button: false (Main calls ask() from its own control instead).
+   MirSweep.mount(el, {library, spec, onRun(factors)}) -> {setSpec(spec), getFactors()}
+     The table alone: knob rows from spec.factors (levels from the index), every other factor
+     pinned to spec.fixed, a live run and missing count from /api/sim/sweep.
+   Styles are injected once; classes use the .msw- prefix. Needs ww.css + mir.css. */
 (function () {
   "use strict";
 
-  const ORDER = ["atmosphere", "fan_on", "hrr_kw", "ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s"];
+  const ORDER = ["ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s", "fan_on", "hrr_kw", "atmosphere"];
   const NAMES = {
-    atmosphere: "Environment", fan_on: "Cabin fan", hrr_kw: "Fire size", ext_position: "Extinguisher position",
-    ext_agent: "Agent", ext_flow_l_s: "Flow", discharge_start_s: "Discharge time",
+    atmosphere: "Atmosphere", fan_on: "Cabin fan", hrr_kw: "Fire size", ext_position: "Nozzle position",
+    ext_agent: "Agent", ext_flow_l_s: "Flow", discharge_start_s: "Discharge start",
   };
-  const EXT_DEPENDENT = ["ext_agent", "ext_flow_l_s", "discharge_start_s"];
-  const SUB = { ext_position: "none" };
-  const PREVIEW_ROWS = 6;
+  const FIXED = { atmosphere: "cabin", fan_on: true, hrr_kw: 20, ext_agent: "CO2", ext_flow_l_s: 20, discharge_start_s: 60 };
 
   const CSS = `
-.msw { display: flex; flex-direction: column; gap: 14px; }
-.msw-head { display: flex; flex-direction: column; gap: 6px; }
+.msw-host { display: flex; flex-direction: column; gap: 12px; }
+.msw { display: flex; flex-direction: column; gap: 12px; }
 .msw-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 600; font-size: 15px; }
 .msw-src { font: 500 11px/1.5 var(--mono); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); }
 .msw-src.claude { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 .msw-why { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
-.msw-ev { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); }
-.msw-ev a { font-family: var(--mono); color: var(--accent); text-decoration: none; }
-.msw-ev a:hover { text-decoration: underline; }
+.msw-ev { display: flex; gap: 6px; flex-wrap: wrap; }
+.msw-ev a, .msw-ev span { font: 500 11.5px/1.5 var(--mono); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); text-decoration: none; background: var(--sunk); }
+.msw-ev a:hover { border-color: var(--accent-line); color: var(--accent); }
 .msw-grid { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.msw-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 6px 12px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+.msw-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 6px 12px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .msw-row:last-child { border-bottom: 0; }
 .msw-row.fixed { background: var(--sunk); }
 .msw-name { color: var(--ink-2); font-weight: 500; font-size: 13px; }
-.msw-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.msw-fixed { color: var(--muted); font-size: 13px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.msw-fixed b { color: var(--ink-2); font-weight: 500; }
-.msw-link { background: none; border: 0; padding: 0; color: var(--accent); font: 500 12px var(--sans); cursor: pointer; text-decoration: underline; }
-.msw-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.msw-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.msw-fixed { color: var(--muted); font-size: 13px; }
 .msw-count { font: 500 13px/1.4 var(--mono); color: var(--ink); }
 .msw-count .dim { color: var(--muted); }
 .msw-count .warn { color: #ffc65c; }
 .msw-err { color: var(--warn); font-size: 13px; }
 .msw-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.msw-prev { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.msw-prev .mir-table td, .msw-prev .mir-table th { padding: 6px 10px; }
-.msw-prev .mir-table tbody tr { cursor: default; }
-.msw-more { padding: 6px 10px; border-top: 1px solid var(--line); }
+.msw-wait { color: var(--muted); font-size: 13px; }
 @media (max-width: 560px) { .msw-row { grid-template-columns: 1fr; } }
 `;
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const same = (a, b) => (a == null && b == null) || a === b;
-  const keyOf = (v) => (v == null ? "null" : String(v));
+  const isNone = (v) => v == null || (typeof v === "string" && v.toLowerCase() === "none");
+  const canon = (f, v) => (f === "ext_position" && isNone(v) ? null : v);
+  const same = (a, b) => a === b || (a == null && b == null);
+  const keyOf = (v) => (v == null ? "none" : String(v));
   const num = (n) => (Math.round(n * 100) / 100).toString();
 
-  function levelLabel(factor, v, lib) {
-    switch (factor) {
+  function levelLabel(f, v, lib) {
+    switch (f) {
       case "atmosphere": return v === "moon" ? "Moon Base" : "Mir cabin";
       case "fan_on": return v ? "On" : "Off";
       case "hrr_kw": return num(v) + " kW";
-      case "ext_position": {
-        if (v == null) return "None (no extinguisher)";
-        const p = lib && lib.positions && lib.positions[v];
-        return p && p.label ? v + " · " + p.label : v;
-      }
+      case "ext_position": return v == null ? "None" : String(v);
       case "ext_agent": return { CO2: "CO₂", N2: "N₂", He: "He" }[v] || String(v);
       case "ext_flow_l_s": return num(v) + " L/s";
       case "discharge_start_s": return num(v) + " s";
     }
     return String(v);
   }
+  function levelTitle(f, v, lib) {
+    if (f !== "ext_position") return "";
+    if (v == null) return "No extinguisher";
+    const p = lib && lib.positions && lib.positions[v];
+    return p && p.label ? p.label : "";
+  }
 
-  function statusBadge(r) {
-    const s = r.status;
-    if (s === "done") {
-      const o = r.metrics && r.metrics.outcome;
-      const map = { out: ["out", "Put out"], relit: ["relit", "Knocked down, re-lit"], reduced: ["reduced", "Reduced"], none: ["none", "No effect"] };
-      if (o && map[o]) return `<span class="mir-badge ${map[o][0]}">${map[o][1]}</span>`;
-      return '<span class="mir-badge out">Computed</span>';
-    }
-    if (s === "running" || s === "failed") return '<span class="mir-badge pending">Running</span>';
-    return '<span class="mir-badge pending">Not computed yet</span>';
+  function encodeFactors(f) {
+    if (window.SimState && typeof window.SimState.encodeFactors === "function") return window.SimState.encodeFactors(f);
+    return btoa(unescape(encodeURIComponent(JSON.stringify(f)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function evidenceHref(e) {
+    if (e && typeof e.href === "string" && /^\/[^/]/.test(e.href)) return e.href;
+    const m = /^PSI-(\d{1,3})$/i.exec(e && e.psi ? String(e.psi).trim() : "");
+    return m ? "/lab?d=psi-" + m[1] : "";
   }
 
   function injectCss() {
@@ -87,180 +90,106 @@
     document.head.appendChild(st);
   }
 
+  // ---------------------------------------------------------------- the table
   function mount(el, opts) {
     injectCss();
     opts = opts || {};
     const lib = opts.library || {};
-    const libFactors = lib.factors || {};
-    const settings = opts.settings || {};
     const onRun = typeof opts.onRun === "function" ? opts.onRun : function () {};
-
-    // Value of each factor in the user's current settings.
-    const ext = settings.ext || null;
-    const current = {
-      atmosphere: settings.env === "moon" ? "moon" : "cabin",
-      fan_on: settings.fan_on !== false,
-      hrr_kw: settings.hrr_kw != null ? settings.hrr_kw : 20,
-      ext_position: ext ? ext.position : null,
-      ext_agent: ext ? ext.agent : null,
-      ext_flow_l_s: ext ? ext.flow_l_s : null,
-      discharge_start_s: ext ? ext.start_s : null,
-    };
+    const state = { spec: {}, knobs: [], selected: {}, fixed: {}, rows: null, missing: 0, err: null, loading: false, mock: !!lib.mock };
+    let timer = null, seq = 0;
 
     function levelsFor(f) {
-      let lv = Array.isArray(libFactors[f]) ? libFactors[f].slice() : [];
-      if (f === "atmosphere" && !lv.length) lv = ["cabin", "moon"];
-      if (f === "fan_on" && !lv.length) lv = [true, false];
-      if (f === "ext_position" && !lv.includes(null)) lv.unshift(null);
-      if (current[f] != null || f === "ext_position") {
-        if (!lv.some((x) => same(x, current[f]))) lv.push(current[f]);
+      let lv = (lib.factors && Array.isArray(lib.factors[f]) ? lib.factors[f] : []).filter((v) => v == null || typeof v !== "object");
+      if (f === "ext_position") {
+        if (!lv.length) lv = Object.keys(lib.positions || {}).sort();
+        lv = [null].concat(lv.filter((v) => v != null));
       }
-      return lv;
+      return lv.map((v) => canon(f, v));
     }
-
-    const state = {
-      spec: null,
-      editable: {},   // factor -> true when shown as chips
-      selected: {},   // factor -> array of chosen levels
-      rows: null, missing: 0, total: 0, err: null, loading: false, expanded: false, mock: false,
-    };
-    let timer = null, seq = 0;
 
     function applySpec(spec) {
       state.spec = spec || {};
-      state.editable = {};
+      const listed = state.spec.factors || {};
+      state.knobs = ORDER.filter((f) => Array.isArray(listed[f]) && listed[f].length);
       state.selected = {};
-      const listed = (spec && spec.factors) || {};
-      ORDER.forEach((f) => {
-        if (!(f in listed) || !Array.isArray(listed[f]) || !listed[f].length) return;
-        const avail = levelsFor(f);
-        const want = listed[f].map((v) => (f === "ext_position" && v === "none" ? null : v));
-        // keep spec levels even when the library lacks them; the live count then reports them as not in the library
-        const sel = want.filter((v, i) => want.findIndex((x) => same(x, v)) === i);
-        sel.forEach((v) => { if (!avail.some((x) => same(x, v))) avail.push(v); });
-        state.editable[f] = true;
+      state.knobs.forEach((f) => {
+        const sel = [];
+        listed[f].forEach((v) => { v = canon(f, v); if (!sel.some((x) => same(x, v))) sel.push(v); });
         state.selected[f] = sel;
+      });
+      state.fixed = {};
+      ORDER.forEach((f) => {
+        if (state.knobs.includes(f)) return;
+        const given = state.spec.fixed && f in state.spec.fixed ? state.spec.fixed[f] : undefined;
+        state.fixed[f] = given !== undefined ? given : FIXED[f];
       });
     }
 
-    function onlyNone() {
-      const sel = state.selected.ext_position;
-      const pos = state.editable.ext_position ? sel : [current.ext_position];
-      return pos.length > 0 && pos.every((v) => v == null);
-    }
-
-    // Full factors: every factor present; ext_agent/flow/start omitted when no extinguisher at all.
+    // every factor: the knobs' chosen levels, the rest pinned; the no-extinguisher level is "none"
     function getFactors() {
       const out = {};
-      const noExt = onlyNone();
       ORDER.forEach((f) => {
-        if (noExt && EXT_DEPENDENT.includes(f)) return;
-        if (state.editable[f]) out[f] = state.selected[f].slice();
-        else if (EXT_DEPENDENT.includes(f) && current[f] == null) {
-          // settings has no extinguisher but the sweep adds positions: use library defaults as the single level
-          const lv = levelsFor(f);
-          const dflt = f === "ext_agent" ? "CO2" : f === "ext_flow_l_s" ? 20 : 60;
-          out[f] = [lv.some((x) => same(x, dflt)) ? dflt : lv[0]];
-        } else out[f] = [current[f]];
+        const lv = state.knobs.includes(f) ? state.selected[f] : [state.fixed[f]];
+        out[f] = lv.map((v) => (f === "ext_position" && v == null ? "none" : v));
       });
       return out;
     }
 
-    function pinnedLabel(f) {
-      if (EXT_DEPENDENT.includes(f) && current[f] == null) {
-        const d = getFactors()[f];
-        return d ? levelLabel(f, d[0], lib) : "n/a";
-      }
-      return levelLabel(f, current[f], lib);
-    }
-
-    // ---------- rendering
     const root = document.createElement("div");
     root.className = "msw";
     el.innerHTML = "";
     el.appendChild(root);
 
     function render() {
-      const spec = state.spec || {};
+      const spec = state.spec;
       const src = spec.source === "claude" ? ["claude", "Claude"] : ["", "Built-in rules"];
       const evid = Array.isArray(spec.evidence) ? spec.evidence : [];
-      const noExt = onlyNone();
-      let h = `<div class="msw-head"><div class="msw-title">Recommended experiment <span class="msw-src ${src[0]}">${src[1]}</span></div>`;
+      let h = `<div class="msw-title">Recommended experiment <span class="msw-src ${src[0]}" title="${esc(spec.note || "")}">${src[1]}</span></div>`;
       if (spec.rationale) h += `<p class="msw-why">${esc(spec.rationale)}</p>`;
       if (evid.length) {
-        h += '<ul class="msw-ev">' + evid.map((e) => {
-          const id = e && e.psi ? String(e.psi) : "";
-          const link = /^[A-Za-z0-9_-]+$/.test(id) ? `<a href="/tower/${esc(id)}">${esc(id)}</a>` : esc(id);
-          return `<li>${link} · ${esc(e && e.text)}</li>`;
-        }).join("") + "</ul>";
-      }
-      h += "</div>";
-
-      if (noExt && EXT_DEPENDENT.some((f) => state.editable[f])) {
-        h += '<div class="mir-note warn">Agent, flow and discharge time only count once an extinguisher position is selected.</div>';
+        h += '<div class="msw-ev">' + evid.map((e) => {
+          const href = evidenceHref(e), label = esc(e && e.psi), tip = esc(e && e.text);
+          return href ? `<a href="${esc(href)}" title="${tip}">${label}</a>` : `<span title="${tip}">${label}</span>`;
+        }).join("") + "</div>";
       }
       h += '<div class="msw-grid">';
+      state.knobs.forEach((f) => {
+        const sel = state.selected[f];
+        const lv = levelsFor(f);
+        sel.forEach((v) => { if (!lv.some((x) => same(x, v))) lv.push(v); });
+        h += `<div class="msw-row"><div class="msw-name" id="msw-n-${f}">${NAMES[f]}</div><div class="msw-chips" role="group" aria-labelledby="msw-n-${f}">`;
+        lv.forEach((v) => {
+          const on = sel.some((x) => same(x, v));
+          h += `<button type="button" class="mir-chip" data-f="${f}" data-v="${esc(keyOf(v))}" aria-pressed="${on}" title="${esc(levelTitle(f, v, lib))}">${esc(levelLabel(f, v, lib))}</button>`;
+        });
+        h += "</div></div>";
+      });
       ORDER.forEach((f) => {
-        if (noExt && EXT_DEPENDENT.includes(f) && !state.editable[f]) {
-          h += `<div class="msw-row fixed"><div class="msw-name">${NAMES[f]}</div><div class="msw-fixed">Not used when there is no extinguisher</div></div>`;
-          return;
-        }
-        if (state.editable[f]) {
-          const sel = state.selected[f];
-          const lv = levelsFor(f);
-          sel.forEach((v) => { if (!lv.some((x) => same(x, v))) lv.push(v); });
-          h += `<div class="msw-row"><div class="msw-name" id="msw-n-${f}">${NAMES[f]}</div><div class="msw-chips" role="group" aria-labelledby="msw-n-${f}">`;
-          lv.forEach((v) => {
-            const on = sel.some((x) => same(x, v));
-            const cls = "mir-chip" + (f === "ext_agent" ? " agent" : "");
-            h += `<button type="button" class="${cls}" data-f="${f}" data-v="${esc(keyOf(v))}" aria-pressed="${on}">${esc(levelLabel(f, v, lib))}</button>`;
-          });
-          h += "</div></div>";
-        } else {
-          h += `<div class="msw-row fixed"><div class="msw-name">${NAMES[f]}</div><div class="msw-fixed"><span>fixed: <b>${esc(pinnedLabel(f))}</b></span>` +
-            `<button type="button" class="msw-link" data-vary="${f}" aria-label="Vary ${NAMES[f]}">vary</button></div></div>`;
-        }
+        if (state.knobs.includes(f)) return;
+        h += `<div class="msw-row fixed"><div class="msw-name">${NAMES[f]}</div><div class="msw-fixed">${esc(levelLabel(f, state.fixed[f], lib))}</div></div>`;
       });
       h += "</div>";
 
-      // live count
-      const n = state.rows ? state.rows.length : 0;
-      const computed = state.rows ? state.rows.filter((r) => r.status === "done").length : 0;
       let count;
+      const n = state.rows ? state.rows.length : 0;
       if (state.err) count = `<span class="msw-err" role="alert">${esc(state.err)}</span>`;
-      else if (!state.rows) count = '<span class="dim">Counting runs…</span>';
+      else if (!state.rows) count = '<span class="dim">…</span>';
       else {
-        const pend = n - computed;
-        const parts = [`${n} run${n === 1 ? "" : "s"}`];
-        if (computed === n) parts.push(n === 1 ? "computed" : "all computed");
-        else if (computed === 0) parts.push("not computed yet");
-        else parts.push(`${computed} computed`, `${pend} not computed yet`);
-        count = parts.join(" · ");
-        if (state.missing > 0) count += ` <span class="warn">· ${state.missing} combination${state.missing === 1 ? " has" : "s have"} no precomputed run</span>`;
-        if (state.loading) count += ' <span class="dim">· updating…</span>';
+        const pending = state.rows.filter((r) => r.status !== "done").length;
+        count = `${n} run${n === 1 ? "" : "s"}`;
+        if (pending) count += ` <span class="dim">· ${pending} not computed yet</span>`;
+        count += ` <span class="${state.missing ? "warn" : "dim"}">· ${state.missing} missing</span>`;
+        if (state.loading) count += ' <span class="dim">· …</span>';
       }
-      const empty = state.err || !state.rows || n === 0;
+      const off = !!state.err || !state.rows || n === 0;
       h += `<div class="msw-foot"><div class="msw-count" aria-live="polite">${count}${state.mock ? ' <span class="mir-badge mock">synthetic data</span>' : ""}</div>` +
-        `<button type="button" class="mir-btn primary" data-run ${empty ? "disabled" : ""}>Run sweep (${state.rows ? n : 0})</button></div>`;
+        `<button type="button" class="mir-btn primary" data-run ${off ? "disabled" : ""}>Run sweep</button></div>`;
 
-      if (state.rows && n) {
-        const shown = state.expanded ? state.rows : state.rows.slice(0, PREVIEW_ROWS);
-        h += '<div class="msw-prev"><div class="mir-table-wrap"><table class="mir-table"><thead><tr><th>Run</th><th>Status</th></tr></thead><tbody>' +
-          shown.map((r) => `<tr><td>${esc(r.label || r.id)}</td><td>${statusBadge(r)}</td></tr>`).join("") + "</tbody></table></div>";
-        if (n > PREVIEW_ROWS) {
-          h += `<div class="msw-more"><button type="button" class="msw-link" data-more>${state.expanded ? "Show fewer" : "Show all " + n + " runs"}</button></div>`;
-        }
-        h += "</div>";
-      }
-      // keep keyboard focus across re-renders
       const ae = document.activeElement;
-      const focusKey = ae && root.contains(ae) ? (ae.dataset.f ? "f:" + ae.dataset.f + ":" + ae.dataset.v : ae.dataset.more !== undefined ? "more" : null) : null;
+      const focus = ae && root.contains(ae) && ae.dataset.f ? `[data-f="${ae.dataset.f}"][data-v="${ae.dataset.v}"]` : null;
       root.innerHTML = h;
-      if (focusKey) {
-        const sel = focusKey === "more" ? "[data-more]" : `[data-f="${focusKey.split(":")[1]}"][data-v="${focusKey.split(":").slice(2).join(":")}"]`;
-        const t = root.querySelector(sel);
-        if (t) t.focus();
-      }
+      if (focus) { const t = root.querySelector(focus); if (t) t.focus(); }
     }
 
     root.addEventListener("click", (e) => {
@@ -268,47 +197,37 @@
       if (!t || !root.contains(t) || t.disabled) return;
       if (t.dataset.f) {
         const f = t.dataset.f;
-        const lv = levelsFor(f).concat(state.selected[f]);
-        const v = lv.find((x) => keyOf(x) === t.dataset.v);
+        const v = levelsFor(f).concat(state.selected[f]).find((x) => keyOf(x) === t.dataset.v);
         const sel = state.selected[f];
         const i = sel.findIndex((x) => same(x, v));
-        if (i >= 0) { if (sel.length > 1) sel.splice(i, 1); }   // at least one level stays selected
-        else sel.push(v);
+        if (i >= 0) { if (sel.length > 1) sel.splice(i, 1); }   // at least one level stays
+        else {
+          sel.push(v);
+          const order = levelsFor(f);
+          sel.sort((a, b) => order.findIndex((x) => same(x, a)) - order.findIndex((x) => same(x, b)));
+        }
         refresh();
-      } else if (t.dataset.vary) {
-        const f = t.dataset.vary;
-        state.editable[f] = true;
-        let start = current[f];
-        if (start == null && f !== "ext_position") start = getFactors()[f] ? getFactors()[f][0] : levelsFor(f)[0];
-        state.selected[f] = [start];
-        refresh();
-      } else if (t.hasAttribute("data-more")) {
-        state.expanded = !state.expanded; render();
       } else if (t.hasAttribute("data-run")) {
         try { onRun(getFactors()); } catch (err) { console.error(err); }
       }
     });
 
     function refresh() {
+      state.loading = true;
       render();
       clearTimeout(timer);
-      state.loading = true;
-      timer = setTimeout(query, 300);
+      timer = setTimeout(query, 250);
     }
 
     async function query() {
       const my = ++seq;
-      const factors = getFactors();
       try {
-        const r = await fetch("/api/sim/sweep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factors }) });
-        if (!r.ok) {
-          let msg = "";
-          try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : j.error || ""; } catch (_) {}
-          throw new Error(msg || "The server answered " + r.status);
-        }
-        const j = await r.json();
+        const r = await fetch("/api/sim/sweep", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factors: getFactors() }) });
+        let j = null;
+        try { j = await r.json(); } catch (_) { j = null; }
+        if (!r.ok) throw new Error((j && typeof j.detail === "string" && j.detail) || "the server answered " + r.status);
         if (my !== seq) return;
-        state.mock = r.headers.get("X-Sim-Mock") === "1" || !!lib.mock;
+        state.mock = state.mock || r.headers.get("X-Sim-Mock") === "1";
         state.rows = Array.isArray(j.rows) ? j.rows : [];
         state.missing = j.missing_count != null ? j.missing_count : Array.isArray(j.missing) ? j.missing.length : 0;
         state.err = null;
@@ -323,12 +242,73 @@
 
     applySpec(opts.spec);
     refresh();
-
-    return {
-      setSpec(spec) { applySpec(spec); state.expanded = false; refresh(); },
-      getFactors,
-    };
+    return { setSpec(spec) { applySpec(spec); refresh(); }, getFactors };
   }
 
-  window.MirSweep = { mount };
+  // ---------------------------------------------------------------- the Main mount point
+  function defaultState() {
+    if (window.SimState && typeof window.SimState.get === "function") return window.SimState.get();
+    const q = new URLSearchParams(location.search).get("q");
+    return { question: q ? q.trim() : "", devices: { fan_on: true, ext: null } };
+  }
+
+  function loadLibrary(given) {
+    if (given) return Promise.resolve(given);
+    if (window.SimLibrary && typeof window.SimLibrary.load === "function") return Promise.resolve(window.SimLibrary.load());
+    return fetch("/api/sim/library").then((r) => { if (!r.ok) throw new Error("the run library answered " + r.status); return r.json(); });
+  }
+
+  function doeUrl(factors, st) {
+    let base = "/mir/doe";
+    if (window.SimState && typeof window.SimState.url === "function") {
+      try { base = window.SimState.url("/mir/doe", st) || base; } catch (_) { base = "/mir/doe"; }
+    }
+    const u = new URL(base, location.origin);
+    u.searchParams.set("f", encodeFactors(factors));
+    if (st && st.question) u.searchParams.set("q", st.question);
+    return u.pathname + u.search;
+  }
+
+  function mountRecommended(host, opts) {
+    injectCss();
+    opts = opts || {};
+    const getState = typeof opts.getState === "function" ? opts.getState : defaultState;
+    host.classList.add("msw-host");
+    host.innerHTML = (opts.button === false ? "" : '<div><button type="button" class="mir-btn" data-rec>Recommended experiment</button></div>') +
+      '<div data-panel hidden></div>';
+    const btn = host.querySelector("[data-rec]");
+    const panel = host.querySelector("[data-panel]");
+    let table = null, seq = 0;
+
+    async function ask() {
+      const my = ++seq;
+      const st = getState() || {};
+      panel.hidden = false;
+      if (btn) btn.disabled = true;
+      if (!table) panel.innerHTML = '<div class="msw-wait">…</div>';
+      try {
+        const r = await fetch("/api/sim/recommend", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: st.question || "", settings: { devices: st.devices || null } }) });
+        let spec = null;
+        try { spec = await r.json(); } catch (_) { spec = null; }
+        if (!r.ok) throw new Error((spec && typeof spec.detail === "string" && spec.detail) || "the server answered " + r.status);
+        const lib = await loadLibrary(opts.library);
+        if (my !== seq) return;
+        const onRun = (factors) => { location.href = doeUrl(factors, getState() || st); };
+        if (table) table.setSpec(spec);
+        else table = mount(panel, { library: lib, spec, onRun });
+      } catch (e) {
+        if (my !== seq) return;
+        table = null;
+        panel.innerHTML = `<div class="mir-note warn">Could not get a recommendation: ${esc(e && e.message)}</div>`;
+      } finally {
+        if (btn && my === seq) btn.disabled = false;
+      }
+    }
+
+    if (btn) btn.addEventListener("click", ask);
+    return { ask, el: host };
+  }
+
+  window.MirSweep = { mount, mountRecommended, doeUrl };
 })();

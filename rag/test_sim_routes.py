@@ -727,21 +727,33 @@ def test_no_absolute_paths_in_errors(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ /api/sim/recommend
+# SA-4: only the nozzle position varies (none and the library's presets); every other factor is
+# pinned to the current setting (fan on, CO2, 20 L/s, 20 kW, discharge at 60 s).
 
-SETTINGS = {"env": "mir", "fan_on": True, "hrr_kw": 20,
-            "ext": {"position": "P2", "agent": "CO2", "flow_l_s": 20, "start_s": 60}}
-FULL_LEVELS = {"atmosphere": ["cabin", "moon"], "fan_on": [True, False], "hrr_kw": [20, 40],
-               "ext_position": [None, "P1", "P2", "P3", "P4", "P5", "P6"],
-               "ext_agent": ["CO2", "N2", "He"], "ext_flow_l_s": [2, 6, 20, 60],
-               "discharge_start_s": [60, 150]}
+POSITIONS_V41 = [f"P{i}" for i in range(1, 8)]
+NOZZLE_LEVELS = ["none"] + POSITIONS_V41
+PINNED = {"atmosphere": "cabin", "fan_on": True, "hrr_kw": 20, "ext_agent": "CO2",
+          "ext_flow_l_s": 20, "discharge_start_s": 60}
+V41_INDEX = dict(
+    FAKE_INDEX,
+    positions={p: {"label": f"spot {p}", "about": "", "dir": "+x", "xyz": [1.0, 0.0, 0.0]}
+               for p in POSITIONS_V41},
+    factors={"atmosphere": ["cabin"], "fan_on": [True], "hrr_kw": [20],
+             "ext_position": [None] + POSITIONS_V41, "ext_agent": ["CO2"], "ext_flow_l_s": [20],
+             "discharge_start_s": [60]},
+    runs=[_run("baseline", "scenario"), _run("ext360_control", "control")]
+    + [_run(f"ext360_{p}", "extinguisher", ext=_ext(p, "CO2", 20)) for p in POSITIONS_V41[:5]]
+    + [_run("ext360_P6", "extinguisher", ext=_ext("P6", "CO2", 20), status="pending")]
+    + [_run("ext360_P1_N2", "extinguisher", ext=_ext("P1", "N2", 20))],   # not pinned: must not show
+)
+SETTINGS = {"devices": {"fan_on": True, "ext": {"position": "P2", "agent": "CO2", "flow_l_s": 20}}}
 
 
 @pytest.fixture
 def rec(tmp_path, monkeypatch):
-    idx = dict(FAKE_INDEX, factors=FULL_LEVELS)
     b = tmp_path / "rb"
     b.mkdir()
-    (b / "index.json").write_text(json.dumps(idx))
+    (b / "index.json").write_text(json.dumps(V41_INDEX))
     monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     sim_routes._rec_hits.clear()
@@ -752,65 +764,100 @@ def _post(c, question, settings=SETTINGS, **kw):
     return c.post("/api/sim/recommend", json={"question": question, "settings": settings}, **kw)
 
 
-def _check_shape(j):
+def _check_shape(j, nozzle=NOZZLE_LEVELS):
     assert j["source"] in ("claude", "rules")
     assert isinstance(j["rationale"], str) and j["rationale"]
     assert j["evidence"] and all({"psi", "text"} <= set(e) for e in j["evidence"])
-    assert j["factors"]
-    n = 1
-    for f, lv in j["factors"].items():
-        assert f in FULL_LEVELS and lv
-        assert all(v in FULL_LEVELS[f] and v is not None for v in lv)
-        n *= len(lv)
-    assert n <= sim_routes.MAX_RECOMMEND_RUNS
+    assert set(j["factors"]) == {"ext_position"}
+    assert j["factors"]["ext_position"] and set(j["factors"]["ext_position"]) <= set(nozzle)
+    assert j["fixed"] == PINNED
 
 
-@pytest.mark.parametrize("q,expect", [
-    ("Which gas works best, CO2 or helium?", {"ext_agent", "ext_flow_l_s", "ext_position"}),
-    ("Where should the nozzle go?", {"ext_position"}),
-    ("Does the fan matter?", {"fan_on"}),
-    ("What about the lunar base?", {"atmosphere"}),
-    ("What if we discharge late?", {"discharge_start_s"}),
-    ("Tell me something", {"ext_position"}),
+@pytest.mark.parametrize("q", [
+    "Which gas works best, CO2 or helium?", "Where should the nozzle go?", "Does the fan matter?",
+    "What if we discharge late?", "Tell me something",
 ])
-def test_recommend_rules(rec, q, expect):
+def test_recommend_rules_vary_only_the_nozzle(rec, q):
     r = _post(rec, q)
     assert r.status_code == 200, r.text
     j = r.json()
     _check_shape(j)
     assert j["source"] == "rules" and j["note"]
-    assert set(j["factors"]) == expect
+    assert j["factors"] == {"ext_position": NOZZLE_LEVELS}
 
 
-def test_recommend_rules_agent_keeps_current_position(rec):
-    j = _post(rec, "compare agents", dict(SETTINGS, ext=dict(SETTINGS["ext"], position="P5"))).json()
-    assert j["factors"]["ext_position"] == ["P5"]
-    assert len(j["factors"]["ext_agent"]) == 3 and len(j["factors"]["ext_flow_l_s"]) == 4
+def test_recommend_evidence_chips_are_psi_studies(rec):
+    ev = _post(rec, "where?").json()["evidence"]
+    assert all(e["psi"].startswith("PSI-") and e["text"] for e in ev)
+    assert all(e["href"].startswith("/") for e in ev)
 
 
-def test_recommend_no_extinguisher_in_settings(rec):
-    j = _post(rec, "compare agents", dict(SETTINGS, ext=None)).json()
-    _check_shape(j)
-    assert "ext_position" in j["factors"]
+@pytest.mark.parametrize("settings", [
+    SETTINGS,
+    {"devices": {"fan_on": True, "ext": None}},
+    {"env": "mir", "fan_on": True, "hrr_kw": 20, "ext": {"position": "P5", "agent": "CO2", "flow_l_s": 20, "start_s": 60}},
+    None,
+])
+def test_recommend_pins_every_other_factor(rec, settings):
+    j = _post(rec, "where?", settings).json()
+    assert j["fixed"] == PINNED
+
+
+def test_recommend_fixed_follows_the_current_setting(rec):
+    s = {"devices": {"fan_on": False, "ext": {"position": "P2", "agent": "N2", "flow_l_s": 6}}}
+    j = _post(rec, "where?", s).json()
+    assert j["fixed"] == dict(PINNED, fan_on=False, ext_agent="N2", ext_flow_l_s=6)
+
+
+@pytest.mark.parametrize("body", [{"settings": SETTINGS}, {"question": ""}, {"question": "  "}])
+def test_recommend_question_optional(rec, body):
+    r = rec.post("/api/sim/recommend", json=body)
+    assert r.status_code == 200, r.text
+    _check_shape(r.json())
 
 
 @pytest.mark.parametrize("body", [
-    [], {"settings": {}}, {"question": ""}, {"question": "x" * 2001}, {"question": 5},
-    {"question": "ok", "settings": "nope"},
+    [], {"question": "x" * 2001}, {"question": 5}, {"question": "ok", "settings": "nope"},
 ])
 def test_recommend_bad_body(rec, body):
     assert rec.post("/api/sim/recommend", json=body).status_code == 400
 
 
-def test_recommend_settings_optional(rec):
-    r = rec.post("/api/sim/recommend", json={"question": "where?"})
-    assert r.status_code == 200
-
-
+@need_mock
 def test_recommend_mock_header(empty_env):
     r = _post(empty_env, "where?")
     assert r.status_code == 200 and r.headers.get("X-Sim-Mock") == "1"
-    _check_shape(r.json())
+    j = r.json()
+    mock_positions = sorted(json.loads(sim_routes.MOCK_INDEX.read_text())["positions"])
+    _check_shape(j, ["none"] + mock_positions)
+    assert j["factors"]["ext_position"] == ["none"] + mock_positions
+
+
+@need_lib
+def test_recommended_sweep_counts_runs_and_missing(rec):
+    """The factors the sweep table sends (nozzle levels + every pinned factor) cover the control and
+    the pinned runs only (not the plain fire scenario); positions with no run are missing."""
+    j = _post(rec, "where?").json()
+    factors = dict({k: [v] for k, v in j["fixed"].items()}, **j["factors"])
+    r = rec.post("/api/sim/sweep", json={"factors": factors})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert [row["id"] for row in d["rows"]] == ["ext360_control"] + [f"ext360_P{i}" for i in range(1, 7)]
+    assert d["missing_count"] == 1
+    assert d["missing"][0]["ext_position"] == "P7"
+
+
+@need_lib
+def test_sweep_without_none_level_unchanged(rec):
+    r = rec.post("/api/sim/sweep", json={"factors": {"ext_position": ["P1"], "ext_agent": ["CO2", "N2"]}})
+    assert [row["id"] for row in r.json()["rows"]] == ["ext360_P1", "ext360_P1_N2"]
+
+
+@need_lib
+def test_sweep_only_none_level_ignores_extinguisher_factors(rec):
+    r = rec.post("/api/sim/sweep", json={"factors": {"ext_position": ["none"], "ext_agent": ["CO2"]}})
+    d = r.json()
+    assert [row["id"] for row in d["rows"]] == ["ext360_control"] and d["missing_count"] == 0
 
 
 class _Block:
@@ -837,42 +884,38 @@ def _fake_anthropic(monkeypatch, tool_input=None, raises=None, calls=None):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
 
 
-GOOD = {"rationale": "Compare the gases at P1.", "factors": {"ext_agent": ["CO2", "N2"], "ext_flow_l_s": [20, 60]},
-        "evidence": [{"psi": "PSI-69", "text": "N2 is robust."}]}
+GOOD = {"rationale": "Compare the jet-side spots with no extinguisher.",
+        "factors": {"ext_position": ["none", "P1", "P4"]},
+        "evidence": [{"psi": "PSI-26", "text": "A gas jet alone rarely ends the fire."}]}
 
 
 def test_recommend_claude_path(rec, monkeypatch):
     calls = []
     _fake_anthropic(monkeypatch, GOOD, calls=calls)
-    j = _post(rec, "which gas?").json()
+    j = _post(rec, "where?").json()
+    _check_shape(j)
     assert j["source"] == "claude" and j["factors"] == GOOD["factors"]
-    assert j["evidence"] == GOOD["evidence"]
+    assert [(e["psi"], e["text"]) for e in j["evidence"]] == [("PSI-26", GOOD["evidence"][0]["text"])]
     kw = calls[0]
     assert kw["model"] == "claude-sonnet-5-5"
     assert kw["tool_choice"] == {"type": "tool", "name": "propose_sweep"}
-    enum = kw["tools"][0]["input_schema"]["properties"]["factors"]["properties"]["ext_agent"]["items"]["enum"]
-    assert enum == ["CO2", "N2", "He"]
-    assert "0.40" in kw["system"] and "PSI-26" in kw["system"]
+    props = kw["tools"][0]["input_schema"]["properties"]["factors"]["properties"]
+    assert list(props) == ["ext_position"]
+    assert props["ext_position"]["items"]["enum"] == NOZZLE_LEVELS
+    assert "PSI-26" in kw["system"] and "P7" in kw["system"]
 
 
 @pytest.mark.parametrize("bad", [
     {"rationale": "x", "factors": {"bogus": [1]}, "evidence": []},
-    {"rationale": "x", "factors": {"ext_agent": ["Argon"]}, "evidence": []},
+    {"rationale": "x", "factors": {"ext_agent": ["CO2", "N2"]}, "evidence": []},   # pinned factor
+    {"rationale": "x", "factors": {"ext_position": ["P9"]}, "evidence": []},
     {"rationale": "x", "factors": {}, "evidence": []},
-    {"rationale": "", "factors": {"fan_on": [True]}, "evidence": []},
-    {"rationale": "x", "factors": {"ext_position": ["P1", "P2", "P3", "P4", "P5", "P6"],
-                                   "ext_agent": ["CO2", "N2", "He"]}, "evidence": []},   # 18 ok
-    {"rationale": "x", "factors": {"ext_position": ["P1", "P2", "P3", "P4", "P5", "P6"],
-                                   "ext_agent": ["CO2", "N2", "He"], "fan_on": [True, False]}, "evidence": []},  # 36
+    {"rationale": "", "factors": {"ext_position": ["P1"]}, "evidence": []},
     "not a dict",
 ])
 def test_recommend_claude_bad_output_falls_back(rec, monkeypatch, bad):
     _fake_anthropic(monkeypatch, bad)
-    j = _post(rec, "which gas?").json()
-    if isinstance(bad, dict) and len(bad["factors"].get("ext_position", [])) * len(bad["factors"].get("ext_agent", [])) == 18 \
-            and "fan_on" not in bad["factors"]:
-        assert j["source"] == "claude"   # 18 runs is within the limit
-        return
+    j = _post(rec, "where?").json()
     assert j["source"] == "rules" and j["note"]
     _check_shape(j)
 
@@ -893,14 +936,21 @@ def test_recommend_rate_limit(rec, monkeypatch):
     monkeypatch.setattr(sim_routes, "RECOMMEND_PER_HOUR", 2)
     _fake_anthropic(monkeypatch, GOOD)
     h = {"x-forwarded-for": "9.9.9.9"}
-    srcs = [_post(rec, "gas?", headers=h).json()["source"] for _ in range(3)]
+    srcs = [_post(rec, "where?", headers=h).json()["source"] for _ in range(3)]
     assert srcs == ["claude", "claude", "rules"]
-    assert "limit" in _post(rec, "gas?", headers=h).json()["note"]
-    other = _post(rec, "gas?", headers={"x-forwarded-for": "8.8.8.8"}).json()
+    assert "limit" in _post(rec, "where?", headers=h).json()["note"]
+    other = _post(rec, "where?", headers={"x-forwarded-for": "8.8.8.8"}).json()
     assert other["source"] == "claude"
     # CF-Connecting-IP wins over X-Forwarded-For
     assert sim_routes._client_ip(type("R", (), {"headers": {"cf-connecting-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2"},
                                                 "client": None})()) == "1.1.1.1"
+
+
+# ------------------------------------------------------------------ sweep table page assets
+
+def test_sweep_script_exports_the_recommended_mount():
+    js = (sim_routes.STATIC_DIR / "mir_sweep.js").read_text(encoding="utf-8")
+    assert "mountRecommended" in js and "/api/sim/recommend" in js and "/mir/doe" in js
 
 
 # ------------------------------------------------------------------ pages on the main server
