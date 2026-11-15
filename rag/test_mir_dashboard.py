@@ -41,6 +41,21 @@ def test_dashboard_route_serves_the_page():
     assert js.status_code == 200 and "/graph/data/" in js.text
 
 
+def test_standalone_server_serves_the_evidence_and_its_lab_and_tower_links():
+    c = TestClient(sim_routes.make_app())
+    for k in ("psi-69", "psi-26", "saffire"):
+        r = c.get(f"/graph/data/{k}.json")
+        assert r.status_code == 200 and r.json()["tests"], k
+    lab = c.get("/lab?d=psi-69")
+    assert lab.status_code == 200 and lab.headers["content-type"].startswith("text/html")
+    assert '/graph/graph.js' in lab.text
+    assert c.get("/graph/graph.js").status_code == 200
+    tower = c.get("/tower/PSI-69")
+    assert tower.status_code == 200 and tower.headers["content-type"].startswith("text/html")
+    assert c.get("/tower/PSI-9999").status_code == 404
+    assert c.get("/graph/..%2Frag%2Fconfig.py").status_code == 404
+
+
 def test_dashboard_goes_through_page_helper():
     calls = []
 
