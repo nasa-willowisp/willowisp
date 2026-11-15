@@ -148,3 +148,4 @@ def test_the_page_and_main_show_the_best_place_and_saved_reports():
     assert 'id="best"' in page and "Best place found" in page and "Heat release, all runs" in page
     m = (STATIC / "mir_main.js").read_text()
     assert '"/api/sim/reports?limit=8"' in m and "savedReports" in m
+    assert '(j.created || 0) >= visitStart' in m and '"sim-visit-start"' in m   # only the runs of this visit go into a report

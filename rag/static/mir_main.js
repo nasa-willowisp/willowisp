@@ -280,9 +280,20 @@
     <div class="sim-report-note" id="reportNote">Your finished runs, compared with NASA PSI flight data.</div>`;
   (sh.root.querySelector(".sim-left") || sh.root).appendChild(repBox);
   const repBtn = repBox.querySelector("#reportBtn"), repNote = repBox.querySelector("#reportNote");
+  // the report covers the runs of this visit only: jobs created since the visit began (sessionStorage keeps the start
+  // through a reload of this tab; a new visit starts a new report), not the older runs the list still holds
+  const VISIT_KEY = "sim-visit-start";
+  let visitStart = Date.now();
+  try { const v = +sessionStorage.getItem(VISIT_KEY); if (v > 0) visitStart = v; else sessionStorage.setItem(VISIT_KEY, String(visitStart)); } catch (e) { /* this page load */ }
+  const currentRuns = () => { const seen = new Set();
+    return SimJobs.list().filter((j) => j.status === "done" && j.run && (j.created || 0) >= visitStart && !seen.has(j.run) && seen.add(j.run)).map((j) => ({ id: j.run, name: j.name })); };
+  const repHint = () => { const n = currentRuns().length;
+    repNote.className = "sim-report-note"; repNote.textContent = n ? `Covers the ${n} run${n > 1 ? "s" : ""} you finished in this visit.` : "Run a setting: the report covers the runs you finish in this visit."; };
+  SimJobs.on(() => { if (!repBtn.disabled) repHint(); });
+  repHint();
   repBtn.addEventListener("click", async () => {
-    const seen = new Set(), runs = SimJobs.list().filter((j) => j.status === "done" && j.run && !seen.has(j.run) && seen.add(j.run)).map((j) => ({ id: j.run, name: j.name }));
-    if (!runs.length) { repNote.textContent = "Run at least one setting first: the report needs finished runs."; repNote.className = "sim-report-note warn"; return; }
+    const runs = currentRuns();
+    if (!runs.length) { repNote.textContent = "Run at least one setting in this visit first: the report covers this visit's finished runs."; repNote.className = "sim-report-note warn"; return; }
     repBtn.disabled = true; repBtn.classList.add("busy");
     repNote.className = "sim-report-note"; repNote.textContent = `Writing the report on ${runs.length} run${runs.length > 1 ? "s" : ""}… this takes up to a minute.`;
     try {
