@@ -86,6 +86,7 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
 .card .cover{color:inherit;text-decoration:none}.card .cover::after{content:"";position:absolute;inset:0;z-index:2}
 .enter{position:relative;z-index:3;text-decoration:none;font-family:var(--body);font-weight:500;font-size:16px;color:var(--onEmber);background:var(--ember);border:0;border-radius:8px;padding:10px 20px;cursor:pointer;display:inline-flex;gap:12px;align-items:center}
 .askl{color:var(--muted);text-decoration:none;font-size:13px;letter-spacing:.06em;text-transform:uppercase}.askl:hover{color:var(--ink)}
+.envask{position:absolute;top:22px;right:0;z-index:3;padding-left:0}
 .enter:hover{filter:brightness(1.1)}
 .pill{display:inline-block;font-family:var(--body);font-size:13px;color:var(--warn);background:var(--warnSoft);border-radius:999px;padding:1px 12px}
 .later{font-family:var(--body);font-size:14px;color:var(--muted);border:1px dashed var(--line);border-radius:8px;padding:8px 18px}
@@ -113,7 +114,6 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
   </div>
   <div class="bar gut">
     <div class="mark"><i></i>Willowisp</div>
-    <a class="askl" href="/ask">Ask a question →</a>
   </div>
   <div class="pitch gut">
     <h1>Fire burns <em>differently</em> out here.</h1>
@@ -137,6 +137,7 @@ body{background:var(--space);color:var(--ink);font-family:var(--body);font-size:
     <path d="M-60,250 C300,120 520,520 860,640 S1400,820 1680,700" fill="none" stroke="url(#rg)" stroke-width="46" filter="url(#rb)" opacity=".55"/>
     <path d="M-60,262 C300,140 520,530 860,646 S1400,810 1680,690" fill="none" stroke="url(#rg)" stroke-width="3"/>
   </svg>
+  <a class="askl envask gut" href="/ask">Ask a question →</a>
   <div class="envin gut">
     <div class="envhead">
       <div class="eyebrow">Step 1 · Where does the fire burn?</div>

@@ -403,14 +403,6 @@ body.side-folded .side-toggle { top: 56px; }
           <button type="button" data-q="What happened on Mir in 1997, and how did the crew put the fire out?">What happened on Mir in 1997?</button>
           <button type="button" data-q="Does helium put out a burning fuel droplet in orbit better than nitrogen?">Does helium put out a droplet flame better than nitrogen?</button>
         </div>
-        <div class="start-env">
-          <div class="start-or">a question alone opens its answer with PSI citations, no simulation<b>or choose an environment to simulate</b></div>
-          <div class="env-cards">
-            <a class="env mir" id="env-mir" href="/mir/flyin"><b>Mir 1997 · Kvant-1</b><span>The oxygen-candle fire, Feb 1997</span><small>880 PSI test rows · 14 datasets</small><small>CFD scene + precomputed run library</small><i class="go">Enter ▸</i></a>
-            <div class="env moon" aria-disabled="true"><b>Moon Base</b><span>≥30 % O₂ · ≤70 kPa cabin</span><small>64 PSI test rows · 2 datasets</small><small><em class="sparse">sparse evidence</em> + 2 Moon runs</small><i class="later">coming later</i></div>
-            <div class="env custom" aria-disabled="true"><b>Customization</b><span>Your own module, atmosphere, devices</span><small>not in this build</small></div>
-          </div>
-        </div>
         <div hidden class="dock-icons">
           <span class="tile-i lab"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M19 9h10M21 9v11L11.5 36.5A3 3 0 0 0 14.1 41h19.8a3 3 0 0 0 2.6-4.5L27 20V9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.2 31h15.6l3 5.4a1.6 1.6 0 0 1-1.4 2.4H14.6a1.6 1.6 0 0 1-1.4-2.4z" fill="#fff" opacity=".9"/><circle cx="22" cy="26" r="1.5" fill="#fff"/><circle cx="26.5" cy="23" r="1.1" fill="#fff"/></svg></span>
           <span class="tile-i paper"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 7h14l8 8v23a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z" fill="#fff"/><path d="M28 7v6a2 2 0 0 0 2 2h6z" fill="#000" opacity=".22"/><path d="M16.500 22h15M16.500 27.500h15M16.500 33h9.500" stroke="#000" stroke-opacity=".38" stroke-width="2.2" stroke-linecap="round"/></svg></span>
@@ -527,11 +519,10 @@ let busy = false, model = "", models = [], nTurn = 0;
   $("#hs-fold").onclick = () => setSide(true);
   window.WWHistory = { add: (q, inv) => { store.history = [...(store.history || []).filter((h) => h.q !== q), { q, inv, at: Date.now() / 1000 }]; render(); } };
 })();
-// Start screen: the example chips fill the bar and ask; the Mir card goes to the fly-in, carrying a typed question into Main's chat.
+// Start screen: the example chips fill the bar and ask; 
 (function start() {
   const chips = $("#start-chips"); if (!chips) return;
   chips.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; $("#q").value = b.dataset.q; ask(); };
-  $("#env-mir").onclick = (e) => { const q = $("#q").value.trim(); if (q) { e.preventDefault(); location.href = "/mir/flyin?q=" + encodeURIComponent(q); } };
 })();
 
 async function init() {
