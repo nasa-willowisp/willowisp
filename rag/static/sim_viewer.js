@@ -25,6 +25,7 @@
     let ready = null, frame = null, alive = true, status = "checking";
     if (opts.scenario !== undefined && opts.scenario !== null) want.scenario = String(opts.scenario);
     if (opts.q) want.q = opts.q;
+    const defaultQ = opts.q || null;
 
     const box = el("div", "position:relative;width:100%;height:100%;min-height:inherit;background:var(--bg,#0b0c10);overflow:hidden");
     const note = el("div", "position:absolute;left:12px;top:12px;z-index:2;font:500 12px/1.4 var(--mono,ui-monospace,monospace);" +
@@ -103,7 +104,11 @@
       get status() { return status; },
       setScenario(id) {
         if (id !== null && (typeof id !== "string" || !ID_RE.test(id))) id = null;
-        want.scenario = id; sendScenario();
+        // a different run starts from the default quantity (the viewer itself restarts the time at 0)
+        const changed = id !== want.scenario;
+        want.scenario = id;
+        if (changed && defaultQ) { want.q = defaultQ; sendQ(); }
+        sendScenario();
         if (id === null) setNote("");
       },
       highlight(position) { want.ext = typeof position === "string" ? position : null; sendExt(); },

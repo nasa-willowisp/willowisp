@@ -68,6 +68,9 @@ p { margin: 0 0 10px; }
 .flowbox select, .flowbox input[type=range] { width: 100%; }
 .flowbox select { font: 12px var(--f-body); background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 3px; }
 .flowbox .row { margin-top: 0; align-items: center; }
+.playbar { display: flex; align-items: center; gap: 8px; }
+.playbar input[type=range] { flex: 1; min-width: 0; width: auto; }
+.playbar .num { min-width: 5.5em; text-align: right; }
 .legend { position: absolute; left: 12px; bottom: max(12px, env(safe-area-inset-bottom, 0px)); font: 11.5px var(--f-mono); color: var(--muted);
   background: color-mix(in srgb, var(--panel) 85%, transparent); border-radius: 4px; padding: 6px 8px; }
 .btn { font: 500 12px var(--f-body); border: 1px solid var(--rule); background: var(--panel); color: var(--ink); border-radius: 4px; padding: 4px 8px; cursor: pointer; }
@@ -124,6 +127,12 @@ html.embed main { grid-row: 1; height: 100%; }
 html.embed aside, html.embed .sidetoggle, html.embed #toggles, html.embed #fsc, html.embed #ftog, html.embed #fmsg,
 html.embed .flowbox .fh, html.embed #hint, html.embed #detail-credit br, html.embed #flowbox[hidden] { display: none !important; }
 html.embed .hud { z-index: 2; }
+/* embed: Play, slider and time sit along the bottom edge of the 3D pane (ui-contract), the HUD keeps Temp|Smoke|Both, Cutaway, Reset view */
+html.embed .playbar { position: absolute; z-index: 2; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: max(12px, env(safe-area-inset-bottom, 0px)); padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent); }
+html.embed .playbar[hidden] { display: none !important; }
+html.embed main:has(#detail-credit:not([hidden])) .playbar { bottom: 62px; }   /* keep the CC-BY credit readable under it */
 html.embed .flowbox { border-top: 0; margin: 0 0 8px; padding-top: 0; }
 html.embed .legend { display: none; }
 html.embed .legend:has(#detail-credit:not([hidden])) { display: block; }
@@ -154,8 +163,11 @@ html.embed .legend:has(#detail-credit:not([hidden])) { display: block; }
       <div class="flowbox" id="flowbox">
         <div class="fh">3D results</div>
         <select id="fsc" aria-label="Scenario for 3D results"></select>
-        <div class="row"><button class="btn" id="fplay" type="button">Play</button><span class="num" id="ftime">–</span></div>
-        <input type="range" id="fslider" min="0" max="0" value="0" aria-label="Time">
+        <div class="playbar" id="playbar">
+          <button class="btn" id="fplay" type="button">Play</button>
+          <input type="range" id="fslider" min="0" max="0" value="0" aria-label="Time">
+          <span class="num" id="ftime">–</span>
+        </div>
         <div class="toggles" id="ftog"></div>
         <div class="src" id="fmsg"></div>
       </div>
@@ -833,7 +845,7 @@ function drawFrame(t) {
 requestAnimationFrame(frame);
 
 /* ---------- 3D flow results (FDS Plot3D, fetched per scenario) ---------- */
-const FLOW = { data: null, frame: 0, playing: false, meshes: {}, cache: {}, last: 0 };
+const FLOW = { data: null, id: null, frame: 0, playing: false, meshes: {}, cache: {}, last: 0 };
 const ISO_STYLE = {
   smoke_dense: { label: 'Dense smoke (visibility < 3 m)', color: '#3b3f44', opacity: 0.62, on: true },
   smoke_haze:  { label: 'Haze (visibility < 10 m)', color: '#9aa3a8', opacity: 0.16, on: true },
@@ -851,7 +863,11 @@ Object.entries(ISO_STYLE).forEach(([k, st], i) => {
 });
 const SC_NAMES = { baseline: 'Baseline (20 kW, 5 min, fan on)', fan_off: 'Fan off', short_90s: '90 s burn', long_14min: '14 min burn', hrr_40kw: '40 kW', dm_hatch_closed: 'Soyuz descent hatch closed', baseline_supp: 'Extinction model on (control)', ext_P7_supp: 'Extinguisher P7, extinction on' };
 const flowbox = document.getElementById('flowbox'), fplay = document.getElementById('fplay');
-if (EMBED) flowbox.hidden = true;   // shown only while a run's 3D result is loaded
+const playbar = document.getElementById('playbar');
+if (EMBED) document.querySelector('main').appendChild(playbar);   // along the bottom edge, not in the HUD
+// the run's 3D result controls (quantity switch, and in embed the playback bar) show only while a result is loaded
+function showFlow(on) { if (EMBED) { flowbox.hidden = !on; playbar.hidden = !on; } }
+showFlow(false);
 // q=temp|smoke|both (URL or mir:setQuantity) drives the iso layers; tracers are left alone
 const Q_ISOS = { temp: ['warm_60c', 'hot_200c'], smoke: ['smoke_dense', 'smoke_haze'] };
 const QBTN = {};
@@ -913,7 +929,8 @@ function clearFlow() {
   FLOW.meshes = {}; FLOW.cache = {}; FLOW.data = null;
   trail.visible = false;
   document.getElementById('ftime').textContent = '–';
-  if (EMBED) flowbox.hidden = true;
+  FLOW.frame = 0; FLOW.id = null; fsl.value = 0;   // the next run starts from t = 0
+  showFlow(false);
 }
 async function loadScenario(name) {
   const token = ++loadToken, label = SC_NAMES[name] || name;
@@ -946,11 +963,13 @@ async function loadScenario(name) {
   Object.values(FLOW.meshes).forEach(m => { flowGroup.remove(m); m.geometry.dispose(); });
   FLOW.meshes = {}; FLOW.cache = {};
   FLOW.data = data;
+  if (FLOW.id !== name) { FLOW.frame = 0; FLOW.playing = false; fplay.textContent = 'Play'; }   // a different run: back to t = 0
+  FLOW.id = name;
   const H = data.H;
   fsl.max = H.frames.length - 1;
   initTracers();
   showFrame(Math.min(FLOW.frame, H.frames.length - 1));
-  if (EMBED) flowbox.hidden = false;
+  showFlow(true);
   fmsg.textContent = `${H.frames.length} snapshots, every ${H.frames[1] ? Math.round(H.frames[1].t - H.frames[0].t) : 0} s. Ignition at 30 s.`;
   post({ type: 'mir:loaded', id: name, frames: H.frames.length });
 }
