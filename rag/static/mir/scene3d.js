@@ -6,6 +6,8 @@
 //   api.setAvailable({ P3: false })                                   fades spots the library does not have
 //   await api.loadFlow(url); api.showFrame(i); api.setSurface("temperature" | "smoke")   the viewer's .b64 iso-surfaces
 //   api.flyIn(ms)   camera from far out to the home view, for the station-exterior page
+//   api.setJet({ agent: "CO2" | "N2" | "He", flow: 2 | 6 | 20 | 60 } | null)   the jet arrow on the selected spot and the custom coordinate: length by flow, colour by agent
+//   api.setHatch(closed)   the core-module hatch at x = -0.1 m (r 0.4 m, on the axis): open outline, or a filled disc when closed
 (function () {
   const W = (x, y, z) => new THREE.Vector3(x, z, -y);   // world (x,y,z), z up  ->  three (x,z,-y)
   let dataPromise = null;
@@ -20,12 +22,7 @@
 
   async function create(host, opts = {}) {
     if (!window.THREE) throw new Error("three.js did not load");
-    const DATA = { ...(await load()) };
-    if (opts.nozzles) {   // {P: {p: [x,y,z], dir: "+x"|"-y"|"auto"|"jet", label, about}} from the run library
-      const vec = (d) => d === "+x" ? [1, 0, 0] : d === "-x" ? [-1, 0, 0] : d === "+y" ? [0, 1, 0] : d === "-y" ? [0, -1, 0] : d === "+z" ? [0, 0, 1] : d === "-z" ? [0, 0, -1] : [0, -1, 0];
-      const noz = {}; for (const k of Object.keys(opts.nozzles)) { const n = opts.nozzles[k]; if (n && n.p && n.p.length === 3) noz[k] = { p: n.p, d: vec(n.dir), dir: n.dir || "auto", label: n.label || k, about: n.about || "" }; }
-      if (Object.keys(noz).length) DATA.nozzles = noz;
-    }
+    const DATA = await load();
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.localClippingEnabled = true;
@@ -89,6 +86,13 @@
     if (opts.probes) Object.keys(PRB).forEach((k) => { const p = PRB[k]; addPick({ id: k, kind: "probe", px: 3.5, pos: W(p[0], p[1], p[2]) }); });
     if (opts.labels !== false) [["core module", W(-3.3, 0, 2.2)], ["Kvant-1", W(3.0, 0, 2.1)], ["Soyuz", W(7.9, 0, 1.3)], ["TGK fire", W(2.7, 1.5, -.6)], ["fan", W(.3, 0, .8)]].forEach((a) => mkLab(a[0], "part", a[1]));
 
+    // ---- core-module hatch: a disc in the plane normal to x, not clipped by the cutaway ----
+    const hatchLine = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 64 }, (_, i) => { const a = i / 64 * Math.PI * 2; return W(-.1, .4 * Math.cos(a), .4 * Math.sin(a)); })), new THREE.LineBasicMaterial());
+    const hatchFill = new THREE.Mesh(new THREE.CircleGeometry(.4, 48), new THREE.MeshBasicMaterial({ color: 0xff8a75, transparent: true, opacity: .85, side: THREE.DoubleSide }));
+    hatchFill.rotation.y = Math.PI / 2; hatchFill.position.copy(W(-.1, 0, 0)); hatchFill.visible = false;
+    scene.add(hatchLine); scene.add(hatchFill);
+    let hatchClosed = false; const hatchLab = opts.labels !== false ? mkLab("core hatch", "part", W(-.1, 0, .6)) : null;
+
     let arrow = null, sel = null, values = {}, avail = null, fanOn = true, custom = null, customArrow = null;
     const dyn = [];   // candidate markers from the LLM, replaced on each call
     const applyTheme = () => { readTokens();
@@ -96,7 +100,7 @@
       M.tgk.color.copy(mix(T.ink, T.muted, .3)); M.cart.color.copy(mix(T.ember, T.ink, .35));
       edgeMats.forEach((m) => m.color.copy(T.muted));
       flameM.color.copy(T.ember); coreM.color.copy(T.emberSoft);
-      duct.material.color.copy(T.o2); fanArrow.setColor(T.o2); ringL.material.color.copy(T.o2); grid.material.color.copy(T.line);
+      duct.material.color.copy(T.o2); fanArrow.setColor(T.o2); ringL.material.color.copy(T.o2); grid.material.color.copy(T.line); hatchLine.material.color.copy(T.muted);
       recolor(); };
     const fmt = (v) => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
     function recolor() {
@@ -118,9 +122,16 @@
       if (opts.onScale) opts.onScale(ks.length && isFinite(lo) ? { lo: fmt(lo), hi: fmt(hi) } : null);
       need();
     }
+    // ---- jet arrow: length by flow, colour by agent; the selected spot and the custom coordinate share it ----
+    const JET_LEN = { 2: .4, 6: .7, 20: 1.0, 60: 1.3 }, JET_COL = { CO2: 0xd7b4ff, N2: 0x58b4e6, He: 0x4cc79a };
+    let jet = null, customC = null;   // jet: {agent, flow} or null; customC: the last setCustom() argument
+    const jetArrow = (dir, pos) => { const len = (jet && JET_LEN[jet.flow]) || .75, col = (jet && JET_COL[jet.agent]) || T.ember.getHex(), head = Math.min(.3, .18 * len / .75);
+      return new THREE.ArrowHelper(dir, pos, len, col, head, head * .55); };
+    const aimDir = (a) => /^[+-][xyz]$/.test(a || "") ? W(a[1] === "x" ? (a[0] === "-" ? -1 : 1) : 0, a[1] === "y" ? (a[0] === "-" ? -1 : 1) : 0, a[1] === "z" ? (a[0] === "-" ? -1 : 1) : 0) : null;
+    const drawCustomArrow = () => { if (customArrow) { scene.remove(customArrow); customArrow = null; } const d = custom && customC && aimDir(customC.aim); if (d) { customArrow = jetArrow(d, custom.pos); scene.add(customArrow); } };
     const select = (o, fire) => {
       sel = o; if (arrow) { scene.remove(arrow); arrow = null; }
-      if (o && (o.kind === "noz" || (o.kind === "cand" && o.dir))) { arrow = new THREE.ArrowHelper(o.dir, o.pos, .75, T.ember.getHex(), .18, .1); scene.add(arrow); }
+      if (o && (o.kind === "noz" || (o.kind === "cand" && o.dir))) { arrow = o.kind === "noz" ? jetArrow(o.dir, o.pos) : new THREE.ArrowHelper(o.dir, o.pos, .75, T.ember.getHex(), .18, .1); scene.add(arrow); }
       recolor();
       if (fire && opts.onPick) opts.onPick(o ? o.id : null, o && o.n);
     };
@@ -228,11 +239,16 @@
       setCustom: (c) => {
         if (custom) { scene.remove(custom.mesh); custom.lab.d.remove(); picks.splice(picks.indexOf(custom), 1); labels.splice(labels.indexOf(custom.lab), 1); custom = null; }
         if (customArrow) { scene.remove(customArrow); customArrow = null; }
+        customC = c || null;
         if (!c) { need(); return; }
         custom = addPick({ id: "custom", kind: "custom", px: 9, pos: W(c.xyz[0], c.xyz[1], c.xyz[2]) }); custom.lab = mkLab(`✦ ${c.label || "nozzle"} (${c.xyz.map((v) => v.toFixed(2)).join(", ")})`, "sel", null);
-        if (/^[+-][xyz]$/.test(c.aim || "")) { const d = W(c.aim[1] === "x" ? (c.aim[0] === "-" ? -1 : 1) : 0, c.aim[1] === "y" ? (c.aim[0] === "-" ? -1 : 1) : 0, c.aim[1] === "z" ? (c.aim[0] === "-" ? -1 : 1) : 0); customArrow = new THREE.ArrowHelper(d, custom.pos, .75, T.ember.getHex(), .18, .1); scene.add(customArrow); }
+        drawCustomArrow();
         recolor();
       },
+      // j: {agent: "CO2"|"N2"|"He"|null, flow: 2|6|20|60|null} or null; re-draws the selected spot's and the custom coordinate's arrows
+      setJet: (j) => { jet = j || null; if (sel) select(sel, false); drawCustomArrow(); need(); },
+      // closed: a filled disc; open: outline only. Not clipped by the cutaway
+      setHatch: (closed) => { hatchClosed = !!closed; hatchFill.visible = hatchClosed; if (hatchLab) hatchLab.d.textContent = hatchClosed ? "core hatch · closed" : "core hatch"; need(); },
       setValues: (vals) => { values = {}; if (vals) Object.keys(vals).forEach((k) => { if (NOZ[k] && vals[k]) values[k] = vals[k]; }); recolor(); },
       setAvailable: (map) => { avail = map || null; recolor(); },
       setFan: (on) => { fanOn = !!on; fanArrow.visible = fanOn; duct.visible = true; need(); },

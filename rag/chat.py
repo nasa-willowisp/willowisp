@@ -16,7 +16,7 @@ import re
 
 import anthropic
 
-from . import config, exptables, geometry, testdb, tower
+from . import config, exptables, geometry, goal_a, testdb, tower
 from .answer import HIGHLIGHT, SYSTEM as BASE_SYSTEM, format_context
 from .retrieve import Hit
 
@@ -524,18 +524,29 @@ def run_tool(con, name: str, args: dict, question: str = ""):
 
 
 def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: list[Hit], model: str,
-                      max_rounds: int = 7, search=None):
+                      max_rounds: int = 7, search=None, goal: dict | None = None):
     """search(query, accession or None) -> [Hit]: when given, the model can search the documents again
-    (search_documents). Yields ("more_sources", all hits so far) after each search that found something new."""
+    (search_documents). Yields ("more_sources", all hits so far) after each search that found something new.
+
+    goal: the Mir page's Goal A context, {"ctx": rag.mir_routes.goal_a_ctx(...), "text": rag.goal_a.context_text(...)}.
+    It adds propose_setup_runs and psi_evidence_goal_a (rag.goal_a) and the setup guide. con may be None then (no test
+    database on this machine): the database tools are left out and the loop still runs."""
     hits = list(hits)
     user = (f"<excerpts>\n{format_context(hits)}\n</excerpts>\n\nQuestion: {question}" if hits
             else f"(No document excerpts matched.)\n\nQuestion: {question}")
     messages = [{"role": "user", "content": user}]
     cat = catalog() if search else ""
-    path = tower.available()
+    path = tower.available() and con is not None
     geo = geometry.available()
-    system = SYSTEM + EVIDENCE_GUIDE + (PATH_GUIDE if path else "") + (GEOMETRY_GUIDE if geo else "") + (SEARCH_GUIDE + cat if cat else "") + HIGHLIGHT
-    tools = TOOLS + [EVIDENCE_TOOL] + ([PATH_TOOL] if path else []) + ([GEOMETRY_TOOL] if geo else []) + ([SEARCH_TOOL] if cat else [])
+    db = con is not None
+    system = (SYSTEM + EVIDENCE_GUIDE if db else BASE_SYSTEM) + (PATH_GUIDE if path else "") + (GEOMETRY_GUIDE if geo else "") \
+        + (SEARCH_GUIDE + cat if cat else "") + HIGHLIGHT
+    tools = (TOOLS + [EVIDENCE_TOOL] if db else []) + ([PATH_TOOL] if path else []) + ([GEOMETRY_TOOL] if geo else []) + ([SEARCH_TOOL] if cat else [])
+    goal_tools = {}
+    if goal:
+        system += goal_a.guide() + goal["text"]
+        goal_tools = {t["name"]: t for t in (goal_a.propose_tool(), goal_a.EVIDENCE_TOOL)}
+        tools = tools + list(goal_tools.values())
     known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
     for _ in range(max_rounds):
         with client.beta.messages.stream(
@@ -573,6 +584,15 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
                         text = "No new excerpts: the best matches for that query are already among the excerpts you have."
                     if args.get("investigation") and not acc:
                         text = f"(Unknown investigation {args['investigation']!r}; searched all investigations.)\n" + text
+                elif u.name == "invalid_tool_call":   # rag.cli_llm: the <tool_calls> block was not valid JSON
+                    results.append({"type": "tool_result", "tool_use_id": u.id, "is_error": True,
+                                    "content": f"Your <tool_calls> block was not valid JSON ({args.get('error')}, near {args.get('near')!r}). "
+                                               "Send the same calls again as valid JSON (escape quotes inside strings) and write no other text."})
+                    continue
+                elif u.name in goal_tools:
+                    text, events = goal_a.run_tool(u.name, args, goal["ctx"])
+                    for ev in events:
+                        yield ev
                 else:
                     text, events = run_tool(con, u.name, args, question)
                     for ev in events:

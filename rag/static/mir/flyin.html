@@ -59,7 +59,7 @@
 <script>
 (async function () {
   const q = new URLSearchParams(location.search).get("q");
-  const dest = "/mir" + (q ? "?q=" + encodeURIComponent(q) : "");
+  const dest = "/mir/main" + (q ? "?q=" + encodeURIComponent(q) : "");
   // going on to Main replaces this page in the browser history, so Back from Main returns to Start
   const go = () => location.replace(dest);
   document.getElementById("enter").onclick = go;

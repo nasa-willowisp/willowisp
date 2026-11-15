@@ -984,7 +984,6 @@ def _fake_anthropic(monkeypatch, tool_input=None, raises=None, calls=None):
     class Anthropic:
         def __init__(self, **kw):
             self.messages = Messages()
-            self.beta = types.SimpleNamespace(messages=self.messages)
 
     monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=Anthropic))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
@@ -1004,8 +1003,7 @@ def test_recommend_claude_path(rec, monkeypatch):
     assert [(e["psi"], e["text"]) for e in j["evidence"]] == [("PSI-26", GOOD["evidence"][0]["text"])]
     kw = calls[0]
     assert kw["model"] == "claude-sonnet-5-5"
-    assert kw["tool_choice"]["type"] == "auto"   # forced tool choice is a 400 on Claude Sonnet 5.5
-    assert "propose_sweep exactly once" in kw["messages"][0]["content"]
+    assert kw["tool_choice"] == {"type": "tool", "name": "propose_sweep"}
     props = kw["tools"][0]["input_schema"]["properties"]["factors"]["properties"]
     assert list(props) == ["ext_position"]
     assert props["ext_position"]["items"]["enum"] == NOZZLE_LEVELS
@@ -1075,7 +1073,7 @@ def test_sweep_script_loads_and_exports_the_recommended_popup():
 
 # ------------------------------------------------------------------ pages on the main server
 
-MIR_PAGES = {"/mir": "mir_start.html", "/mir/main": "mir_main.html", "/mir/doe": "mir_doe.html"}
+MIR_PAGES = {"/mir/main": "mir_main.html", "/mir/doe": "mir_doe.html"}   # /mir itself redirects to /mir/main
 
 
 _RAG_ONLY_MODULES = ("anthropic", "pymupdf", "chromadb", "sentence_transformers")
@@ -1155,10 +1153,14 @@ def test_main_loads_the_shared_scripts_before_its_own():
 
 
 def test_start_card_opens_the_flyin():
-    """The Start page's Mir environment card leads into the fly-in and on to Main; a typed question rides along."""
-    html = (sim_routes.STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    assert 'id="env-mir" href="/mir/flyin"' in html and 'href="/simulation"' not in html
-    assert '"/mir/flyin?q=" + encodeURIComponent(q)' in html
+    """The start screen's Mir card leads into the fly-in and on to Main."""
+    html = (sim_routes.STATIC_DIR / "start.html").read_text(encoding="utf-8")
+    assert 'id="enter" href="/mir/flyin"' in html and 'href="/simulation"' not in html
+
+
+def test_main_server_sends_mir_to_the_sim_main(main_app):
+    r = TestClient(main_app).get("/mir", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main"
 
 
 # ------------------------------------------------------------------ solver fields (/mir/fields)
@@ -1308,10 +1310,9 @@ def test_library_does_not_add_fields_to_a_mock_run(empty_env):
 def test_standalone_start_screen_leads_into_flyin_then_main(empty_env):
     r = empty_env.get("/")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-    assert 'id="env-mir" href="/mir/flyin"' in r.text
-    assert re.search(r'/static/ww\.js\?v=\d+', r.text)          # same stamping as the full server's page helper
-    for tile in ('href="/lab"', 'href="/investigations"', 'href="/gaps"'):
-        assert tile in r.text
+    assert 'id="enter" href="/mir/flyin"' in r.text
+    r = empty_env.get("/ask")                                     # the question page, as on the full server
+    assert r.status_code == 200 and re.search(r'/static/ww\.js\?v=\d+', r.text)   # same stamping as the full server's page helper
 
 
 @pytest.mark.parametrize("path", ["/lab", "/graph", "/play"])

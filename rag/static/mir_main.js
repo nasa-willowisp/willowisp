@@ -5,8 +5,7 @@
 // workbench (sim_workbench.js: run card, 3D, field map with cell inspector, chart grid), with a "Solve log" tab. Main (pinned) is the 3D setup view.
 // The settings are on the configuration bar docked under the centre (sim_config.js). Built on SimState, SimLibrary,
 // SimJobs, SimConfig, SimRunCard, SimViewer and SimFields. The open job is in the URL (job=),
-// the open run in s.run. Run in "recommended" mode (or a question carried from Start, or helper=1) opens the helper
-// (sim_helper.js) in the centre: the LLM answers the question from the PSI evidence and places one nozzle coordinate.
+// the open run in s.run.
 (function () {
   "use strict";
   const esc = SimState.esc, FIXED = SimState.FIXED;
@@ -20,12 +19,10 @@
   let tab = "result";        // "result" | "solve": which view of a done job
   let mon = null, live = false;   // the solver monitor on screen; live = it follows a job that is not done yet
   let clock = null;          // run time (s) shared by the 3D playback and the Fields slider; null until one moves
-  let planOpen = false;      // the helper (sim_helper.js) fills the centre; URL helper=1
 
   // ---- frame and centre
   const sh = SimShell.mount(document.body, {
     onRun: () => runCurrent(),
-    onRecommended: () => openPlan(),   // Run in "recommended" mode: the helper in the centre
     getContextLabel: contextLabel,
     // exploreHref: (a) => url for an answer's "Explore data" (a = {text, sources, studies, lab}); DoE passes
     // its dashboard link here later. Unset, the answer links to the Lab on its main study (a.lab).
@@ -33,9 +30,17 @@
       const s = SimState.get(), j = openJob(), d = j ? j.devices : s.devices, ext = d.ext;
       return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
     },
+    // Goal A (mir_goal_a.js): every question carries the setup as Goal A context; the answer's proposed runs show as cards
+    extraBody: window.MirGoalA ? () => window.MirGoalA.extraBody() : undefined,
+    renderCards: window.MirGoalA ? (t, cards) => window.MirGoalA.renderCards(t, cards) : undefined,
   });
   const centre = sh.centre;
-  centre.innerHTML = `<div class="sim-tabs" id="jobTabs" role="group" aria-label="Job view" hidden>
+  // VS Code-style frame: run tabs above the centre (sim_tabs.js) and draggable dividers (sim_layout.js); both are
+  // saved in localStorage, so the open tabs, the active one and the pane sizes come back after a reload
+  sh.root.classList.add("st-shell");
+  SimLayout.mountShell(sh);
+  const tabs = SimTabs.create({ exists: (id) => !!SimJobs.get(id) });
+  centre.innerHTML =`<div class="sim-tabs" id="jobTabs" role="group" aria-label="Job view" hidden>
       <button type="button" class="mir-chip" data-t="result">Result</button><button type="button" class="mir-chip" data-t="solve">Solve log</button>
     </div>
     <section class="sim-head panel" id="runHead" aria-label="Run"></section>
@@ -51,12 +56,6 @@
     <section class="sim-solve panel" id="solveHost" aria-label="Solve" hidden></section>`;
   const $ = (id) => document.getElementById(id);
   const head = $("runHead"), plot = $("runPlot"), solveHost = $("solveHost"), tabsEl = $("jobTabs");
-  // the helper view (its host is a child of the centre, shown by data-view="plan")
-  const helper = SimHelper.mount(centre, {
-    onClose: () => { planOpen = false; render(); },
-    onRun: () => { planOpen = false; render(); runCurrent(); },   // "Place and run": the placed setting as a named job
-  });
-  function openPlan() { planOpen = true; active = null; render(); helper.open(SimState.get()); }
   const showError = (msg) => { head.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; plot.innerHTML = ""; };
   const titleOf = (j) => (SimJobs.paramText(j.devices) === j.name ? j.name : j.name + " \u00b7 " + SimJobs.paramText(j.devices));
   const openJob = () => (active ? SimJobs.get(active) : null);
@@ -67,22 +66,23 @@
     const s = SimState.get();
     if (s.run) { syncViewer(); return; }                       // a run is open: the picked tag snaps back
     if (pos !== null && !SimLibrary.positions().some((p) => p.id === pos)) { syncViewer(); return; }
+    if (window.MirGoalA) window.MirGoalA.clearPoint();          // a preset picked by hand replaces an applied card's point
     SimState.set({ devices: Object.assign({}, s.devices, { ext: SimState.extAt(pos, s.devices.ext) }) });
   });
   // 3D and Fields follow each other's time; setTime on either side does not echo back.
   viewer.on("time", (t) => { clock = t; if (fields) fields.setTime(t); });
   function syncViewer() {
-    const s = SimState.get();
+    const s = SimState.get(), x = s.devices.ext;
+    // the jet arrow follows the agent and flow on the bar; the core hatch shows once a Goal A card has set it
+    if (viewer.setJet) viewer.setJet(!s.run && x ? { agent: x.agent, flow: x.flow_l_s } : null);
+    if (viewer.setCoreHatch) viewer.setCoreHatch(!s.run && window.MirGoalA ? window.MirGoalA.hatch() : null);
     if (s.run) {
       viewer.highlight(null); viewer.setScenario(null);          // the workbench has its own 3D view
     } else {
       viewer.setScenario(null);
-      const pos = s.devices.ext ? s.devices.ext.position : null;
-      if (pos && pos.charAt(0) === "{") {   // a free point from the helper: {u, v, w, aim}
-        let pt = null;
-        try { pt = JSON.parse(pos); } catch (e) { pt = null; }
-        if (pt) viewer.setPosition(pt); else viewer.highlight(null);
-      } else viewer.highlight(pos);
+      const pt = window.MirGoalA && s.devices.ext ? window.MirGoalA.point() : null;   // an applied Goal A card off every preset
+      if (pt) viewer.setPosition(Object.assign({}, pt.uvw, { aim: pt.aim }));
+      else viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
     }
   }
 
@@ -119,12 +119,63 @@
   });
   const formEl = form.input.parentNode;
   sh.runBtn.before(formEl);
+  // left list: a single click opens the job in the preview tab, a double click keeps it (VS Code)
   const jobList = SimJobs.mountList(sh.list, {
     active: () => active,
-    onOpen: (j) => { planOpen = false; active = j.id; tab = j.status === "done" ? "result" : "solve"; render(); },
-    onMain: () => { planOpen = false; active = null; render(); },
-    onRemove: (j) => SimJobs.remove(j.id),
+    onOpen: (j) => openTab(j.id, false),
+    onPin: (j) => openTab(j.id, true),
+    onMain: () => { tabs.activate(null); goTab(null); },
+    onRemove: (j) => {
+      const next = tabs.has(j.id) ? tabs.close(j.id) : tabs.active();
+      if (active === j.id) active = null;            // nothing to save for a job that is going away
+      SimJobs.remove(j.id);
+      if (next !== active) goTab(next); else tabBar.render();
+    },
   });
+
+  // ---- run tabs: Main is always the first tab; each job tab keeps its own view (Result / Solve log, the clock,
+  // the scroll positions) while another tab is shown
+  // The tab row holds the strip and, at its right end, the open run's Result | Solve log switch (as VS Code puts an
+  // editor's own actions at the end of its tab row), so the switch takes no row of its own in the centre.
+  const tabRow = document.createElement("div");
+  tabRow.className = "st-row";
+  sh.root.insertBefore(tabRow, centre);
+  const tabBar = tabs.mountBar(tabRow, {
+    label(id) {
+      const j = SimJobs.get(id);
+      if (!j) return { name: id };
+      const p = SimJobs.paramText(j.devices);
+      const mark = j.status === "done" ? "✓" : j.status === "missing" ? "✗" : j.status === "solving" ? Math.round(SimJobs.progress(j.id) * 100) + "%" : "⋯";
+      return { name: j.name, detail: p === j.name ? "" : p, mark, status: j.status };
+    },
+    onActivate: (id) => goTab(id),
+  });
+  const tabEnd = document.createElement("div");
+  tabEnd.className = "st-end";
+  tabEnd.appendChild(tabsEl);
+  tabRow.appendChild(tabEnd);
+  const wbHost = $("workbench");
+  function saveView() {
+    if (!active || !tabs.has(active)) return;
+    const v = Object.assign({}, tabs.view(active), { tab });
+    if (bench && viewing) {
+      v.time = bench.time; v.scroll = wbHost.scrollTop;
+      const c = wbHost.querySelector(".sw-charts"); v.chartsScroll = c ? c.scrollTop : 0;
+    }
+    tabs.setView(active, v);
+  }
+  // show tab id (null = Main); the tab store already has it
+  function goTab(id) {
+    if (id && !SimJobs.get(id)) id = null;
+    if (id === active && (id || centre.dataset.view === "setup")) { tabBar.render(); jobList.render(); return; }
+    saveView();
+    active = id;
+    const j = openJob(), v = active ? tabs.view(active) : null;
+    tab = j && j.status === "done" ? (v && v.tab === "solve" ? "solve" : "result") : "solve";
+    render();
+  }
+  function openTab(id, keep) { if (keep) tabs.pin(id); else tabs.preview(id); goTab(id); }
+  window.addEventListener("pagehide", saveView);   // the clock and scroll of the open tab survive a reload
 
   // The setup's "cached ✓" / "not simulated yet" is on the configuration bar; the Run box shows only warnings.
   function renderStatus() { sh.setStatus(""); }
@@ -149,36 +200,25 @@
     } catch (e) { /* the page still works */ }
   }
 
-  function setPlanParam(on) {
-    try {
-      const u = new URL(location.href);
-      if (on) u.searchParams.set("helper", "1"); else u.searchParams.delete("helper");
-      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
-    } catch (e) { /* the page still works */ }
-  }
-
   function render() {
     const my = ++seq, j = openJob();
     if (active && !j) active = null;
     stopMon();
-    if (planOpen) {   // the helper takes the centre; no job is open
-      active = null; tabsEl.hidden = true; setRun(null); clearResult(); solveHost.hidden = true;
-      sh.setView("plan"); syncViewer(); setJobParam(null); setPlanParam(true);
-      jobList.render(); renderStatus(); renderContext(); helper.render();
-      return;
-    }
-    setPlanParam(false);
     tabsEl.hidden = !(j && j.status === "done");
     [...tabsEl.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === tab)));
     if (!j) {
       setRun(null); clearResult(); solveHost.hidden = true; sh.setView("setup"); syncViewer();
+    } else if (j.dummy && window.MirGoalA) {                    // a Goal A setting the library lacks: the dummy FDS job
+      tabsEl.hidden = true;
+      setRun(null); clearResult(); solveHost.hidden = false; sh.setView("solve");
+      window.MirGoalA.renderDummy(solveHost, j, SimJobs.progress(j.id));
     } else if (j.status === "done" && tab === "result") {
       solveHost.hidden = true; setRun(j.run); showRun(j, my);
     } else {
       setRun(null); clearResult(); solveHost.hidden = false; sh.setView("solve"); showSolve(j, my);
     }
     setJobParam(active);
-    jobList.render(); renderStatus(); renderContext();
+    jobList.render(); tabBar.render(); renderStatus(); renderContext();
   }
 
   function showSolve(j, my) {
@@ -209,13 +249,32 @@
       if (control) control = await withFields(control);
       if (my !== seq || SimState.get().run !== id) return;
       viewing = { id, label: run.label || id, ext: run.params && run.params.ext, flow: !!run.flow, run };
-      bench = SimWorkbench.mount($("workbench"), { run, control, runs: (SimLibrary.index && SimLibrary.index.runs) || [], mock: SimLibrary.mock,
+      bench = SimWorkbench.mount(wbHost, { run, control, runs: (SimLibrary.index && SimLibrary.index.runs) || [], mock: SimLibrary.mock,
         title: (SimJobs.paramText(j.devices) === j.name ? "" : j.name + " \u00b7 ") + (run.label || id) });
+      SimLayout.attachWorkbench(wbHost);
+      restoreView(j.id);
       syncViewer(); renderContext();
     } catch (e) {
       if (my !== seq) return;
       if (/^404\b|unknown run id/.test(e.message)) { SimJobs.patch(j.id, { status: "missing", run: null }); render(); return; }   // a run the library lacks
       showError(e.message);
+    }
+  }
+
+  // a job tab's saved clock and scroll positions, put back on its workbench (the charts load later)
+  function restoreView(id) {
+    const v = tabs.view(id);
+    if (!v || !bench) return;
+    if (typeof v.time === "number") bench.setTime(v.time);
+    wbHost.scrollTop = v.scroll || 0;
+    const c = wbHost.querySelector(".sw-charts");
+    if (c && v.chartsScroll) {
+      const put = () => { if (c.scrollHeight - c.clientHeight >= v.chartsScroll) { c.scrollTop = v.chartsScroll; return true; } return false; };
+      if (!put()) {
+        const mo = new MutationObserver(() => { if (put()) mo.disconnect(); });
+        mo.observe(c, { childList: true, subtree: true });
+        setTimeout(() => mo.disconnect(), 5000);
+      }
     }
   }
 
@@ -230,9 +289,15 @@
     if (SimJobs.nameTaken(name)) { sh.setStatus(name + " is taken", "warn"); form.input.focus(); return; }
     sh.runBtn.disabled = true;
     try {
-      const r = await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
-      const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok ? "queued" : "missing" });
+      const pt = window.MirGoalA ? window.MirGoalA.point() : null;
+      const r = pt ? { status: "missing" } : await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
+      // a setting the library lacks (or an applied card's free nozzle point) runs as a dummy FDS job: progress, no solver
+      const dummy = !ok && !!window.MirGoalA;
+      const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok || dummy ? "queued" : "missing" });
+      if (dummy) SimJobs.patch(j.id, { dummy: true, goalA: lastCard && lastCard.devices === JSON.stringify(s.devices)
+        ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi, hatch: window.MirGoalA.hatch() } : { point: pt, hatch: window.MirGoalA.hatch() } });
       form.reset();
+      saveView(); tabs.pin(j.id);                     // a new run opens as a kept tab
       active = j.id; tab = "solve"; render();
     } catch (e) {
       sh.setStatus(e.message, "warn");
@@ -241,11 +306,26 @@
     }
   }
 
+  // ---- Goal A cards (mir_goal_a.js): "Apply in 3D" sets the devices, names the run and shows Main's 3D view
+  let lastCard = null, applying = false;
+  if (window.MirGoalA) {
+    window.MirGoalA.onApply((card, devices) => {
+      if (active) { saveView(); tabs.activate(null); goTab(null); }
+      applying = true;
+      try { SimState.set({ devices }); } finally { applying = false; }
+      lastCard = { card, devices: JSON.stringify(SimState.get().devices) };
+      form.setName(String(card.name || "").slice(0, 40));
+      syncViewer(); renderContext();
+    });
+  }
+
   // ---- reactions
   SimJobs.on(() => {
+    tabs.prune();                                    // a job removed elsewhere (another browser tab) closes its tab
     const j = openJob();
-    if (active && !j) { active = null; render(); return; }
-    jobList.render();
+    if (active && !j) { active = tabs.active(); render(); return; }
+    jobList.render(); tabBar.render();
+    if (j && j.dummy && window.MirGoalA) { if (j.status === "done") render(); return; }
     if (!j || !mon || !live) return;
     paintMon(j);
     if (j.status === "done") {
@@ -254,11 +334,14 @@
     }
   });
   SimJobs.onTick((id, f) => {
-    jobList.tick(id, f);
+    jobList.tick(id, f); tabBar.tick(id, Math.round(f * 100) + "%");
+    const dj = active === id && window.MirGoalA ? openJob() : null;
+    if (dj && dj.dummy) window.MirGoalA.renderDummy(solveHost, dj, f);
     if (mon && live && active === id) mon.draw(f, "Solving " + Math.round(f * 100) + "%");
   });
   SimState.on((s, old) => {
     if (JSON.stringify(s.devices) !== JSON.stringify(old.devices)) {
+      if (!applying && window.MirGoalA && JSON.stringify(s.devices.ext) !== JSON.stringify(old.devices.ext)) window.MirGoalA.clearPoint();
       form.render(); renderStatus();
       if (!s.run) syncViewer();
     }
@@ -268,7 +351,7 @@
   SimLibrary.load().then(() => {
     sh.setMock(SimLibrary.mock);
     const s = SimState.get();
-    if (s.devices.ext && s.devices.ext.position.charAt(0) !== "{" && !SimLibrary.positions().some((p) => p.id === s.devices.ext.position)) {
+    if (s.devices.ext && !SimLibrary.positions().some((p) => p.id === s.devices.ext.position)) {
       SimState.set({ devices: Object.assign({}, s.devices, { ext: null }) });   // a position the index lacks
     }
     form.render(); renderStatus(); jobList.render(); renderContext();
@@ -279,11 +362,26 @@
   // ---- experiment configuration bar (sim_config.js): docked along the bottom of the centre; it follows the centre's
   // data-view and shows only a one-line summary (with an expand control) while a job or a result is open
   SimConfig.mount(centre);
+  SimLayout.attachSetup(centre);
 
-  // ---- first view: the job in the URL, else the job of the run in the URL (a link from DoE), else Main
+  // ---- first visit (a bare /mir/main, no ?s= or job=): a setting with no cached run moves to the first run with
+  // field data, and an empty job list is filled once with the library's runs (SimJobs.seed), the first one open
+  // (in the preview tab).
+  function firstVisit(idx) {
+    const runs = SimJobs.seedRuns(idx && idx.runs), s = SimState.get();
+    if (!runs.length) return;
+    if (SimLibrary.cached(s.devices) === false) SimState.set({ devices: SimState.devicesOf(runs[0].params) });
+    const added = SimJobs.seed(runs);
+    if (added.length && active === null) openTab(added[0].id, false);
+  }
+
+  // ---- first view: the job in the URL, else the job of the run in the URL (a link from DoE), else Main.
+  // The saved tabs come back either way; a job from the URL that has no tab opens in the preview tab.
   (function start() {
+    tabs.prune();
     let id = null;
     try { id = new URLSearchParams(location.search).get("job"); } catch (e) { /* none */ }
+    if (!id && !SimState.linked) SimLibrary.load().then(firstVisit, () => {});
     const s = SimState.get();
     if (!(id && SimJobs.get(id))) {
       id = null;
@@ -299,13 +397,11 @@
         id = j.id;
       }
     }
+    if (id) { if (tabs.has(id)) tabs.activate(id); else tabs.preview(id); } else tabs.activate(null);
     active = id;
-    const j = openJob();
-    tab = j && j.status === "done" ? "result" : "solve";
+    const j = openJob(), v = tabs.view(id);
+    tab = j && j.status === "done" ? (v && v.tab === "solve" ? "solve" : "result") : "solve";
     form.render();
-    let wantPlan = false;
-    try { wantPlan = new URLSearchParams(location.search).get("helper") === "1"; } catch (e) { /* none */ }
-    if (!j && (wantPlan || (s.question && !s.run))) { openPlan(); return; }   // a question from Start goes to the helper first
     render();
   })();
 })();

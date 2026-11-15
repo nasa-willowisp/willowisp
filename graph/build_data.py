@@ -337,8 +337,22 @@ def flex():
              "out": {"Completion": "ft", "Extinction": "se", "Disruption": "none"}.get(r["Test end"]), "endMode": text(r["end_mode"]),
              "tBurn": num(r["Burn time; s"]), "k": num(r["Burning rate; mm"]), "dExt": num(r["Visible flame extinction diameter; mm"]),
              "cool": "yes" if r["comment_cool_flame"] == "yes" else None, "comment": text(r["sheet_comment"])}
+        t["add"] = flex_added(t, num(r["N initial ambient composition; mole fraction"]))
         out.append(keep(t))
     return out
+
+
+def flex_added(t, n2):
+    """Suppressant added beyond normal air, in %: the CO2 or helium share, or for N2-only gas the nitrogen beyond
+    what air at that oxygen would carry (N2 - 79/21 * O2). Same meaning as the Mir simulation's agent fraction
+    (rag/mir_routes.py flex_points), so the two can be read on one axis. None for other mixtures."""
+    if t["base"] == "N2+CO2":
+        return t["co2"]
+    if t["base"] == "N2+He":
+        return t["he"]
+    if t["base"] == "N2" and n2 is not None and t["o2"] is not None:
+        return round(max(0.0, n2 * 100 - 79 / 21 * t["o2"]), 1)
+    return None
 
 
 def droplet_sim():

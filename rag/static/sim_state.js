@@ -13,6 +13,7 @@
 //                         fn(newState, oldState) on each call, even when nothing changed
 //   on(fn)                subscribe; returns the unsubscribe function
 //   url(path, state?)     path + "?s=..." carrying the state (default: the current one)
+//   linked                true when the page was opened with an ?s= state (a link), false for a bare URL
 //   saved()               EXP tabs of this browser session: [{n, run: {id, label}, devices}]
 //   remember(run, devices) add a saved run (or return the entry already saved for run.id)
 //   sweeps()              SWEEPn entries of this browser session: [{n, f (encoded factors), runs}]
@@ -24,7 +25,6 @@
 //   toQuery(state)        the run library factor query, every factor pinned
 //   encode/decode         base64url JSON; encodeFactors/decodeFactors for the DoE "f" parameter
 //   esc, FACTOR_NAME, levelText(factor, value, index), OUTCOME{label, rank, badge, color}, outcomeColor(key)
-//   reloaded              true when this page load is a reload: the question is dropped and the chat starts empty
 //
 // URL: ?s=<base64url {question?, devices, run?}>; a plain ?q= is read as the question when s has none,
 // then dropped from the URL (the question lives in s).
@@ -255,16 +255,12 @@
     return v || COLOR_FALLBACK[tok];
   }
 
-  let state = fromUrl();
+  let state = fromUrl(), linked = false;
+  try { linked = new URLSearchParams(location.search).has("s"); } catch (e) { /* no URL: a bare page */ }
   try { if (new URLSearchParams(location.search).has("q")) writeUrl(); } catch (e) { /* URL left as it is */ }
-  // A reload starts clean: the carried question is dropped (so it is not asked again) and the chat and the helper start
-  // empty (mir_qa.js and sim_helper.js read SimState.reloaded). Moving between the sim pages keeps them.
-  let reloaded = false;
-  try { const nav = performance.getEntriesByType("navigation")[0]; reloaded = !!nav && nav.type === "reload"; } catch (e) { /* not a browser */ }
-  if (reloaded && state.question) { state.question = ""; writeUrl(); }
 
   window.SimState = {
-    KNOBS, FIXED, get, set, on, url, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
-    esc, FACTOR_NAME, levelText, OUTCOME, outcomeColor, reloaded,
+    KNOBS, FIXED, get, set, on, url, linked, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, devicesOf, toQuery, encode, decode, encodeFactors, decodeFactors,
+    esc, FACTOR_NAME, levelText, OUTCOME, outcomeColor,
   };
 })();

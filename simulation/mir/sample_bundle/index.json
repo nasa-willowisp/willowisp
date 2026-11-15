@@ -1,0 +1,925 @@
+{
+ "schema": "willowisp.mir.library/1",
+ "mock": false,
+ "generated": "2026-11-15T11:17:44+09:00",
+ "case": "mir_kvant1_1997",
+ "family": "ext360",
+ "control": "ext360_control",
+ "caveat": "The candle O2 is only a tracer, so the flame burns cabin O2 and every extinguisher result is a best case. Extinction at 0.2 m is coarse: read out / not out and the ranking, not the seconds.",
+ "geometry": {
+  "version": "v4.1",
+  "origin": [
+   -4.2,
+   -2.2,
+   -2.2
+  ],
+  "dx": 0.2,
+  "shape": [
+   77,
+   22,
+   22
+  ],
+  "candle_xyz": [
+   2.8,
+   1.1,
+   -0.7
+  ],
+  "jet_axis": "-y",
+  "candle_cell": [
+   34,
+   15,
+   7
+  ],
+  "fluid_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAB8AAAAAAAAAAAD4AAAAAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8AAAAAAAAAAAD4AAAAAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAfgAAAAAAAAAAA/AAAAAAAAAAAB+AAAAAAAAAAAD8AAAAAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAA/AAAAAAAAAAAB+AAAEAAAAAAAD8AAAIAAAAAAAH4AAAQAAAAAAAPwAAAgAAAAAAAfgAABAAAAAAAA/AAACAAAAAAAB+AAAEAAAAAAAD8AAAIAAAAAAAH4AAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8AAAAAAAAAAAD4AAAAAAAAAAAH4AAAAAAAAAAAPwAAAgAAAAAAAfgAABAAAAAAAA/AAAGAAAAAAAB/AAAMAAAAAAAD+AAAYAAAAAAAH8AAAwAAAAAAAP4AABgAAAAAAAfgAADAAAAAAAA/AAACAAAAAAAB+AAAEAAAAAAAD8AAAAAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAA/AAAAAAAAAAAB+AAAEAAAAAAAD8AAAYAAAAAAAH8AAAwAAAAAAAP4AADgAAAAAAAfwAAHAAAAAAAA/gAAOAAAAAAAB/AAAcAAAAAAAD+AAA4AAAAAAAH8AABwAAAAAAAP4AABgAAAAAAAfgAADAAAAAAAA/AAACAAAAAAAB+AAAAAAAAAAAD4AAAAAAAAAAAHwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4AAAAAAAAAAAH4AAAAAAAAAAAPwAAAgAAAAAAAfgAADAAAAAAAA/gAAGAAAAAAAB/AAAcAAAAAAAD/AAA4AAAAPgAH//8DwACYA/gDP//4HgAAQD/Aef//wPAAAgH+A8///geAATAH8AZ/gAAcAAAAHwAD+AAA4AAAAAAAH8AAAwAAAAAAAPwAABgAAAAAAAfgAABAAAAAAAA+AAAAAAAAAAAB8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAB+AAAH/+AAAAAD8AAAP/8AAAAAH8AAA//4AAAAAP4AAD//wAAAAAf//wP//vgACAA///gf//fAP+Bp///B//+mA/8Db//+f//8EB/4HX//8///4ID/wev//4P//0wH/gbf//wP//vgEDA0///gf//fAAEAB/AAAf/+AAAAAD+AAAf38AAAAAH4AAAfv4AAAAAPwAAAgAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAfgAAB//gAAAAA/AAAH//AAAAAB/AAAf/+AAAAAD/AAA//8AAAAAH//8D//74BAwNP//5///3wH/gJf//z///vgP/gy///n///fA//DR///P//++B/+Cj//+f//98B/8mX//8///74DAx8v//4H//3wCBgef4AAH//gAAAAA/gAAP//AAAAAB+AAAP/+AAAAAD8AAAIAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8AAAAAAAAAAAD8AAAAAAAAAAAH4AAAf/4AAAAAP4AAB//wAAAAAfwAAH//gAAAAA///gf//fAAEAZ///B//++AwMA7//+f//98B/8FX//8///74H/4OP//////////9yf//////////5g///n///fA//Bx///P//++AwOSr//+D//98BgYF3//8D//74AAgDP4AAD//wAAAAAfwAAD//gAAAAA/AAACAAAAAAAB+AAAAAAAAAAAD4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfAAAAAAAAAAAA/AAAAAAAAAAAB+AAAH/+AAAAAD+AAAf/8AAAAAH8AAB//4AAAAAP//4H//3wCBAef//z///vgMDBm///n///fA//Dt///////////+b///////////+3///////////9v///////////zf//z///vgcDh2///n///fAYGDN///A//++AQIDz+AAA//8AAAAAH8AAA//4AAAAAPwAAAgAAAAAAAfgAAAAAAAAAAA+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwAAAAAAAAAAAPwAAAAAAAAAAAfgAAB//gAAAAA/gAAH//AAAAAB/AAAf/+AAAAAD//+B//98AgQHn//8///74DAw9v//5///3wP/37f///////////m////////////t////////////b///////////+3//8///74HA79v//5///3wGBj7f//wP//vgECA8/gAAP//AAAAAB/AAAP/+AAAAAD8AAAIAAAAAAAH4AAAAAAAAAAAPgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8AAAAAAAAAAAD8AAAAAAAAAAAH4AAAf/4AAAAAP4AAB//wAAAAAfwAAH//gAAAAA///gf//fAH8AZ///B//++A/8Hb//+f//98B/8e3//8///74H/49v//9///////47f//7///////x2///n///fA//Dt///P//++AwOPb//+D//98BgYG3//8D//74AAgDP4AAD//wAAAAAfwAAD//gAAAAA/AAACAAAAAAAB+AAAAAAAAAAAD4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAB+AAAH/+AAAAAD8AAAf/8AAAAAH8AAB//4AAAAAP8AAD//wAA+AAf//wP//vgH/B8///n///fAf+Dt///P//++A/+Hb//+f//98D/8F3//8///74H/4Lv//5///3wH/wbf//z///vgMDA2///gf//fAIGD5/gAAf/+AAAAAD+AAA//8AAAAAH4AAA//4AAAAAPwAAAgAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAfgAAB//gAAAAA/AAAD//AAAAAB/AAAP/+AAAAAD+AAA//8AAAAAH//8D//74A/gAP//4H//3wD/g+f//wf//vgP/D+///n///fAf+EN///P//++A/8Kb//+D//98B/4f3//8D//74B/wfP//4H//3wABAAfwAAH//gAAAAA/gAAH//AAAAAB+AAAH/+AAAAAD8AAAIAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4AAAAAAAAAAAHwAAAP/4AAAAAPwAAA//wAAAAAfgAAD//gAAAAA/gAAH//AAAAAB/AAAf/+AAAAAD/AAA//8AAPgAH//8D//74A/gDP//4H//3wD/ASf//wP//vgH+Ak///gf//fAH8AZ/gAAf/+AAHwAD+AAA//8AAAAAH8AAA//4AAAAAPwAAB//wAAAAAfgAAB//gAAAAA+AAAAAAAAAAAB8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+AAAAAAAAAAAB8AAAAAAAAAAAD8AAAAAAAAAAAH4AAAQAAAAAAAPwAABgAAAAAAAfwAADAAAAAAAA/gAAOAAAAAAAB/AAAcAAAAAAAD+AAA4AAAAAAAH8AABwAAAAAAAP4AADgAAAAAAAfwAAHAAAAAAAA/gAAGAAAAAAAB+AAAMAAAAAAAD8AAAIAAAAAAAH4AAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAB+AAAAAAAAAAAD8AAAIAAAAAAAH4AAAQAAAAAAAPwAABgAAAAAAAfwAADAAAAAAAA/gAAGAAAAAAAB/AAAMAAAAAAAD+AAAYAAAAAAAH4AAAwAAAAAAAPwAAAgAAAAAAAfgAABAAAAAAAA/AAAAAAAAAAAB8AAAAAAAAAAAD4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAB+AAAEAAAAAAAD8AAAIAAAAAAAH4AAAQAAAAAAAPwAAAgAAAAAAAfgAABAAAAAAAA/AAACAAAAAAAB+AAAEAAAAAAAD8AAAIAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAB+AAAAAAAAAAAD8AAAAAAAAAAAH4AAAAAAAAAAAPwAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAB8AAAAAAAAAAAD4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAfAAAAAAAAAAAA+AAAAAAAAAAAB8AAAAAAAAAAAD4AAAAAAAAAAAHwAAAAAAAAAAAPgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+ },
+ "atmospheres": {
+  "cabin": {
+   "o2": 0.21,
+   "p_kpa": 101.325,
+   "label": "Mir cabin"
+  }
+ },
+ "positions": {
+  "P1": {
+   "label": "co-flow panel",
+   "about": "TGK panel just forward of the unit, blowing with the jet",
+   "uvw": [
+    -0.3,
+    -0.2,
+    0.0
+   ],
+   "aim_spec": "jet",
+   "aim": "-y",
+   "dir": "-y",
+   "xyz": [
+    2.5,
+    1.3,
+    -0.7
+   ],
+   "xyz_m": [
+    2.5,
+    1.3,
+    -0.7
+   ]
+  },
+  "P2": {
+   "label": "forward bracket",
+   "about": "bracket 0.5 m forward, level with the face, blowing with the fan",
+   "uvw": [
+    -0.5,
+    0.0,
+    0.0
+   ],
+   "aim_spec": "+x",
+   "aim": "+x",
+   "dir": "+x",
+   "xyz": [
+    2.3,
+    1.1,
+    -0.7
+   ],
+   "xyz_m": [
+    2.3,
+    1.1,
+    -0.7
+   ]
+  },
+  "P3": {
+   "label": "above the unit",
+   "about": "panel 0.4 m above the unit, blowing down",
+   "uvw": [
+    0.0,
+    -0.2,
+    0.4
+   ],
+   "aim_spec": "-z",
+   "aim": "-z",
+   "dir": "-z",
+   "xyz": [
+    2.7,
+    1.3,
+    -0.3
+   ],
+   "xyz_m": [
+    2.8,
+    1.3,
+    -0.3
+   ]
+  },
+  "P4": {
+   "label": "opposite panel",
+   "about": "opposite (right) panel, blowing back into the jet",
+   "uvw": [
+    0.0,
+    2.6,
+    0.0
+   ],
+   "aim_spec": "+y",
+   "aim": "+y",
+   "dir": "+y",
+   "xyz": [
+    2.7,
+    -1.5,
+    -0.7
+   ],
+   "xyz_m": [
+    2.8,
+    -1.5,
+    -0.7
+   ]
+  },
+  "P5": {
+   "label": "aft bracket",
+   "about": "bracket 0.5 m aft, blowing against the fan",
+   "uvw": [
+    0.5,
+    0.0,
+    0.0
+   ],
+   "aim_spec": "-x",
+   "aim": "-x",
+   "dir": "-x",
+   "xyz": [
+    3.3,
+    1.1,
+    -0.7
+   ],
+   "xyz_m": [
+    3.3,
+    1.1,
+    -0.7
+   ]
+  },
+  "P6": {
+   "label": "core-hatch vent",
+   "about": "beside the vent at the core hatch, flooding with the fan",
+   "uvw": [
+    -2.7,
+    0.8,
+    1.0
+   ],
+   "aim_spec": "+x",
+   "aim": "+x",
+   "dir": "+x",
+   "xyz": [
+    0.1,
+    0.3,
+    0.3
+   ],
+   "xyz_m": [
+    0.1,
+    0.3,
+    0.3
+   ]
+  },
+  "P7": {
+   "label": "crew position",
+   "about": "aisle centre, where the crew fought the fire",
+   "uvw": [
+    -1.1,
+    1.1,
+    0.3
+   ],
+   "aim_spec": "auto",
+   "aim": "+x",
+   "dir": "+x",
+   "xyz": [
+    1.7,
+    0.1,
+    -0.3
+   ],
+   "xyz_m": [
+    1.7,
+    0.0,
+    -0.4
+   ]
+  }
+ },
+ "factors": {
+  "atmosphere": [
+   "cabin"
+  ],
+  "fan_on": [
+   true
+  ],
+  "hrr_kw": [
+   20
+  ],
+  "ext_position": [
+   null,
+   "P1",
+   "P2",
+   "P3",
+   "P4",
+   "P5",
+   "P6",
+   "P7"
+  ],
+  "ext_agent": [
+   "CO2"
+  ],
+  "ext_flow_l_s": [
+   20
+  ],
+  "discharge_start_s": [
+   60
+  ]
+ },
+ "runs": [
+  {
+   "id": "ext360_P5",
+   "label": "P5 aft bracket · CO2 · 20 L/s",
+   "group": "extinguisher",
+   "params": {
+    "atmosphere": "cabin",
+    "o2": 0.21,
+    "p_kpa": 101.325,
+    "fan_on": true,
+    "fan_flow_m3_s": 0.065,
+    "hrr_kw": 20,
+    "burn_s": 300,
+    "t_end_s": 360,
+    "ext": {
+     "position": "P5",
+     "agent": "CO2",
+     "flow_l_s": 20,
+     "start_s": 60,
+     "duration_s": 20,
+     "uvw": [
+      0.5,
+      0.0,
+      0.0
+     ],
+     "xyz": [
+      3.3,
+      1.1,
+      -0.7
+     ],
+     "aim": "-x"
+    }
+   },
+   "status": "done",
+   "metrics": {
+    "completed": true,
+    "t_last_s": 360.0,
+    "peak_hrr_kw": 25.9,
+    "soyuz_hatch_vis_below_3m_s": null,
+    "soyuz_hatch_min_vis_m": 7.05,
+    "soyuz_hatch_max_temp_c": 35.6,
+    "soyuz_hatch_max_co_ppm": 22.0,
+    "core_hatch_vis_below_3m_s": 87.7,
+    "core_hatch_min_vis_m": 0.81,
+    "core_hatch_max_temp_c": 79.4,
+    "core_hatch_max_co_ppm": 218.0,
+    "module_center_vis_below_3m_s": 92.5,
+    "module_center_min_vis_m": 0.92,
+    "module_center_max_temp_c": 77.7,
+    "module_center_max_co_ppm": 184.0,
+    "opposite_wall_vis_below_3m_s": 186.0,
+    "opposite_wall_min_vis_m": 2.27,
+    "opposite_wall_max_temp_c": 62.0,
+    "opposite_wall_max_co_ppm": 75.0,
+    "soyuz_om_vis_below_3m_s": null,
+    "soyuz_om_min_vis_m": 30.0,
+    "soyuz_om_max_temp_c": 25.1,
+    "soyuz_om_max_co_ppm": 0.0,
+    "core_ro_vis_below_3m_s": 178.9,
+    "core_ro_min_vis_m": 1.88,
+    "core_ro_max_temp_c": 47.0,
+    "core_ro_max_co_ppm": 86.0,
+    "t_out_after_discharge_s": null,
+    "mean_hrr_after_discharge_kw": 17.89,
+    "agent_kg": 0.723,
+    "flame_base_min_o2": 0.0171,
+    "flame_base_max_agent": 0.3579,
+    "core_hatch_max_agent": 0.0194,
+    "core_hatch_max_co2": 0.0194,
+    "core_hatch_min_o2": 0.1865,
+    "module_center_max_agent": 0.0922,
+    "module_center_max_co2": 0.0922,
+    "module_center_min_o2": 0.1846,
+    "soyuz_hatch_max_agent": 0.0068,
+    "soyuz_hatch_max_co2": 0.0068,
+    "soyuz_hatch_min_o2": 0.2039,
+    "knockdown_mean_hrr_kw": 15.96,
+    "min_hrr_after_discharge_kw": 10.94,
+    "knockdown_pct": 0.029,
+    "crew_co2_excess": 0.0194,
+    "outcome": "reached"
+   },
+   "series": {
+    "hrr": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      2.4,
+      0.0
+     ],
+     [
+      4.9,
+      0.0
+     ],
+     [
+      7.2,
+      0.0
+     ],
+     [
+      9.7,
+      0.0
+     ],
+     [
+      12.2,
+      0.0
+     ],
+     [
+      14.4,
+      0.0
+     ],
+     [
+      16.9,
+      0.0
+     ],
+     [
+      19.3,
+      0.0
+     ],
+     [
+      21.6,
+      0.0
+     ],
+     [
+      24.1,
+      0.0
+     ],
+     [
+      26.5,
+      0.0
+     ],
+     [
+      29.0,
+      0.0
+     ],
+     [
+      31.2,
+      0.0
+     ],
+     [
+      33.7,
+      1.5
+     ],
+     [
+      36.1,
+      0.96
+     ],
+     [
+      38.4,
+      2.14
+     ],
+     [
+      40.9,
+      2.06
+     ],
+     [
+      43.3,
+      2.83
+     ],
+     [
+      45.8,
+      3.61
+     ],
+     [
+      48.2,
+      6.34
+     ],
+     [
+      50.5,
+      6.19
+     ],
+     [
+      52.9,
+      6.99
+     ],
+     [
+      55.3,
+      7.19
+     ],
+     [
+      57.7,
+      7.79
+     ],
+     [
+      60.1,
+      12.72
+     ],
+     [
+      62.5,
+      16.9
+     ],
+     [
+      64.9,
+      19.62
+     ],
+     [
+      67.3,
+      19.55
+     ],
+     [
+      69.7,
+      19.34
+     ],
+     [
+      72.1,
+      17.28
+     ],
+     [
+      74.5,
+      17.72
+     ],
+     [
+      76.9,
+      16.31
+     ],
+     [
+      79.3,
+      15.2
+     ],
+     [
+      81.7,
+      12.06
+     ],
+     [
+      84.1,
+      16.38
+     ],
+     [
+      86.4,
+      15.31
+     ],
+     [
+      88.8,
+      15.15
+     ],
+     [
+      91.2,
+      13.8
+     ],
+     [
+      93.6,
+      12.51
+     ],
+     [
+      96.0,
+      10.94
+     ],
+     [
+      98.4,
+      12.21
+     ],
+     [
+      100.8,
+      13.57
+     ],
+     [
+      103.4,
+      14.41
+     ],
+     [
+      105.8,
+      15.3
+     ],
+     [
+      108.2,
+      14.79
+     ],
+     [
+      110.6,
+      19.17
+     ],
+     [
+      113.0,
+      21.74
+     ],
+     [
+      115.3,
+      18.37
+     ],
+     [
+      117.7,
+      17.6
+     ],
+     [
+      120.1,
+      15.87
+     ],
+     [
+      122.5,
+      12.79
+     ],
+     [
+      124.9,
+      13.29
+     ],
+     [
+      127.3,
+      13.92
+     ],
+     [
+      129.7,
+      14.68
+     ],
+     [
+      132.1,
+      14.17
+     ],
+     [
+      134.5,
+      17.2
+     ],
+     [
+      136.9,
+      16.67
+     ],
+     [
+      139.3,
+      16.84
+     ],
+     [
+      141.7,
+      15.9
+     ],
+     [
+      144.1,
+      16.24
+     ],
+     [
+      146.5,
+      17.32
+     ],
+     [
+      148.8,
+      14.66
+     ],
+     [
+      151.2,
+      13.63
+     ],
+     [
+      153.6,
+      14.67
+     ],
+     [
+      156.0,
+      14.98
+     ],
+     [
+      158.4,
+      22.31
+     ],
+     [
+      160.8,
+      22.6
+     ],
+     [
+      163.2,
+      22.06
+     ],
+     [
+      165.6,
+      20.67
+     ],
+     [
+      168.2,
+      19.53
+     ],
+     [
+      170.6,
+      15.94
+     ],
+     [
+      173.0,
+      13.17
+     ],
+     [
+      175.4,
+      14.04
+     ],
+     [
+      177.8,
+      16.72
+     ],
+     [
+      180.1,
+      20.64
+     ],
+     [
+      182.5,
+      22.2
+     ],
+     [
+      184.9,
+      19.17
+     ],
+     [
+      187.3,
+      21.9
+     ],
+     [
+      189.7,
+      22.53
+     ],
+     [
+      192.1,
+      23.02
+     ],
+     [
+      194.5,
+      25.04
+     ],
+     [
+      196.9,
+      23.11
+     ],
+     [
+      199.3,
+      24.16
+     ],
+     [
+      201.7,
+      23.91
+     ],
+     [
+      204.1,
+      18.55
+     ],
+     [
+      206.5,
+      14.35
+     ],
+     [
+      208.9,
+      13.65
+     ],
+     [
+      211.3,
+      16.76
+     ],
+     [
+      213.6,
+      18.58
+     ],
+     [
+      216.0,
+      17.75
+     ],
+     [
+      218.4,
+      18.56
+     ],
+     [
+      220.8,
+      17.34
+     ],
+     [
+      223.2,
+      22.22
+     ],
+     [
+      225.6,
+      14.54
+     ],
+     [
+      228.0,
+      22.85
+     ],
+     [
+      230.6,
+      20.93
+     ],
+     [
+      233.0,
+      21.14
+     ],
+     [
+      235.4,
+      21.76
+     ],
+     [
+      237.8,
+      17.85
+     ],
+     [
+      240.2,
+      17.03
+     ],
+     [
+      242.5,
+      17.19
+     ],
+     [
+      244.9,
+      14.2
+     ],
+     [
+      247.3,
+      15.28
+     ],
+     [
+      249.7,
+      15.74
+     ],
+     [
+      252.1,
+      19.36
+     ],
+     [
+      254.5,
+      22.52
+     ],
+     [
+      256.9,
+      20.84
+     ],
+     [
+      259.3,
+      23.13
+     ],
+     [
+      261.7,
+      25.42
+     ],
+     [
+      264.1,
+      24.46
+     ],
+     [
+      266.5,
+      21.54
+     ],
+     [
+      268.9,
+      20.23
+     ],
+     [
+      271.3,
+      17.92
+     ],
+     [
+      273.7,
+      21.36
+     ],
+     [
+      276.1,
+      18.91
+     ],
+     [
+      278.4,
+      20.23
+     ],
+     [
+      280.8,
+      22.92
+     ],
+     [
+      283.2,
+      22.32
+     ],
+     [
+      285.6,
+      23.39
+     ],
+     [
+      288.0,
+      21.09
+     ],
+     [
+      290.4,
+      17.03
+     ],
+     [
+      292.8,
+      16.77
+     ],
+     [
+      295.4,
+      15.08
+     ],
+     [
+      297.8,
+      17.75
+     ],
+     [
+      300.2,
+      14.26
+     ],
+     [
+      302.6,
+      12.75
+     ],
+     [
+      305.0,
+      15.48
+     ],
+     [
+      307.3,
+      12.79
+     ],
+     [
+      309.7,
+      14.66
+     ],
+     [
+      312.1,
+      14.5
+     ],
+     [
+      314.5,
+      15.51
+     ],
+     [
+      316.9,
+      17.09
+     ],
+     [
+      319.3,
+      18.55
+     ],
+     [
+      321.7,
+      19.18
+     ],
+     [
+      324.1,
+      18.6
+     ],
+     [
+      326.5,
+      20.48
+     ],
+     [
+      328.9,
+      20.55
+     ],
+     [
+      331.3,
+      18.25
+     ],
+     [
+      333.7,
+      20.45
+     ],
+     [
+      336.1,
+      23.28
+     ],
+     [
+      338.5,
+      15.6
+     ],
+     [
+      340.9,
+      11.37
+     ],
+     [
+      343.2,
+      8.35
+     ],
+     [
+      345.6,
+      5.53
+     ],
+     [
+      348.0,
+      3.18
+     ],
+     [
+      350.4,
+      2.02
+     ],
+     [
+      352.8,
+      1.19
+     ],
+     [
+      355.2,
+      0.47
+     ],
+     [
+      357.6,
+      0.05
+     ],
+     [
+      360.0,
+      0.0
+     ]
+    ]
+   },
+   "flow": {
+    "file": "flow/flow_ext360_P5.b64.txt",
+    "frames": 72,
+    "bytes": 11378420
+   }
+  }
+ ]
+}

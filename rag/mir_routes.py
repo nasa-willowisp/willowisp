@@ -10,13 +10,9 @@ Run library (precomputed FDS runs; the device panel snaps to its levels)
   GET  /api/mir/library/<run>/series   probe time series (data/sim/<run>/series.json), 404 until the library lands
   GET  /api/mir/library/<run>/flow     3D iso-surfaces in the viewer's .b64 format (data/sim/<run>/flow.b64.txt)
 
-  The library is the simulation team's bundle when it exists: data/sim/index.json with schema
-  "willowisp.mir.library/1" (simulation/mir/library/README.md; built by simulation/mir/library/export.py
-  from the v4.1 ext360 runs, served raw by rag/sim_routes.py at /api/sim/*). Its runs are mapped to the
-  shape below; its positions (P1-P7, with coordinates) replace the preset spots; its 3D flow files are read
-  through /mir/viewer/flow/. A bundle marked "mock" (synthetic numbers) is ignored. Until a real bundle
-  lands, the library is built from the committed experiment summaries: the stage-1 extinguisher sweep
-  (before the auto-ignition fix) and the 5 scenario runs, so every number on screen is a real FDS result.
+  The library is data/sim/index.json when it exists (the contract below). Until then it is built from the
+  committed experiment summaries: the stage-1 extinguisher sweep (before the auto-ignition fix) and the
+  5 scenario runs, so every number on screen is a real FDS result and says which stage it came from.
 
   data/sim/index.json: {"source": "...", "runs": [{"id": "ext_P2_CO2_q20",
      "setup": {"spot": "P2"|null, "agent": "CO2"|"N2"|"He"|null, "flow": 20|null, "fan": true, "fire": 20, "discharge": "standard"|"late"},
@@ -32,12 +28,15 @@ Shared demo workspace (data/sim/store.json; one workspace for everyone, so judge
   POST /api/mir/runs/<id>/cancel
   POST /api/mir/history               {q, inv}   a question asked on Start / Ask
   POST /api/mir/conversation          {role, text, context}
+  DELETE /api/mir/conversation        New chat: empties the conversation only (runs and history stay)
   POST /api/mir/recommend             {setup} -> {goal, rows, source}   the LLM's sweep, or a default from the library
   POST /api/mir/place                 {setup, question?} -> {candidates: [{id, xyz, aim, label, why, in_air, nearest_spot, ...}], note, source}
                                       explicit nozzle coordinates from the LLM, checked against the voxel grid (simulation/inputs/fds_grid.npz)
   GET  /api/mir/coordinates           every saved run's nozzle coordinate, for the simulation team
-  GET  /api/mir/bass                  BASS (PSI-26) and BASS-II (PSI-25) burns on the axes the simulation shares: air speed vs O2, with the
-                                      nitrogen-jet attempts and how each burn ended; library runs carry air_cm_s from the fan flow
+  GET  /api/mir/flex                  FLEX (PSI-69) droplet tests on the axes the simulation shares: O2 fraction vs diluent added beyond air
+  POST /api/mir/validate              {edits, targets?, name?} -> Goal A card check (rag/goal_a.py): {accepted: true, setup, geometry,
+                                      library: {kind: exact|nearest|none, run, differences}, kpi, fds_minutes, apply} or {accepted: false, reason}
+  POST /api/mir/kpi                   {targets?} -> every Goal A library run with all KPI fields and the server's pass / fail
   POST /api/mir/reset                 team-only (this machine): back to the seeded demo workspace
 """
 import functools
@@ -47,6 +46,7 @@ import re
 import threading
 import time
 import uuid
+from urllib.parse import quote
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -84,14 +84,17 @@ def _page(name: str) -> Response:
 
 
 @router.get("/mir")
-def main_page():
-    return _page("main.html")
+def main_page(request: Request):
+    """/mir goes to the simulation team's Main (/mir/main); the query (a question as q=) comes along."""
+    qs = request.url.query
+    return RedirectResponse("/mir/main" + (f"?{qs}" if qs else ""), status_code=307, headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/mir/flyin")
 def flyin_page(request: Request):
-    """The simulation team's fly-in page (9.6 MB three.js, found by rag/sim_routes.flyin_path: $WILLOWISP_FLYIN, the
-    local_dev page, or the bundle's flyin.html) when it exists, told to come back to /mir; else this repo's own fly-in."""
+    """The simulation team's fly-in page (found by rag/sim_routes.flyin_path: $WILLOWISP_FLYIN, the local_dev page, or
+    the bundle's flyin.html) when it exists, told to come back to /mir (this Main, with the Goal A agent); else this
+    repo's own fly-in."""
     try:
         from .sim_routes import flyin_path
         real = flyin_path()
@@ -100,9 +103,10 @@ def flyin_page(request: Request):
     if real is not None:
         q = request.query_params
         if not q.get("next"):
-            nxt = "/mir" + ("?q=" + q["q"] if q.get("q") else "")
             from urllib.parse import urlencode
-            return RedirectResponse("/mir/flyin?" + urlencode({"autoplay": "1", "clean": "1", "next": nxt}), status_code=307, headers={"Cache-Control": "no-cache"})
+            nxt = "/mir/main" + ("?q=" + quote(q["q"], safe="") if q.get("q") else "")
+            return RedirectResponse("/mir/flyin?" + urlencode({"autoplay": "1", "clean": "1", "next": nxt}), status_code=307,
+                                    headers={"Cache-Control": "no-cache"})
         return FileResponse(real, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
     return _page("flyin.html")
 
@@ -119,7 +123,7 @@ def mir_asset(name: str):
 
 FLOW_L_S = {"q2": 2, "q6": 6, "q20": 20, "q60": 60}
 LEVELS = {"spot": ["P1", "P2", "P3", "P4", "P5", "P6"], "agent": ["CO2", "N2", "He"], "flow": [2, 6, 20, 60],
-          "fan": [True, False], "fire": [20, 40], "discharge": ["standard", "late"]}
+          "fan": [True, False], "fire": [20, 40], "discharge": ["standard", "late", "continuous"]}
 
 
 def _conditions() -> dict:
@@ -166,6 +170,8 @@ def _built_library() -> dict:
             setup = {"spot": e.get("position"), "agent": e.get("agent"), "flow": FLOW_L_S.get(e.get("flow")),
                      "fan": True, "fire": 20, "discharge": "standard"}
             runs.append({"id": name, "setup": setup, "stage": "stage 1 · before the auto-ignition fix",
+                         # the stage-1 burst (60 s start, 20 s): never an exact match under the Goal A timing rule
+                         "timing": "stage 1 (before the AIT fix)" if not setup["spot"] else "burst 60 s start, 20 s",
                          "metrics": _metrics(s), "has_series": False, "has_flow": False})
     if SCENARIOS.is_file():
         d = json.loads(SCENARIOS.read_text())
@@ -175,7 +181,7 @@ def _built_library() -> dict:
             if not s or not s.get("completed"):
                 continue
             setup = {"spot": None, "agent": None, "flow": None, "fan": True, "fire": 20, "discharge": "standard", **ch}
-            runs.append({"id": name, "setup": setup, "stage": "scenario sweep · extinction off",
+            runs.append({"id": name, "setup": setup, "stage": "scenario sweep · extinction off", "goal_a": False,
                          "metrics": _metrics(s), "has_series": False, "has_flow": False})
     for r in runs:  # files the simulation team may have copied in since
         r["has_series"] = (SIMDATA / r["id"] / "series.json").is_file()
@@ -184,74 +190,17 @@ def _built_library() -> dict:
             "runs": runs}
 
 
-def _bundle_index() -> dict | None:
-    """The simulation team's index.json when it is a real (not mock) library of their schema."""
-    idx = SIMDATA / "index.json"
-    if not idx.is_file():
-        return None
-    try:
-        d = json.loads(idx.read_text())
-    except (OSError, ValueError):
-        return None
-    if not str(d.get("schema", "")).startswith("willowisp.mir.library") or d.get("mock"):
-        return None
-    return d
-
-
-def _from_bundle(d: dict) -> dict:
-    """Their runs in this module's shape. params.ext -> setup; metrics are the same names; outcome follows their
-    classes (reached / partial / missed) with 'out in N s' when the fire went out and stayed out."""
-    runs = []
-    for r in d.get("runs", []):
-        if r.get("status") != "done":
-            continue
-        pr, ext, m = r.get("params", {}), (r.get("params", {}) or {}).get("ext"), dict(r.get("metrics") or {})
-        setup = {"spot": ext.get("position") if ext else None, "agent": ext.get("agent") if ext else None,
-                 "flow": ext.get("flow_l_s") if ext else None, "fan": bool(pr.get("fan_on", True)), "fire": pr.get("hrr_kw", 20),
-                 "discharge": "late" if ext and (ext.get("start_s") or 60) > 100 else "standard",
-                 "nozzle": ({"xyz": ext["xyz"], "aim": ext.get("aim", "auto"), "label": "placed point", "source": "library"}
-                            if ext and ext.get("xyz") and not isinstance(ext.get("position"), str) else None)}   # presets stay presets
-        t_out, reig = m.get("t_out_after_discharge_s"), m.get("reignited_s")
-        if not ext:
-            outcome = "no discharge"
-        elif t_out is not None and reig is None:
-            outcome = f"out in {t_out:.0f} s"
-        elif t_out is not None:
-            outcome = "knocked down, then re-lit"
-        else:
-            outcome = {"reached": "agent reached the flame", "partial": "agent partly reached the flame", "missed": "agent missed the flame"}.get(m.get("outcome"), "not affected")
-        m.update({"agent_at_jet": m.get("flame_base_max_agent"), "crew_co2": m.get("core_hatch_max_co2"), "crew_min_o2": m.get("core_hatch_min_o2"),
-                  "soyuz_ok": m.get("soyuz_hatch_vis_below_3m_s") is None, "t_out": t_out, "hrr_after": m.get("mean_hrr_after_discharge_kw"),
-                  "peak_hrr": m.get("peak_hrr_kw"), "outcome": outcome})
-        runs.append({"id": r["id"], "label": r.get("label"), "setup": setup, "stage": f"library {d.get('geometry', {}).get('version', '')} · {d.get('family', '')}".strip(" ·"),
-                     "metrics": m, "has_series": bool(r.get("series")), "has_flow": bool(r.get("flow")),
-                     "flow_url": f"/mir/viewer/flow/flow_{r['id']}.b64.txt" if r.get("flow") else None, "series_raw": r.get("series") or None})
-    nozzles = {}
-    for k, v in (d.get("positions") or {}).items():
-        nozzles[k] = {"label": v.get("label", k), "about": v.get("about", ""), "dir": v.get("aim") or v.get("dir") or "auto",
-                      "p": v.get("xyz_m") or v.get("xyz"), "xyz": v.get("xyz")}
-    fac = d.get("factors") or {}
-    levels = dict(LEVELS)
-    if fac.get("ext_position"):
-        levels["spot"] = [x for x in fac["ext_position"] if x]
-    if fac.get("ext_agent"):
-        levels["agent"] = list(fac["ext_agent"])
-    if fac.get("ext_flow_l_s"):
-        levels["flow"] = [int(x) for x in fac["ext_flow_l_s"]]
-    return {"source": f"simulation team's run library · {d.get('family', '')} · geometry {d.get('geometry', {}).get('version', '?')} · generated {d.get('generated', '')}",
-            "runs": runs, "nozzles": nozzles, "levels": levels, "caveat": d.get("caveat"), "control": d.get("control"), "bundle": True}
-
-
 def library() -> dict:
-    b = _bundle_index()
-    lib = _from_bundle(b) if b else _built_library()
+    idx = SIMDATA / "index.json"
+    lib = json.loads(idx.read_text()) if idx.is_file() else _built_library()
+    from . import sim_jobs   # finished FDS jobs are library runs too (rag/sim_jobs.py)
+    lib = {**lib, "runs": list(lib.get("runs", [])) + sim_jobs.job_runs()}
     c = _conditions()
     ext = c.get("extinguisher", {})
-    lib.setdefault("levels", LEVELS)
-    if not lib.get("nozzles"):
-        pre = _presets()
-        lib["nozzles"] = {k: {**v, "p": pre.get(k, {}).get("p")} for k, v in ext.get("positions", {}).items()}
+    lib["levels"] = LEVELS
+    lib["nozzles"] = ext.get("positions", {})
     lib["probes"] = {p["id"]: p for p in ext.get("probes", [])}
+    lib["flex"] = {k: v.get("flex") for k, v in ext.get("agents", {}).items()}
     lib["discharge"] = {"start_s": 60, "late_start_s": 150, "duration_s": 20}
     return lib
 
@@ -270,6 +219,8 @@ def distance(a: dict, b: dict) -> float:
             d += 1
     if bool(a.get("fan", True)) != bool(b.get("fan", True)):
         d += 2
+    if (a.get("hatch") or "open") != (b.get("hatch") or "open"):
+        d += 2
     if (a.get("fire") or 20) != (b.get("fire") or 20):
         d += 1
     return d
@@ -286,14 +237,11 @@ def nearest(setup: dict, runs: list[dict]) -> tuple[dict | None, float]:
 
 @router.get("/api/mir/library")
 def api_library():
-    return _with_air(library())
+    return library()
 
 
 @router.get("/api/mir/library/{run}/series")
 def api_series(run: str):
-    lr = next((r for r in library()["runs"] if r["id"] == run), None)
-    if lr and lr.get("series_raw"):
-        return {"raw": lr["series_raw"], "ignition_s": 30, "discharge_s": 150 if lr["setup"].get("discharge") == "late" else 60}
     p = _simfile(run, "series.json")
     return FileResponse(p, media_type="application/json", headers={"Cache-Control": "max-age=600"})
 
@@ -376,15 +324,19 @@ class Nozzle(BaseModel):
     aim: str = Field("auto", pattern=r"^(auto|[+-][xyz])$")
     label: str | None = Field(None, max_length=80)
     source: str | None = Field(None, max_length=80)
+    preset: str | None = Field(None, max_length=4)   # a preset spot aimed another way: the spot it sits at
 
 
 class Setup(BaseModel):
     spot: str | None = None          # the library preset the run is matched to (P1–P6), or None for no discharge
     agent: str | None = None
-    flow: int | None = None
+    flow: float | None = None        # L/s, any value within conditions.json agent_inputs bounds
+    start_s: float | None = None     # Goal A discharge start, s after ignition
     fan: bool = True
     fire: int = 20
-    discharge: str = "standard"
+    discharge: str = "standard"      # "continuous" for Goal A runs (from ignition to the end)
+    hatch: str = Field("open", pattern="^(open|closed)$")   # the core-module hatch (Goal A response mode "hatch_closed")
+    mode: str | None = Field(None, pattern="^(discharge|none|fan_off|hatch_closed)$")
     nozzle: Nozzle | None = None     # the exact coordinate asked for, when one was placed; the library match uses `spot`
 
 
@@ -394,17 +346,21 @@ class NewRun(BaseModel):
     setup: Setup | None = None
     goal: str | None = Field(None, max_length=600)
     rows: list[Setup] | None = None
+    job: str | None = Field(None, max_length=40)   # the FDS job (rag/sim_jobs.py) that computes this run, when it is new
 
 
 def _check(s: Setup):
     if s.spot is not None and s.spot not in LEVELS["spot"]:
         raise HTTPException(400, f"unknown spot {s.spot}")
-    if s.spot is not None and s.agent not in LEVELS["agent"]:
-        raise HTTPException(400, f"unknown agent {s.agent}")
-    if s.spot is not None and s.flow not in LEVELS["flow"]:
-        raise HTTPException(400, f"flow must be one of {LEVELS['flow']} L/s")
+    from . import goal_a
+    sch = goal_a.schema()
+    flow = next(i for i in sch["inputs"] if i["key"] == "flow_l_s")
+    if s.spot is not None and s.agent not in sch["agents"]:
+        raise HTTPException(400, f"unknown agent {s.agent}: one of {', '.join(sch['agents'])}")
+    if s.spot is not None and (s.flow is None or not flow["min"] <= s.flow <= flow["max"]):
+        raise HTTPException(400, f"flow must be {flow['min']:g}-{flow['max']:g} L/s")
     if s.fire not in LEVELS["fire"] or s.discharge not in LEVELS["discharge"]:
-        raise HTTPException(400, "fire must be 20 or 40 kW; discharge standard or late")
+        raise HTTPException(400, "fire must be 20 or 40 kW; discharge standard, late or continuous")
 
 
 @router.get("/api/mir/store")
@@ -445,7 +401,8 @@ def api_new_run(req: NewRun):
             setup = req.setup.model_dump()
             r, d = nearest(setup, lib["runs"])
             run = {"id": "r_" + uuid.uuid4().hex[:8], "name": name, "kind": "run", "setup": setup, "status": "done",
-                   "progress": 1, "created": _now(), "library_run": r["id"] if r else None, "exact": d == 0, "sweep": None}
+                   "progress": 1, "created": _now(), "library_run": r["id"] if r else None, "exact": d == 0, "sweep": None,
+                   "job": req.job}
             # the precomputed library answers at once: the bar on the page only covers loading the result files
             data["runs"].append(run); made.append(run)
         _save(data)
@@ -522,6 +479,7 @@ class Message(BaseModel):
     text: str = Field(min_length=1, max_length=20000)
     context: str | None = Field(None, max_length=600)
     run: str | None = None
+    cards: list[dict] | None = Field(None, max_length=4)   # the Goal A setup cards proposed with this answer
 
 
 @router.post("/api/mir/conversation")
@@ -532,6 +490,17 @@ def api_conversation(req: Message):
         data["conversation"].append({**req.model_dump(), "at": _now()})
         _save(data)
     return {"ok": True}
+
+
+@router.delete("/api/mir/conversation")
+def api_clear_conversation():
+    """New chat: empty the shared conversation only; runs and question history stay."""
+    with _lock:
+        data = _load()
+        n = len(data.get("conversation") or [])
+        data["conversation"] = []
+        _save(data)
+    return {"cleared": n}
 
 
 @router.post("/api/mir/reset")
@@ -702,11 +671,7 @@ def _presets() -> dict:
 
 def nearest_spot(xyz) -> tuple[str | None, float]:
     best, bd = None, math.inf
-    b = _bundle_index()
-    spots = {k: {"p": v.get("xyz_m") or v.get("xyz")} for k, v in (b.get("positions") or {}).items()} if b else _presets()
-    for k, n in spots.items():
-        if not n.get("p"):
-            continue
+    for k, n in _presets().items():
         d = math.dist(xyz, n["p"])
         if d < bd:
             best, bd = k, d
@@ -806,96 +771,107 @@ def api_coordinates():
     return {"frame": FRAME, "runs": rows}
 
 
-# ---------------------------------------------------------------- model next to measurement: BASS and BASS-II on the simulation's axes
-# Both experiments burned solid samples in a small wind tunnel on the ISS while the crew changed the air speed, lowered the
-# oxygen, and (BASS, 2012) fired a nitrogen jet at the flame. Their axes, air speed and oxygen, are ones a simulation run also has:
-# the fan sets the cabin air speed at the fire, and the run reports the oxygen near the fire.
+# ---------------------------------------------------------------- model next to measurement: FLEX (PSI-69) on the simulation's axes
 
-BASS_JSON = config.ROOT / "graph" / "data" / "psi-26.json"
-FAN_M3_S = 0.1          # simulation/conditions.json boundaries.cabin_fan.volume_flow_m3_s
-FIRE_X_M = 2.8
+FLEX_CSV = config.ROOT / "data_preprocessed" / "psi-69_preprocess.csv"
 
 
-@functools.lru_cache(maxsize=1)
-def cabin_air_cm_s() -> float | None:
-    """Mean cabin air speed at the fire with the fan on: fan flow over the free cross-section of the module there (voxel grid)."""
-    g = _grid()
-    if g is None:
+def _num(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
         return None
-    ix = int((FIRE_X_M - g["origin"][0]) / g["dx"])
-    area = float(g["fluid"][:, :, ix].sum()) * g["dx"] ** 2
-    return round(FAN_M3_S / area * 100, 1) if area > 0 else None
-
-
-def _with_air(lib: dict) -> dict:
-    v = cabin_air_cm_s()
-    for r in lib["runs"]:
-        r["metrics"]["air_cm_s"] = 0.0 if not r["setup"].get("fan", True) else v
-    return lib
 
 
 @functools.lru_cache(maxsize=1)
-def bass_points() -> dict:
-    from . import testdb
+def flex_points() -> dict:
+    """Each FLEX table test as (O2 fraction, diluent added beyond air) with what the flame did.
+    Added diluent = the test's CO2 or He fraction, or for N2-only tests the N2 beyond what air at that O2 would carry
+    (N2 - 0.79 * O2 / 0.21): the same meaning as the simulation's AGENT fraction at the flame base."""
+    import csv
     pts = []
-    if BASS_JSON.is_file():   # BASS (PSI-26): the Lab's per-burn records, read from the as-run log, with the nitrogen-jet attempts
-        for t in json.loads(BASS_JSON.read_text())["tests"]:
-            o2, air = t.get("o2"), t.get("air")
-            if o2 is None or air is None:
-                continue
-            out, end, n2 = t.get("out"), (t.get("endMode") or ""), (t.get("n2") or "")
-            if out == "none":
-                what = "no flame"
-            elif end == "n2":
-                what = "went out: nitrogen jet"
-            elif end in ("low flow", "flow off"):
-                what = "went out: air slowed or stopped"
-            elif end == "self extinguished":
-                what = "went out by itself"
-            elif end.startswith("burnout"):
-                what = "burned out"
-            else:
-                what = "kept burning"
-            jet = None
-            if n2:
-                jet = "out" if n2.startswith("extinguished") else "partial" if n2.startswith("partial") else "survived"
-            pts.append({"src": "BASS", "test": t.get("id"), "sample": t.get("geometry") or t.get("material") or "", "o2": round(float(o2), 2),
-                        "air": round(float(air), 1), "what": what, "jet": jet, "jet_note": n2[:120] if n2 else None, "note": (t.get("comment") or "")[:160]})
-    rows = []
-    try:   # BASS-II (PSI-25): the hand-verified per-test records in the database
-        con = testdb.connect()
-        try:
-            rows = testdb.query_all_tests(con, "PSI-25")
-        finally:
-            con.close()
-    except Exception:  # noqa: BLE001
-        rows = []
-    for r in rows:
-        o2, air, oc = r.get("o2_pct"), r.get("flow_cm_s"), str(r.get("outcome") or "").lower()
-        if o2 is None or air is None:
+    if not FLEX_CSV.is_file():
+        return {"points": pts, "source": "data_preprocessed/psi-69_preprocess.csv is missing"}
+    for r in csv.DictReader(open(FLEX_CSV, encoding="utf-8-sig")):
+        if r.get("in_table") != "yes":
             continue
-        air = float(air)
-        m = re.search(r"extinguished at (\d+(?:\.\d+)?)", oc)
-        if m:
-            what, air = "went out: air slowed or stopped", float(m.group(1))
-        elif oc.startswith("extinguished") or oc == "flow off":
-            what = "went out: air slowed or stopped"
-        elif "blowoff" in oc:
-            what = "blew off: air too fast"
-        elif oc == "burned out":
-            what = "burned out"
-        elif oc == "no flame":
-            what = "no flame"
+        o2 = _num(r.get("X_O2_mixture")) or _num(r.get("O initial ambient composition; mole fraction"))
+        n2 = _num(r.get("X_N2_mixture")) or _num(r.get("N initial ambient composition; mole fraction")) or 0
+        co2 = _num(r.get("X_CO2_mixture")) or _num(r.get("CO initial ambient composition; mole fraction")) or 0
+        he = _num(r.get("X_He_mixture")) or _num(r.get("He initial ambient composition; mole fraction")) or 0
+        p_atm = _num(r.get("p_atm"))
+        if o2 is None or p_atm is None:
+            continue
+        agent = "CO2" if co2 > 0.005 else "He" if he > 0.005 else "N2"
+        added = co2 if agent == "CO2" else he if agent == "He" else max(0.0, n2 - 0.79 * o2 / 0.21)
+        d0, de = _num(r.get("Droplet initial diameter; mm")), _num(r.get("Visible flame extinction diameter; mm"))
+        ratio = de / d0 if d0 and de else None
+        end = (r.get("end_mode") or "").lower()
+        if "completion" in end:
+            what = "burned out"                     # the droplet burned to completion
+        elif ratio is not None and ratio >= 0.8:
+            what = "died at once"                   # extinguished almost at ignition: at or past the limit
+        elif ratio is not None:
+            what = "burned, then went out"          # radiative / diffusive extinction after a burn
         else:
-            what = "kept burning"
-        pts.append({"src": "BASS-II", "test": r.get("test_id"), "sample": r.get("sample") or "", "o2": round(float(o2), 2), "air": round(air, 1),
-                    "what": what, "jet": None, "jet_note": None, "note": str(r.get("notes") or "")[:160]})
-    return {"points": pts, "cabin_air_cm_s": cabin_air_cm_s(),
-            "source": "BASS (PSI-26, ISS 2012) from the as-run log and BASS-II (PSI-25, ISS 2014) from the verified test records",
-            "axes": {"x": "air speed past the sample (cm/s); for a simulation run, the fan's mean cabin air speed at the fire", "y": "O2 (%); for a simulation run, the minimum near the fire"},
-            "note": "BASS burned acrylic spheres, rods, films and candles, not a jet fire: context, not validation."}
+            what = "burned out" if "disrupt" in end else "unknown"
+        if what == "unknown":
+            continue
+        pts.append({"test": r.get("FLEX Identifier") or r.get("test_id"), "fuel": r.get("fuel") or "", "p_atm": round(p_atm, 2), "o2": round(o2, 3),
+                    "agent": agent, "added": round(added, 3), "dext_d0": round(ratio, 2) if ratio is not None else None, "what": what})
+    return {"points": pts, "source": "FLEX (PSI-69) experimental table, data_preprocessed/psi-69_preprocess.csv · droplet flames in microgravity, 0.5-3 atm",
+            "axes": {"x": "diluent added beyond air (mole fraction)", "y": "O2 mole fraction"},
+            "note": "FLEX measured droplet flames, not a jet fire at Kvant-1 scale: context, not validation."}
 
 
-@router.get("/api/mir/bass")
-def api_bass():
-    return bass_points()
+@router.get("/api/mir/flex")
+def api_flex():
+    return flex_points()
+
+
+# ---------------------------------------------------------------- Goal A: the agent's setup cards (rag/goal_a.py)
+
+def goal_a_ctx(targets: dict | None = None, lib: dict | None = None) -> dict:
+    """Everything rag.goal_a needs from the simulation side: library, presets, the geometry check, FLEX points."""
+    ext = _conditions().get("extinguisher", {})
+    return {"lib": lib or library(), "presets": _presets(), "targets": targets, "check_point": check_point,
+            "nearest_spot": nearest_spot, "flex_points": flex_points(),
+            "flex_notes": {k: v.get("flex") for k, v in ext.get("agents", {}).items()}}
+
+
+class ValidateReq(BaseModel):
+    edits: dict
+    targets: dict | None = None
+    name: str | None = Field(None, max_length=60)
+
+
+@router.post("/api/mir/validate")
+def api_validate(req: ValidateReq):
+    from . import goal_a
+    c = goal_a_ctx(req.targets)
+    return goal_a.validate(req.edits, c["lib"], c["presets"], req.targets, c["check_point"], c["nearest_spot"], req.name)
+
+
+class KpiReq(BaseModel):
+    targets: dict | None = None
+
+
+@router.post("/api/mir/kpi")
+def api_kpi(req: KpiReq):
+    from . import goal_a
+    c = goal_a_ctx(req.targets)
+    return goal_a.library_table(c["lib"], c["presets"], req.targets)
+
+
+# FDS jobs for agent-suggested setups (rag/sim_jobs.py)
+from . import sim_jobs  # noqa: E402
+router.include_router(sim_jobs.router)
+
+
+@router.get("/api/mir/inputs")
+def api_inputs():
+    """The agent-editable run inputs from conditions.json (agent_inputs + the agent catalog): the Mir panel builds its
+    controls from this, as the server validation and the agent's tool schema do."""
+    from . import goal_a
+    sch = goal_a.schema()
+    return {**sch, "quick_flows": list(goal_a.QUICK_FLOWS), "fds_minutes_per_run": goal_a.FDS_MINUTES_PER_RUN}

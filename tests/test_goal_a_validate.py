@@ -1,0 +1,286 @@
+"""HTTP tests for the Goal A validation endpoints (POST /api/mir/validate, /api/mir/kpi) and the propose_setup_runs tool.
+A fixture run library stands in for the real one; the geometry grid and scene.json presets are the real ones."""
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from rag import goal_a, mir_routes
+
+BASE = {"id": "baseline", "stage": "extinguisher case", "timing": "none",
+        "setup": {"spot": None, "agent": None, "flow": None, "fan": True, "fire": 20},
+        "metrics": {"hrr_after": 20.0, "crew_co2": 0.006, "crew_min_o2": 0.194}}
+GA = {"id": "ga_P5_CO2_q20", "stage": "extinguisher case", "timing": "continuous",
+      "setup": {"spot": "P5", "agent": "CO2", "flow": 20, "fan": True, "fire": 20},
+      "metrics": {"hrr_after": 9.0, "crew_co2": 0.019, "crew_min_o2": 0.18}}
+BURST = {"id": "old_P4_CO2_q20", "stage": "extinguisher case", "timing": "burst 60 s start, 20 s",
+         "setup": {"spot": "P4", "agent": "CO2", "flow": 20, "fan": True, "fire": 20},
+         "metrics": {"hrr_after": 12.0, "crew_co2": 0.01, "crew_min_o2": 0.19}}
+FANOFF = {"id": "ga_P5_CO2_q20_fanoff", "stage": "extinguisher case", "timing": "continuous",
+          "setup": {"spot": "P5", "agent": "CO2", "flow": 20, "fan": False, "fire": 20},
+          "metrics": {"hrr_after": 15.0, "crew_co2": 0.02, "crew_min_o2": 0.185}}
+LIB = {"source": "fixture", "runs": [BASE, GA, BURST, FANOFF], "levels": {}, "nozzles": {}}
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    monkeypatch.setattr(mir_routes, "library", lambda: LIB)
+    app = FastAPI()
+    app.include_router(mir_routes.router)
+    return TestClient(app)
+
+
+def validate(client, edits, **kw):
+    r = client.post("/api/mir/validate", json={"edits": edits, **kw})
+    assert r.status_code == 200
+    return r.json()
+
+
+P5 = {"spot": "P5"}
+
+
+GOALS = {"hrr_vs_baseline_pct": 50, "crew_co2_pct": 3, "crew_min_o2_pct": 17}   # goals a user might state in chat
+
+
+def test_no_targets_values_only(client):
+    """No targets: the values are computed, nothing is judged (no hidden 50 / 3 / 17 defaults)."""
+    k = validate(client, {"nozzle": P5, "agent": "CO2", "flow_l_s": 20})["kpi"]
+    assert k["hrr_vs_baseline"]["value_pct"] == 45.0 and k["hrr_vs_baseline"]["reduction_pct"] == 55.0
+    assert k["crew_co2"]["value_pct"] == 1.9 and k["crew_min_o2"]["value_pct"] == 18.0
+    for key in ("hrr_vs_baseline", "crew_co2", "crew_min_o2"):
+        assert k[key]["pass"] is None and k[key]["target"] is None
+    assert k["all_pass"] is None
+    assert not hasattr(goal_a, "DEFAULT_TARGETS")
+
+
+def test_partial_targets_judge_only_what_was_given(client):
+    k = validate(client, {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}, targets={"crew_co2_pct": 2})["kpi"]
+    assert k["crew_co2"]["pass"] is True and k["hrr_vs_baseline"]["pass"] is None and k["crew_min_o2"]["pass"] is None
+    assert k["all_pass"] is True        # every target that was stated passes
+
+
+def test_preset_p5_exact(client):
+    j = validate(client, {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}, targets=GOALS)
+    assert j["accepted"] is True
+    assert j["setup"]["nozzle"] == {"spot": "P5", "xyz": None, "aim": "-x"}
+    assert (j["setup"]["agent"], j["setup"]["flow_l_s"], j["setup"]["mode"]) == ("CO2", 20, "discharge")
+    assert j["setup"]["fan_on"] is True and j["setup"]["hatch"] == "open" and j["setup"]["timing"] == "continuous"
+    assert j["geometry"] is None
+    assert j["library"]["kind"] == "exact" and j["library"]["run"] == "ga_P5_CO2_q20" and j["library"]["differences"] == []
+    assert j["card_library"] == "exists" and j["fds_minutes"] is None
+    k = j["kpi"]
+    assert k["hrr_vs_baseline"]["value_pct"] == 45.0 and k["hrr_vs_baseline"]["pass"] is True
+    assert k["crew_co2"]["value_pct"] == 1.9 and k["crew_co2"]["pass"] is True
+    assert k["crew_min_o2"]["value_pct"] == 18.0 and k["crew_min_o2"]["pass"] is True
+    assert k["all_pass"] is True
+    assert j["apply"]["spot"] == "P5" and j["apply"]["nozzle"] is None
+
+
+def test_preset_other_aim(client):
+    j = validate(client, {"nozzle": {"spot": "P5", "aim": "+y"}, "agent": "CO2", "flow_l_s": 20}, name="P5 up")
+    assert j["accepted"] is True
+    assert j["library"]["kind"] == "nearest" and j["library"]["run"] == "ga_P5_CO2_q20"
+    assert j["library"]["differences"] == ["aim +y vs -x"]
+    assert j["card_library"] == "new FDS run" and j["fds_minutes"] == goal_a.FDS_MINUTES_PER_RUN
+    assert j["kpi"] is None
+    n = j["apply"]["nozzle"]
+    assert n["xyz"] == [3.3, 0.95, -0.95] and n["aim"] == "+y" and n["label"] == "P5 up"
+    assert j["apply"]["spot"] == "P5"
+
+
+def test_xyz_in_air(client):
+    j = validate(client, {"nozzle": {"xyz": [2.9, -0.3, -0.95], "aim": "+y"}, "agent": "N2", "flow_l_s": 6})
+    assert j["accepted"] is True
+    g = j["geometry"]
+    assert g["checked"] and g["in_air"] and "snapped_from" not in g
+    assert g["xyz"] == [2.9, -0.3, -0.95]
+    assert g["nearest_spot"][0] in mir_routes._presets()
+    assert j["setup"]["nozzle"] == {"spot": None, "xyz": [2.9, -0.3, -0.95], "aim": "+y"}
+    assert j["card_library"] == "new FDS run" and j["fds_minutes"]
+    assert j["apply"]["nozzle"]["xyz"] == [2.9, -0.3, -0.95]
+
+
+def test_xyz_snapped_and_far_outside(client):
+    j = validate(client, {"nozzle": {"xyz": [2.5, -1.8, -0.95], "aim": "+y"}, "agent": "CO2", "flow_l_s": 20})
+    assert j["accepted"] is True
+    assert j["geometry"]["snapped_from"] == [2.5, -1.8, -0.95]
+    assert j["geometry"]["xyz"] == [2.5, -1.5, -0.9] and j["geometry"]["in_air"]
+    assert j["setup"]["nozzle"]["xyz"] == [2.5, -1.5, -0.9]
+    far = validate(client, {"nozzle": {"xyz": [2.8, 2.15, -0.9], "aim": "+y"}, "agent": "CO2", "flow_l_s": 20})
+    assert far["accepted"] is False and "nozzle at" in far["reason"] and "nothing open" in far["reason"]
+    box = validate(client, {"nozzle": {"xyz": [2.8, 3.0, -0.9], "aim": "+y"}, "agent": "CO2", "flow_l_s": 20})
+    assert box["accepted"] is False and "xyz" in box["reason"]   # outside the schema's cabin box
+
+
+@pytest.mark.parametrize("edits,word", [
+    ({"nozzle": {"xyz": [2.9, -0.3, -0.95]}, "agent": "CO2", "flow_l_s": 20}, "aim"),
+    ({"nozzle": P5, "agent": "Xe", "flow_l_s": 20}, "agent"),
+    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 200}, "0.5 to 100"),
+    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 0.1}, "flow"),
+    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "start_s": 500}, "start"),
+    ({"nozzle": {"spot": "P9"}, "agent": "CO2", "flow_l_s": 20}, "P9"),
+    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "duration_s": 30}, "duration"),
+    ({"nozzle": {"spot": "P5", "aim": "up"}, "agent": "CO2", "flow_l_s": 20}, "aim"),
+    ({"agent": "CO2", "flow_l_s": 20}, "nozzle"),
+    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "mode": "foam"}, "mode"),
+    ({"nozzle": {"xyz": [1, 2], "aim": "+x"}, "agent": "CO2", "flow_l_s": 20}, "xyz"),
+])
+def test_refused(client, edits, word):
+    j = validate(client, edits)
+    assert j["accepted"] is False and word in j["reason"]
+
+
+def test_modes(client):
+    base = {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}
+    d = validate(client, {**base, "mode": "discharge"})
+    assert (d["setup"]["fan_on"], d["setup"]["hatch"]) == (True, "open")
+    f = validate(client, {**base, "mode": "fan_off"})
+    assert (f["setup"]["fan_on"], f["setup"]["hatch"], f["setup"]["mode"]) == (False, "open", "fan_off")
+    assert f["library"]["kind"] == "exact" and f["library"]["run"] == "ga_P5_CO2_q20_fanoff"
+    assert f["apply"]["fan"] is False
+    h = validate(client, {**base, "mode": "hatch_closed"})
+    assert (h["setup"]["fan_on"], h["setup"]["hatch"], h["setup"]["mode"]) == (False, "closed", "hatch_closed")
+    assert h["library"]["kind"] == "nearest" and h["library"]["differences"][0].startswith("mode hatch_closed vs ")
+    assert h["apply"]["hatch"] == "closed"
+    n = validate(client, {"mode": "none"})
+    assert n["accepted"] and n["setup"]["nozzle"] is None and n["setup"]["agent"] is None and n["setup"]["flow_l_s"] is None
+    assert n["library"]["kind"] == "exact" and n["library"]["run"] == "baseline" and n["card_library"] == "exists"
+    assert n["apply"]["spot"] is None and n["apply"]["nozzle"] is None
+    assert "agent_kg_per_min" not in n
+
+
+def test_baseline_kpi_knockdown_fail(client):
+    k = validate(client, {"mode": "none"}, targets=GOALS)["kpi"]
+    assert k["hrr_vs_baseline"]["value_pct"] == 100.0 and k["hrr_vs_baseline"]["pass"] is False
+    assert k["all_pass"] is False
+
+
+def test_burst_never_exact(client):
+    j = validate(client, {"nozzle": {"spot": "P4"}, "agent": "CO2", "flow_l_s": 20})
+    assert j["accepted"]
+    assert j["library"]["kind"] == "nearest" and j["library"]["run"] == "old_P4_CO2_q20"
+    assert any(d.startswith("timing continuous vs burst") for d in j["library"]["differences"])
+    assert j["card_library"] == "new FDS run" and j["kpi"] is None
+
+
+def test_custom_targets(client):
+    e = {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}
+    k = validate(client, e, targets={**GOALS, "hrr_vs_baseline_pct": 40})["kpi"]
+    assert k["hrr_vs_baseline"]["pass"] is False and k["all_pass"] is False and k["crew_co2"]["pass"] is True
+    k = validate(client, e, targets={"knockdown_pct": 40})["kpi"]          # the old name still works
+    assert k["hrr_vs_baseline"]["pass"] is False
+    k = validate(client, e, targets={**GOALS, "crew_co2_pct": 1.5})["kpi"]
+    assert k["crew_co2"]["pass"] is False and k["hrr_vs_baseline"]["pass"] is True
+    k = validate(client, e, targets={"crew_min_o2_pct": 19})["kpi"]
+    assert k["crew_min_o2"]["pass"] is False
+
+
+def test_kpi_endpoint(client):
+    j0 = client.post("/api/mir/kpi", json={}).json()
+    assert j0["targets"] == {} and all(r["kpi"]["all_pass"] is None for r in j0["runs"])
+    j = client.post("/api/mir/kpi", json={"targets": GOALS}).json()
+    assert j["baseline"] == {"run": "baseline", "hrr_kw": 20.0}
+    assert j["targets"] == {k: float(v) for k, v in GOALS.items()}
+    rows = {r["id"]: r for r in j["runs"]}
+    assert set(rows) == {"baseline", "ga_P5_CO2_q20", "old_P4_CO2_q20", "ga_P5_CO2_q20_fanoff"}
+    for r in rows.values():
+        assert set(r["metrics"]) == set(goal_a.KPI_FIELDS)
+        assert set(r["kpi"]) == {"hrr_vs_baseline", "crew_co2", "crew_min_o2", "all_pass"}
+    assert rows["ga_P5_CO2_q20"]["kpi"]["all_pass"] is True
+    assert rows["baseline"]["kpi"]["hrr_vs_baseline"]["pass"] is False
+    assert rows["old_P4_CO2_q20"]["timing"].startswith("burst")
+    j2 = client.post("/api/mir/kpi", json={"targets": {"hrr_vs_baseline_pct": 40}}).json()
+    assert j2["targets"] == {"hrr_vs_baseline_pct": 40.0}
+    assert {r["id"]: r for r in j2["runs"]}["ga_P5_CO2_q20"]["kpi"]["hrr_vs_baseline"]["pass"] is False
+
+
+RECORDED = [
+    {"nozzle": {"spot": "P5", "aim": "-x"}, "agent": "N2", "flow_l_s": 20, "mode": "discharge"},
+    {"nozzle": {"spot": "P5", "aim": "-x"}, "agent": "CO2", "flow_l_s": 60},
+    {"nozzle": {"spot": "P5", "aim": "-x"}, "agent": "CO2", "flow_l_s": 20, "mode": "fan_off"},
+    {"mode": "none"},
+]
+
+
+@pytest.mark.parametrize("edits", RECORDED)
+def test_recorded_cards_accepted(client, edits):
+    j = validate(client, edits)
+    assert j["accepted"] is True, j
+
+
+def test_run_tool_propose_setup_runs(client):
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    cards = [{"name": "P5 CO2", "why": "w", "edits": {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}},
+             {"name": "bad", "why": "w", "edits": {"nozzle": P5, "agent": "Xe", "flow_l_s": 20}},
+             {"name": "base", "why": "w", "edits": {"mode": "none"}}]
+    text, events = goal_a.run_tool("propose_setup_runs", {"cards": cards}, ctx)
+    assert len(events) == 1 and events[0][0] == "setup_runs"
+    out = events[0][1]
+    assert [c["accepted"] for c in out] == [True, False, True]
+    assert "agent" in out[1]["reason"]
+    assert out[0]["card_library"] == "exists" and out[0]["edits"] == cards[0]["edits"]
+    import json
+    m = json.loads(text)
+    assert m["cards"][1]["accepted"] is False and "reason" in m["cards"][1]
+    assert m["cards"][0]["library"] == "exists"
+
+
+def test_schema_inputs_numeric_flow_new_agents_start(client):
+    """Inputs come from conditions.json agent_inputs: any flow in bounds, the agent catalog, the discharge start."""
+    j = validate(client, {"nozzle": P5, "agent": "Ar", "flow_l_s": 12.5, "start_s": 10})
+    assert j["accepted"] is True
+    assert j["setup"]["flow_l_s"] == 12.5 and j["setup"]["start_s"] == 10 and j["setup"]["agent"] == "Ar"
+    assert j["agent_info"]["psi_backed"] is False and j["agent_info"]["crew_toxic"] is False
+    assert j["card_library"] == "new FDS run"
+    d = validate(client, {"nozzle": P5, "flow_l_s": 20})            # agent defaults to CO2, start to 30 s
+    assert d["accepted"] is True and d["setup"]["agent"] == "CO2" and d["setup"]["start_s"] == 30
+    assert d["agent_info"]["psi_backed"] is True and d["agent_info"]["crew_toxic"] is True
+    other = validate(client, {"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "start_s": 60})
+    assert other["library"]["kind"] == "nearest" and any("start" in x for x in other["library"]["differences"])
+
+
+def test_inputs_endpoint_and_tool_schema_from_conditions(client):
+    from rag import goal_a
+    j = client.get("/api/mir/inputs").json()
+    keys = [i["key"] for i in j["inputs"]]
+    assert {"mode", "nozzle.spot", "nozzle.xyz", "nozzle.aim", "agent", "flow_l_s", "start_s"} <= set(keys)
+    assert {"CO2", "N2", "He", "Ar"} <= set(j["agents"])
+    t = goal_a.propose_tool()["input_schema"]["properties"]["cards"]["items"]["properties"]["edits"]["properties"]
+    flow = next(i for i in j["inputs"] if i["key"] == "flow_l_s")
+    assert t["flow_l_s"]["minimum"] == flow["min"] and t["flow_l_s"]["maximum"] == flow["max"]
+    assert set(t["agent"]["enum"]) == set(j["agents"])
+
+
+def test_run_tool_targets_from_the_conversation(client):
+    """The agent passes the goals the user stated; without them the cards carry values only."""
+    import json
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    cards = [{"name": "P5 CO2", "why": "w", "edits": {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}}]
+    text, ev = goal_a.run_tool("propose_setup_runs", {"cards": cards}, ctx)
+    assert ev[0][1][0]["kpi"]["all_pass"] is None and "none stated" in json.loads(text)["targets_used"]
+    text, ev = goal_a.run_tool("propose_setup_runs", {"cards": cards, "targets": {"crew_co2_pct": 1.5}}, ctx)
+    m = json.loads(text)
+    assert ev[0][1][0]["kpi"]["crew_co2"]["pass"] is False and m["targets_used"] == {"crew_co2_pct": 1.5}
+    assert {r["id"] for r in m["library_against_targets"]} >= {"ga_P5_CO2_q20"}
+    t = goal_a.propose_tool()["input_schema"]["properties"]
+    assert set(t["targets"]["properties"]) == set(goal_a.TARGET_KEYS)
+
+
+def test_context_without_targets_has_no_pass_fail(client):
+    text = goal_a.context_text(LIB, mir_routes._presets(), None, None)
+    assert "No KPI targets were given" in text and "PASS" not in text and "FAIL" not in text
+    text = goal_a.context_text(LIB, mir_routes._presets(), {"crew_co2_pct": 2}, None)
+    assert "crew CO2 at the core hatch < 2%" in text and "PASS" in text
+
+
+def test_clear_conversation_keeps_runs_and_history(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(mir_routes, "STORE", tmp_path / "store.json")
+    monkeypatch.setattr(mir_routes, "SIMDATA", tmp_path)
+    store = client.get("/api/mir/store").json()
+    client.post("/api/mir/conversation", json={"role": "user", "text": "hello"})
+    client.post("/api/mir/history", json={"q": "a question"})
+    before = client.get("/api/mir/store").json()
+    assert before["conversation"] and before["history"]
+    r = client.delete("/api/mir/conversation").json()
+    assert r["cleared"] == 1
+    after = client.get("/api/mir/store").json()
+    assert after["conversation"] == [] and after["history"] == before["history"] and after["runs"] == store["runs"]

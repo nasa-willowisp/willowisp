@@ -201,6 +201,33 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-sep::after { content: "saved runs"; order: -1; font: 500 11px/1 var(--mono); letter-spacing: .02em; color: var(--muted); }
 .sim-sep::before { content: ""; flex: 1; height: 1px; background: var(--line); }
 
+/* « folds the left column to a rail (sim_shell.js): ▶ Run, ⌂ Main, a dot per run still going, » at the foot */
+.sim-runbox { position: relative; }
+.sim-fold { position: absolute; top: 7px; right: 7px; z-index: 1; width: 22px; height: 22px; padding: 0; display: grid; place-items: center;
+  border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); font: 600 14px/1 var(--mono); cursor: pointer;
+  transition: background-color .15s, color .15s; }
+.sim-fold:hover { background: var(--sunk); color: var(--ink); }
+.sim-fold:focus-visible, .sim-rail-btn:focus-visible, .sim-rail-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sim-rail { display: none; }
+.sim-shell.left-folded { --sim-left: 44px; }
+.sim-shell.left-folded .sim-left > :not(.sim-rail) { display: none; }
+.sim-shell.left-folded .sim-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; flex: 1; padding: 7px 0 8px; }
+.sim-rail-btn { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-ctl, 6px);
+  background: var(--paper); color: var(--ink-2); font: 500 14px/1 var(--mono); cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
+.sim-rail-btn:hover { border-color: var(--muted); color: var(--ink); }
+.sim-rail-btn.run { background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 11px; }
+.sim-rail-btn.run:hover { background: #2c3a46; border-color: #2c3a46; color: var(--paper); }
+.sim-rail-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+.sim-rail-btn.sim-unfold { height: 22px; margin-bottom: 2px; border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
+.sim-rail-btn.sim-unfold:hover { background: var(--sunk); color: var(--ink); }
+.sim-rail-dots { display: flex; flex-direction: column; align-items: center; gap: 7px; padding-top: 4px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.sim-rail-dot { flex: none; width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); cursor: pointer; }
+.sim-rail-dot.queued { background: var(--faint, var(--muted)); }
+@media (max-width: 640px) {   /* the left column is a strip on top there: nothing to fold */
+  .sim-fold, .sim-shell.left-folded .sim-rail { display: none; }
+  .sim-shell.left-folded .sim-left > .sim-runbox, .sim-shell.left-folded .sim-left > .sim-saved { display: flex; }
+}
+
 .sim-centre { min-width: 0; min-height: 0; display: grid; gap: var(--sim-gap); grid-template-rows: minmax(0, 1fr); }   /* setup: the 3D view */
 .sim-centre[data-view="run"], .sim-centre[data-view="solve"] { display: flex; flex-direction: column; }
 .sim-centre[data-view="run"] > *, .sim-centre[data-view="solve"] > * { flex: none; }
@@ -322,6 +349,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-chat .mqa-ctx { font-size: 11px; color: var(--ink-2); }
 .sim-chat .mqa-form { border: 1px solid var(--line-2); border-radius: 999px; padding: 4px 4px 4px 16px; background: var(--bg); align-items: center; transition: border-color .15s, box-shadow .15s; }
 .sim-chat .mqa-form:focus-within { border-color: var(--muted); }
+.sim-chat .mqa-form textarea:focus, .sim-chat .mqa-form textarea:focus-visible { outline: none; }   /* the frame darkening above shows the focus */
 .sim-chat .mqa-form textarea { font: 400 13px/1.45 var(--mono); }
 .sim-chat .mqa-form textarea::placeholder { color: var(--faint); }
 .sim-chat .mqa-btn { background: var(--ink); border-color: var(--ink); color: var(--paper); width: 30px; height: 30px; }

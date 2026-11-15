@@ -3,15 +3,16 @@
 //
 //   const v = SimViewer.mount(host, {scenario, q});   // host sets the size
 //   v.highlight("P4" | null); v.setPosition({u, v, w, aim}); v.setScenario(id | null); v.setQuantity("temp"|"smoke"|"both");
-//   v.setCandidates([{id, u, v, w, aim, label}] | null, activeId);   // the helper's points replace the preset spots; on("pickCandidate", fn(id))
+//   v.setJet({agent, flow} | null);   // the jet arrow at the nozzle: length by flow, colour by agent (null: the default arrow)
+//   v.setCoreHatch("open" | "closed" | null);   // the core-module hatch: outline, filled disc, or not drawn
 //   v.setTime(t);   // seconds; the 3D view shows the nearest snapshot, kept for the next run; does not call on("time")
 //   v.has3d(id); v.status;   // "checking" | "missing" | "loading" | "ready"
 //   const off = v.on("ready" | "loaded" | "pick" | "missing" | "time", fn); v.destroy();
 (function () {
   "use strict";
   const ID_RE = /^[A-Za-z0-9_.+-]{1,128}$/;   // the wanted scenario is sent on ready, not put in the URL
-  const EVENTS = ["ready", "loaded", "pick", "missing", "time", "pickCandidate"];
-  const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick", "mir:time": "time", "mir:pickCandidate": "pickCandidate" };
+  const EVENTS = ["ready", "loaded", "pick", "missing", "time"];
+  const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick", "mir:time": "time" };
 
   function el(tag, css, text) {
     const e = document.createElement(tag);
@@ -23,14 +24,15 @@
   function mount(host, opts) {
     opts = opts || {};
     const subs = {}; EVENTS.forEach(k => { subs[k] = []; });
-    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, cands: undefined };
+    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, jet: undefined, hatch: undefined };
     let ready = null, frame = null, alive = true, status = "checking";
     if (opts.scenario !== undefined && opts.scenario !== null) want.scenario = String(opts.scenario);
     if (opts.q) want.q = opts.q;
     const defaultQ = opts.q || null;
 
     const box = el("div", "position:relative;width:100%;height:100%;min-height:inherit;background:var(--bg,#0b0c10);overflow:hidden");
-    const note = el("div", "position:absolute;left:12px;top:12px;z-index:2;font:500 12px/1.4 var(--mono,ui-monospace,monospace);" +
+    // top right: the viewer's own controls sit at the top left
+    const note = el("div", "position:absolute;right:12px;top:12px;z-index:2;font:500 12px/1.4 var(--mono,ui-monospace,monospace);" +
       "color:var(--muted,#868a96);background:color-mix(in srgb,var(--bg,#0b0c10) 85%,transparent);padding:4px 8px;border-radius:4px;pointer-events:none");
     note.hidden = true;
     box.appendChild(note);
@@ -56,9 +58,13 @@
       if (want.ext && typeof want.ext === "object") send(Object.assign({ type: "mir:setPosition" }, want.ext));
       else send({ type: "mir:highlight", position: want.ext });
     }
+    function sendJet() {
+      if (want.jet === undefined || !ready) return;
+      send(want.jet ? { type: "mir:setJet", agent: want.jet.agent, flow: want.jet.flow } : { type: "mir:setJet", agent: null });
+    }
+    function sendHatch() { if (want.hatch !== undefined && ready) send({ type: "mir:setCoreHatch", state: want.hatch }); }
     function sendTime() { if (typeof want.time === "number" && ready) send({ type: "mir:setTime", t: want.time }); }
     function sendQ() { if (want.q && ready) send({ type: "mir:setQuantity", q: want.q }); }
-    function sendCands() { if (want.cands !== undefined && ready) send({ type: "mir:setCandidates", list: want.cands ? want.cands.list : null, active: want.cands ? want.cands.active : null }); }
 
     function onMessage(e) {
       if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
@@ -70,7 +76,7 @@
           positions: Array.isArray(d.positions) ? d.positions.filter(s => typeof s === "string") : [],
         };
         status = "ready";
-        sendExt(); sendQ(); sendScenario(); sendTime(); sendCands();
+        sendExt(); sendJet(); sendHatch(); sendQ(); sendScenario(); sendTime();
         emit("ready", { scenarios: ready.scenarios.slice(), positions: ready.positions.slice() });
       } else if (d.type === "mir:time") {
         if (typeof d.t === "number" && isFinite(d.t)) { want.time = d.t; emit("time", d.t); }
@@ -78,8 +84,6 @@
         sendTime();   // the viewer restarts a different run at 0; the time on screen elsewhere wins
         if (d.error) setNote("No 3D result");
         emit("loaded", { id: d.id, frames: d.frames, error: d.error });
-      } else if (d.type === "mir:pickCandidate") {
-        if (typeof d.id === "string") { if (want.cands) want.cands.active = d.id; emit("pickCandidate", d.id); }
       } else if (d.type === "mir:pick") {
         if (d.position !== undefined) { want.ext = d.position; emit("pick", d.position); }
       }
@@ -128,8 +132,11 @@
         if (!p || ![p.u, p.v, p.w].every(x => typeof x === "number" && isFinite(x))) return;
         want.ext = { u: p.u, v: p.v, w: p.w, aim: p.aim || "auto" }; sendExt();
       },
-      // the helper's candidates replace the preset spots: [{id, u, v, w, aim, label}] (null brings the presets back)
-      setCandidates(list, active) { want.cands = Array.isArray(list) ? { list: list.slice(0, 8), active: active || null } : null; sendCands(); },
+      setJet(j) {
+        want.jet = j && typeof j.agent === "string" && typeof j.flow === "number" && isFinite(j.flow) ? { agent: j.agent, flow: j.flow } : null;
+        sendJet();
+      },
+      setCoreHatch(state) { want.hatch = state === "open" || state === "closed" ? state : null; sendHatch(); },
       setQuantity(q) { if (q === "temp" || q === "smoke" || q === "both") { want.q = q; sendQ(); } },
       setTime(t) { if (typeof t !== "number" || !isFinite(t)) return; want.time = t; sendTime(); },
       has3d(id) { return !!ready && ready.scenarios.indexOf(id) >= 0; },

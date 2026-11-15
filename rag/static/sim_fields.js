@@ -40,8 +40,14 @@
   // boundary-condition colours: tokens in sim_workbench.css, then the theme's own
   const BC_TOK = { CANDLE: ["--sf-bc-candle", "--fire"], FAN_SUPPLY: ["--sf-bc-supply", "--o2"], OPEN: ["--sf-bc-open", "--ok"], EXTINGUISHER: ["--sf-bc-nozzle", "--agent"] };
   const BC_NAME = { CANDLE: "Candle", FAN_SUPPLY: "Supply", OPEN: "Open", EXTINGUISHER: "Nozzle" };
-  const TOGGLES = [["bands", "Bands"], ["flame", "Flame"], ["flow", "Flow"], ["co2", "CO₂ lines"], ["bcs", "BCs"], ["probes", "Probes"], ["mesh", "Mesh"]];
-  const TOG = { bands: true, flame: true, flow: true, co2: false, bcs: true, probes: false, mesh: false };   // kept across mounts
+  // Overlay options, grouped: the physics overlays as chips in the tool row; the reference and display aids in the
+  // "Show" menu; Bands beside the colour bar (it changes the colour scale, it adds nothing to the map).
+  const TOGGLES = [["bands", "Bands"], ["flame", "Flame"], ["flow", "Flow"], ["co2", "CO₂ lines"], ["bcs", "Boundary conditions"], ["probes", "Probes"],
+    ["labels", "Labels"], ["axes", "Axes"], ["mesh", "Mesh grid"]];
+  const CHIPS = ["flame", "flow", "co2"], MENU = ["bcs", "probes", "labels", "axes", "mesh"];
+  // labels: the text chips on the map (BC names, probe names, the other cuts' letters); the markers stay
+  // axes: the other cuts drawn as dashed lines with their letter (multi view); the hover crosshair stays
+  const TOG = { bands: true, flame: true, flow: true, co2: false, bcs: true, probes: false, mesh: false, labels: true, axes: true };   // kept across mounts
   const AXI = { x: 0, y: 1, z: 2 };
   const VIEW = { z: "Plan", y: "Side", x: "Section" };
   const GAP = 8, READ_MIN = 84, READ_W = 176, READ_C = 172, LABEL_H = 17;   // multi layout (px): gaps, inspector below / beside / in the corner, view titles
@@ -199,7 +205,7 @@
       </div>
       <div class="sf-cbar"><span></span><div class="sf-cmid"><canvas width="256" height="8"></canvas><div class="sf-ticks"></div></div><span></span></div>
       <div class="sf-time">
-        <button class="mir-btn sf-play" type="button">Play</button>
+        <button class="mir-btn sf-play" type="button" aria-label="Play" title="Play">▶</button>
         <input class="sf-t" type="range" min="0" max="0" step="1" value="0" aria-label="Time">
         <span class="sf-clock"></span>
       </div>
@@ -255,16 +261,38 @@
     const shown = () => views.filter((V) => !multi || !solo || V.plane === solo);
     const same = (p, q) => p && q && p.pl === q.pl && p.at[0] === q.at[0] && p.at[1] === q.at[1];
 
-    // ---- toggles
-    const togBtn = {};
-    TOGGLES.forEach(([k, label]) => {
-      const b = el("button", "mir-chip sf-tg", label); b.type = "button"; b.dataset.k = k;
-      b.onclick = () => { TOG[k] = !TOG[k]; syncTog(); if (k === "flow") syncFlow(); if (k === "bands") views.forEach((V) => { V.base = null; }); drawAll(); if (k === "bands" && meta) drawBar(); };
-      togBtn[k] = b; tog.appendChild(b);
+    // ---- toggles: chips (Flame, Flow, CO₂ lines), the Show menu (checkboxes), Bands at the colour bar
+    const togBtn = {}, togBox = {}, LABEL = Object.fromEntries(TOGGLES);
+    function flip(k) {
+      TOG[k] = !TOG[k]; syncTog();
+      if (k === "flow") syncFlow();
+      if (k === "bands") views.forEach((V) => { V.base = null; });
+      drawAll();
+      if (k === "bands" && meta) drawBar();
+    }
+    const chipBtn = (k) => { const b = el("button", "mir-chip sf-tg", LABEL[k]); b.type = "button"; b.dataset.k = k; b.onclick = () => flip(k); togBtn[k] = b; return b; };
+    CHIPS.forEach((k) => tog.appendChild(chipBtn(k)));
+    const showWrap = el("div", "sf-show"), showBtn = el("button", "mir-chip sf-showbtn", "Show ▾"), menu = el("div", "sf-menu");
+    showBtn.type = "button"; showBtn.setAttribute("aria-haspopup", "true"); showBtn.setAttribute("aria-expanded", "false");
+    menu.hidden = true; menu.setAttribute("role", "group"); menu.setAttribute("aria-label", "Show on the map");
+    MENU.forEach((k) => {
+      const lab = el("label", "sf-mi"), box = document.createElement("input");
+      box.type = "checkbox"; box.dataset.k = k; box.onchange = () => flip(k);
+      lab.append(box, document.createTextNode(LABEL[k])); menu.appendChild(lab); togBox[k] = box;
     });
+    showWrap.append(showBtn, menu); tog.appendChild(showWrap);
+    const openMenu = (on) => { menu.hidden = !on; showBtn.setAttribute("aria-expanded", String(on)); };
+    showBtn.onclick = (e) => { e.stopPropagation(); openMenu(menu.hidden); };
+    const offMenu = (e) => { if (!menu.hidden && !showWrap.contains(e.target)) openMenu(false); };
+    const escMenu = (e) => { if (e.key === "Escape" && !menu.hidden) { openMenu(false); showBtn.focus(); } };
+    document.addEventListener("click", offMenu, true);
+    document.addEventListener("keydown", escMenu);
+    cbar.appendChild(chipBtn("bands"));
+    togBtn.bands.title = "Banded colours (fixed temperature bands) or a smooth scale";
     function syncTog() {
-      const dead = { flow: !hasVel(), bcs: !geo() || !hasLayers(), probes: !geo() || !hasLayers() };
-      TOGGLES.forEach(([k]) => { togBtn[k].disabled = !!dead[k]; togBtn[k].setAttribute("aria-pressed", String(TOG[k] && !dead[k])); });
+      const dead = { flow: !hasVel(), bcs: !geo() || !hasLayers(), probes: !geo() || !hasLayers(), axes: !multi };
+      Object.entries(togBtn).forEach(([k, b]) => { b.disabled = !!dead[k]; b.setAttribute("aria-pressed", String(TOG[k] && !dead[k])); });
+      Object.entries(togBox).forEach(([k, b]) => { b.disabled = !!dead[k]; b.checked = !!(TOG[k] && !dead[k]); b.parentNode.classList.toggle("off", !!dead[k]); });
     }
 
     // ---- geometry of the canvases
@@ -303,22 +331,75 @@
     const pxOf = (V) => { const e = meta.planes[V.plane].ext; return (u) => (u - e[0]) / (e[1] - e[0]) * V.cssW; };
     const pyOf = (V) => { const e = meta.planes[V.plane].ext; return (v) => (e[3] - v) / (e[3] - e[2]) * V.cssH; };
 
+    // ---- smooth walls from the CAD (meta.planes[p].outline, simulation/mir/library/field_outlines.py): the gas domain's
+    // section as closed loops in metres. Walls = outside the outline, plus the voxel walls whose centre is inside it (real
+    // obstacles the CAD gas domain does not cut out, e.g. the TGK unit). A voxel wall cell whose centre is outside the
+    // outline but which the outline partly covers (the staircase) shows the nearest gas value, clipped to the outline.
+    // Display only: FDS solved on the voxels.
+    const hasOutline = (pl) => Array.isArray(pl.outline) && pl.outline.length > 0;
+    function inLoops(loops, u, v) {
+      let c = false;
+      for (const L of loops) for (let i = 0, n = L.length, j = n - 1; i < n; j = i++) {
+        const [x1, y1] = L[j], [x2, y2] = L[i];
+        if ((y1 > v) !== (y2 > v) && u < x1 + (v - y1) * (x2 - x1) / (y2 - y1)) c = !c;
+      }
+      return c;
+    }
+    function obstacles(pl) {                                 // 1 = a voxel wall cell whose centre is inside the CAD gas outline
+      if (pl._obst) return pl._obst;
+      const [w, h] = pl.shape, e = pl.ext, cu = (e[1] - e[0]) / w, cv = (e[3] - e[2]) / h, o = new Uint8Array(w * h);
+      for (let r = 0; r < h; r++) for (let i = 0; i < w; i++) {
+        const k = r * w + i;
+        if (pl.solid[k] && inLoops(pl.outline, e[0] + (i + 0.5) * cu, e[3] - (r + 0.5) * cv)) o[k] = 1;
+      }
+      return (pl._obst = o);
+    }
+    function outlinePaths(V, pl) {                           // Path2Ds in CSS px: gas (the loops) and wall (outside + obstacles), even-odd
+      const id = V.cssW + "x" + V.cssH;
+      if (V.outl && V.outl.id === id && V.outl.pl === pl) return V.outl;
+      const px = pxOf(V), py = pyOf(V), [w, h] = pl.shape, sx = V.cssW / w, sy = V.cssH / h, ob = obstacles(pl);
+      const gas = new Path2D(), wall = new Path2D();
+      wall.rect(-1, -1, V.cssW + 2, V.cssH + 2);
+      pl.outline.forEach((L) => {
+        [gas, wall].forEach((P) => { L.forEach(([u, v], i) => (i ? P.lineTo(px(u), py(v)) : P.moveTo(px(u), py(v)))); P.closePath(); });
+      });
+      for (let r = 0; r < h; r++) for (let i = 0; i < w; i++) if (ob[r * w + i]) wall.rect(i * sx, r * sy, sx, sy);
+      V.outl = { id, pl, gas, wall };
+      return V.outl;
+    }
+
     // ---- the colour image of a cut: bilinear over gas cells, 8 px per cell
     function baseImage(V, f, pl, w, h) {
-      const sig = [run && run.id, key, V.plane, ti, TOG.bands].join("|");
+      const smooth = hasOutline(pl);
+      const sig = [run && run.id, key, V.plane, ti, TOG.bands, smooth].join("|");
       if (V.base && V.base.sig === sig) return V.base.canvas;
       const U = 8, W = w * U, H = h * U, c = document.createElement("canvas"); c.width = W; c.height = H;
       const x = c.getContext("2d"), img = x.createImageData(W, H), d = img.data, L = lut(f, TOG.bands), o0 = off[f.key + V.plane] + ti * w * h, solid = pl.solid;
+      const ob = smooth ? obstacles(pl) : null;
+      const nearGas = (ci, cr) => {                          // the closest gas cell's value, within 3 cells
+        for (let rad = 1; rad <= 3; rad++) {
+          let best = -1, bd = Infinity;
+          for (let dr = -rad; dr <= rad; dr++) for (let di = -rad; di <= rad; di++) {
+            const i = ci + di, r = cr + dr;
+            if (i < 0 || r < 0 || i >= w || r >= h || solid[r * w + i]) continue;
+            const dd = di * di + dr * dr; if (dd < bd) { bd = dd; best = r * w + i; }
+          }
+          if (best >= 0) return bin[o0 + best];
+        }
+        return 0;
+      };
       for (let y = 0; y < H; y++) for (let X = 0; X < W; X++) {
-        const ci = Math.floor(X / U), cr = Math.floor(y / U), o = (y * W + X) * 4;
-        if (solid[cr * w + ci]) { d[o] = solidRGB[0]; d[o + 1] = solidRGB[1]; d[o + 2] = solidRGB[2]; d[o + 3] = 255; continue; }
+        const ci = Math.floor(X / U), cr = Math.floor(y / U), o = (y * W + X) * 4, wallCell = solid[cr * w + ci];
+        if (wallCell && (!smooth || ob[cr * w + ci])) { d[o] = solidRGB[0]; d[o + 1] = solidRGB[1]; d[o + 2] = solidRGB[2]; d[o + 3] = 255; continue; }
         const fx = (X + 0.5) / U - 0.5, fy = (y + 0.5) / U - 0.5, i0 = Math.floor(fx), r0 = Math.floor(fy), ax = fx - i0, ay = fy - r0;
         let sw = 0, sv = 0;
         for (const [di, dr, wt] of [[0, 0, (1 - ax) * (1 - ay)], [1, 0, ax * (1 - ay)], [0, 1, (1 - ax) * ay], [1, 1, ax * ay]]) {
           const i = Math.min(w - 1, Math.max(0, i0 + di)), r = Math.min(h - 1, Math.max(0, r0 + dr)), k = r * w + i;
           if (!solid[k] && wt > 0) { sw += wt; sv += wt * bin[o0 + k]; }
         }
-        const b = Math.max(1, Math.min(255, Math.round(sw > 0 ? sv / sw : bin[o0 + cr * w + ci])));
+        const raw = sw > 0 ? sv / sw : wallCell ? nearGas(ci, cr) : bin[o0 + cr * w + ci];
+        if (wallCell && !raw) { d[o] = solidRGB[0]; d[o + 1] = solidRGB[1]; d[o + 2] = solidRGB[2]; d[o + 3] = 255; continue; }
+        const b = Math.max(1, Math.min(255, Math.round(raw)));
         d[o] = L[b * 3]; d[o + 1] = L[b * 3 + 1]; d[o + 2] = L[b * 3 + 2]; d[o + 3] = 255;
       }
       x.putImageData(img, 0, 0);
@@ -362,6 +443,7 @@
     // a label chip on the map: page-coloured box, ink text, optional colour swatch
     function chip(ctx, P, text, x, y, swatch) {
       const tw = ctx.measureText(text).width, sw = swatch ? 7 : 0;
+      if (!TOG.labels) return tw + sw;                       // Labels off: keep the layout, draw no text
       ctx.globalAlpha = 0.88; ctx.fillStyle = P.panel; ctx.fillRect(x - 3 - sw, y - 13, tw + 6 + sw, 15); ctx.globalAlpha = 1;
       if (swatch) { ctx.fillStyle = swatch; ctx.fillRect(x - sw - 1, y - 10, 4, 9); }
       ctx.fillStyle = P.ink; ctx.fillText(text, x, y);
@@ -440,7 +522,7 @@
       const inU = (u) => u >= e[0] && u <= e[1], inV = (v) => v >= e[2] && v <= e[3];
       const src = hover || pin, L = links(meta, src, V.plane);
       ctx.font = "500 10px ui-monospace, monospace"; ctx.textBaseline = "bottom"; ctx.textAlign = "left";
-      L.planes.forEach(({ p, axis, at }) => {                 // dashed, with the cut's axis letter at its start
+      if (TOG.axes) L.planes.forEach(({ p, axis, at }) => {     // dashed, with the cut's axis letter at its start (Axes)
         if (axis === 0 ? !inU(at) : !inV(at)) return;
         const x = axis === 0 ? px(at) : 0, y = axis === 1 ? py(at) : 0;
         if (axis === 0) mapLine(ctx, P, x, 0, x, H, [4, 3]); else mapLine(ctx, P, 0, y, W, y, [4, 3]);
@@ -457,20 +539,36 @@
       if (!meta || !bin || !V.cssW) return;
       const pl = meta.planes[V.plane], [w, h] = pl.shape, f = field(), ctx = V.cv.getContext("2d"), d = dpr(), cssW = V.cssW, cssH = V.cssH, sx = cssW / w, sy = cssH / h, solid = pl.solid;
       ctx.setTransform(d, 0, 0, d, 0, 0); ctx.clearRect(0, 0, cssW, cssH);
-      ctx.imageSmoothingEnabled = true; ctx.drawImage(baseImage(V, f, pl, w, h), 0, 0, cssW, cssH);
-      // walls: hatch, then traced edges
-      ctx.save(); ctx.beginPath();
-      for (let r = 0; r < h; r++) for (let i = 0; i < w; i++) if (solid[r * w + i]) ctx.rect(i * sx, r * sy, sx + 0.4, sy + 0.4);
-      ctx.clip(); ctx.strokeStyle = P.ink; ctx.globalAlpha = 0.1; ctx.lineWidth = 1; ctx.beginPath();
-      for (let k = -cssH; k < cssW; k += 6) { ctx.moveTo(k, cssH); ctx.lineTo(k + cssH, 0); }
-      ctx.stroke(); ctx.restore();
-      ctx.strokeStyle = P.muted; ctx.lineWidth = 1; ctx.beginPath();
-      for (let r = 0; r < h; r++) for (let i = 0; i < w; i++) {
-        const s0 = solid[r * w + i];
-        if (i < w - 1 && s0 !== solid[r * w + i + 1]) { ctx.moveTo((i + 1) * sx, r * sy); ctx.lineTo((i + 1) * sx, (r + 1) * sy); }
-        if (r < h - 1 && s0 !== solid[(r + 1) * w + i]) { ctx.moveTo(i * sx, (r + 1) * sy); ctx.lineTo((i + 1) * sx, (r + 1) * sy); }
+      ctx.imageSmoothingEnabled = true;
+      const hatch = () => { ctx.strokeStyle = P.ink; ctx.globalAlpha = 0.1; ctx.lineWidth = 1; ctx.beginPath();
+        for (let k = -cssH; k < cssW; k += 6) { ctx.moveTo(k, cssH); ctx.lineTo(k + cssH, 0); } ctx.stroke(); ctx.globalAlpha = 1; };
+      if (hasOutline(pl)) {
+        // smooth walls: the image inside the CAD outline, the walls (outside it, and the obstacle cells) filled and hatched
+        const O = outlinePaths(V, pl), ob = obstacles(pl);
+        ctx.save(); ctx.clip(O.gas, "evenodd"); ctx.drawImage(baseImage(V, f, pl, w, h), 0, 0, cssW, cssH); ctx.restore();
+        ctx.save(); ctx.fillStyle = `rgb(${solidRGB.join(",")})`; ctx.fill(O.wall, "evenodd"); ctx.clip(O.wall, "evenodd"); hatch(); ctx.restore();
+        ctx.strokeStyle = P.muted; ctx.lineWidth = 1; ctx.stroke(O.gas);
+        ctx.beginPath();
+        for (let r = 0; r < h; r++) for (let i = 0; i < w; i++) {
+          const s0 = ob[r * w + i];
+          if (i < w - 1 && s0 !== ob[r * w + i + 1]) { ctx.moveTo((i + 1) * sx, r * sy); ctx.lineTo((i + 1) * sx, (r + 1) * sy); }
+          if (r < h - 1 && s0 !== ob[(r + 1) * w + i]) { ctx.moveTo(i * sx, (r + 1) * sy); ctx.lineTo((i + 1) * sx, (r + 1) * sy); }
+        }
+        ctx.stroke();
+      } else {
+        ctx.drawImage(baseImage(V, f, pl, w, h), 0, 0, cssW, cssH);
+        // walls: hatch, then traced edges
+        ctx.save(); ctx.beginPath();
+        for (let r = 0; r < h; r++) for (let i = 0; i < w; i++) if (solid[r * w + i]) ctx.rect(i * sx, r * sy, sx + 0.4, sy + 0.4);
+        ctx.clip(); hatch(); ctx.restore();
+        ctx.strokeStyle = P.muted; ctx.lineWidth = 1; ctx.beginPath();
+        for (let r = 0; r < h; r++) for (let i = 0; i < w; i++) {
+          const s0 = solid[r * w + i];
+          if (i < w - 1 && s0 !== solid[r * w + i + 1]) { ctx.moveTo((i + 1) * sx, r * sy); ctx.lineTo((i + 1) * sx, (r + 1) * sy); }
+          if (r < h - 1 && s0 !== solid[(r + 1) * w + i]) { ctx.moveTo(i * sx, (r + 1) * sy); ctx.lineTo((i + 1) * sx, (r + 1) * sy); }
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
       if (TOG.mesh) {
         ctx.strokeStyle = P.onMap; ctx.globalAlpha = 0.14; ctx.lineWidth = 0.6; ctx.beginPath();
         for (let i = 0; i <= w; i++) { ctx.moveTo(i * sx, 0); ctx.lineTo(i * sx, cssH); }
@@ -629,7 +727,9 @@
       if (emit) subs.slice().forEach((fn) => { try { fn(time()); } catch (e) { setTimeout(() => { throw e; }); } });
     }
     function changed() { hover = null; views.forEach((V) => { V.base = null; }); drawBar(); drawAll(); }
-    function stop() { if (timer) { clearInterval(timer); timer = null; } play.textContent = "Play"; }
+    // play / pause as symbols; the label stays for screen readers
+    function playIcon(on) { play.textContent = on ? "❚❚" : "▶"; play.setAttribute("aria-label", on ? "Pause" : "Play"); play.title = on ? "Pause" : "Play"; }
+    function stop() { if (timer) { clearInterval(timer); timer = null; } playIcon(false); }
 
     unpin.onclick = () => { pin = null; if (meta) drawAll(); };
     qSel.onchange = () => { key = qSel.value; changed(); };
@@ -637,7 +737,7 @@
     slider.oninput = () => setIndex(+slider.value, true);
     play.onclick = () => {
       if (timer) { stop(); return; }
-      play.textContent = "Pause";
+      playIcon(true);
       timer = setInterval(() => setIndex((ti + 1) % meta.times.length, true), STEP_MS);
     };
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (multi) relayout(); else if (views[0]) fit(views[0]); }) : null;
@@ -682,7 +782,7 @@
     }
     let want = typeof opts.time === "number" ? opts.time : null;
     const api = {
-      get time() { return time(); },
+      get time() { return meta ? time() : typeof want === "number" && isFinite(want) ? want : 0; },   // before the data loads: the time it will show
       get cell() { return cellInfo(); },
       pin(at, plane) {
         pin = Array.isArray(at) && views.length ? { pl: plane && views.some((V) => V.plane === plane) ? plane : views[0].plane, at: [at[0] | 0, at[1] | 0] } : null;
@@ -696,6 +796,7 @@
         alive = false; stop(); if (raf) cancelAnimationFrame(raf); raf = 0; if (queued) cancelAnimationFrame(queued); queued = 0;
         if (ro) ro.disconnect(); if (mq.removeEventListener) mq.removeEventListener("change", onMotion);
         subs.length = 0; cellSubs.length = 0; if (root.parentNode) root.parentNode.removeChild(root);
+        document.removeEventListener("click", offMenu, true); document.removeEventListener("keydown", escMenu);
       },
     };
     syncTog();

@@ -10,15 +10,20 @@
 //
 //   list(), get(id), add({name, devices, run, status}), rename(id, name) -> bool, remove(id)
 //   nextName()            "run-1", "run-2", ... (one past the highest run-N in the list)
+//   seedRuns(runs)        the done runs (index runs[]) that carry field data, in index order
+//   seed(runs)            first visit: fill an empty list with one done job per seedRuns(runs) entry, named
+//                         "P5 · CO₂ 20" ("Control" for the run without an extinguisher); returns the jobs added.
+//                         Once per browser ("sim-jobs-seeded", next to the jobs): removed entries are not added back.
 //   nameTaken(name, exceptId?)     case-insensitive
-//   paramText(devices)    "P2" | "(u, v, w)" (a free point) | "none" (+ " · fan off")
+//   paramText(devices)    "P2" | "none" (+ " · fan off")
 //   progress(id)          0..1 (1 when done, 0 when queued or missing)
 //   on(fn) / onTick(fn)   fn() after a change of the list / fn(id, f) every 100 ms while a job solves
 //   replayMs              length of one replay (default 6000)
 //   loadSolve(runId)      Promise<solve doc | null> (GET /mir/solve/<id>.json; null when the bundle has none)
 //   knobs()               ids of the factors the form offers now (more than one level in the library)
 //   mountForm(host, o)    name field + the knobs the library's factors offer + fixed values (left column)
-//   mountList(host, o)    the left list: pinned Main, the jobs, the saved sweeps
+//   mountList(host, o)    the left list: pinned Main, the jobs, the saved sweeps. o = {active, onOpen, onMain, onRemove,
+//                         onPin?}: a double click calls onPin(job) when given (Main's kept tab), else renames; F2 renames
 //   monitor(host, o)      the solver monitor view: .setData(run, solve), .draw(f, label), .play(onEnd), .stop(), .destroy()
 (function () {
   "use strict";
@@ -68,6 +73,35 @@
     change();
     return clone(j);
   }
+  // ---------------------------------------------------------------- first visit: the library's runs as finished jobs
+  const SEED_KEY = "sim-jobs-seeded";
+  let seededMem = false;
+  function seeded() {
+    try { return localStorage.getItem(SEED_KEY) === "1" || seededMem; } catch (e) { return seededMem; }
+  }
+  const seedRuns = (runs) => (Array.isArray(runs) ? runs : []).filter((r) => r && r.status === "done" && typeof r.id === "string" && r.fields && r.fields.data);
+  function seedName(r) {
+    const F = SimState.FIXED, x = r.params && r.params.ext;
+    if (!x || !x.position) return String(r.label || r.id).split(" · ")[0];
+    return x.position + " · " + SimState.levelText("ext_agent", x.agent || F.ext_agent) + " " + (x.flow_l_s != null ? x.flow_l_s : F.ext_flow_l_s);
+  }
+  function seed(runs) {
+    const pick = seedRuns(runs);
+    if (jobs.length || !pick.length || seeded()) return [];
+    seededMem = true;
+    try { localStorage.setItem(SEED_KEY, "1"); } catch (e) { /* memory only */ }
+    const t = Date.now(), added = [];
+    pick.forEach((r, i) => {
+      const name = cap(seedName(r)), j = {
+        id: "j" + (t + i).toString(36) + Math.random().toString(36).slice(2, 6),
+        name: nameTaken(name) ? cap(r.id) : name, devices: SimState.devicesOf(r.params), run: r.id, status: "done", created: t + i,
+      };
+      jobs.push(j); added.push(clone(j));
+    });
+    change();
+    return added;
+  }
+
   function rename(id, name) {
     const j = jobs.find((x) => x.id === id), n = cap(name);
     if (!j || !n || nameTaken(n, id)) return false;
@@ -85,13 +119,8 @@
   }
   const progress = (id) => { const j = jobs.find((x) => x.id === id); return !j ? 0 : j.status === "done" ? 1 : j.status === "solving" ? prog[id] || 0 : 0; };
   // "P5" | "none", then what differs from the cached family: " · fan off · 40 kW · short burn · hatch closed · N₂ · 6 L/s · 120 s"
-  // a free point position ({u, v, w, aim} as JSON text, from the helper) reads "(u, v, w)"
-  function posText(p) {
-    if (typeof p !== "string" || p.charAt(0) !== "{") return p;
-    try { const o = JSON.parse(p), f = (v) => (+v).toFixed(1).replace("-", "\u2212"); return `(${f(o.u)}, ${f(o.v)}, ${f(o.w)})`; } catch (e) { return "point"; }
-  }
   function paramText(d) {
-    const F = SimState.FIXED, x = d && d.ext, t = [x ? posText(x.position) : "none"];
+    const F = SimState.FIXED, x = d && d.ext, t = [x ? x.position : "none"];
     if (!d) return t[0];
     if (d.fan_on === false) t.push("fan off");
     if (d.hrr_kw != null && d.hrr_kw !== F.hrr_kw) t.push(d.hrr_kw + " kW");
@@ -232,7 +261,12 @@
         if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault(); o.onOpen(get(j.id));
       });
-      a.addEventListener("dblclick", (e) => { e.preventDefault(); editing = j.id; render(); });
+      // double click: o.onPin (open as a kept tab, VS Code style) when the page has tabs, else rename; F2 renames
+      a.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        if (typeof o.onPin === "function") o.onPin(get(j.id)); else { editing = j.id; render(); }
+      });
+      a.addEventListener("keydown", (e) => { if (e.key === "F2") { e.preventDefault(); editing = j.id; render(); } });
       el.querySelector(".sj-ren").onclick = () => { editing = j.id; render(); };
       el.querySelector(".sj-del").onclick = () => o.onRemove(get(j.id));
       return el;
@@ -291,16 +325,65 @@
   }
 
   // o: {title}. data comes from setData(run, solve); draw(f, label) paints the replay at fraction f (0..1) of the run.
+  // The settings a run was solved with, as a table beside the solve log: scenario, fire, ventilation, extinguisher,
+  // solver. From the run's params, the library index (case, positions, grid) and the parsed solve log.
+  function setupTable(run, solve) {
+    const P = (run && run.params) || {}, X = P.ext, IX = (window.SimLibrary && window.SimLibrary.index) || {}, G = IX.geometry || {};
+    const num = (v, d) => (fin(v) ? (+v).toFixed(d) : null);
+    const xyz = (a) => (Array.isArray(a) && a.length === 3 ? "(" + a.map((v) => num(v, 1)).join(", ") + ") m" : null);
+    const pos = X && IX.positions && IX.positions[X.position];
+    const atm = P.atmosphere && IX.atmospheres && IX.atmospheres[P.atmosphere];
+    const sections = [
+      ["Scenario", [
+        ["Case", IX.case === "mir_kvant1_1997" ? "Mir 1997 · Kvant-1" : IX.case],
+        ["Run", run && (run.label || run.id)],
+        ["Atmosphere", atm && atm.label ? atm.label : P.atmosphere],
+        ["O₂", fin(P.o2) ? num(P.o2 * 100, 0) + " %" : null],
+        ["Pressure", fin(P.p_kpa) ? num(P.p_kpa, 1) + " kPa" : null]]],
+      ["Fire", [
+        ["Heat release", fin(P.hrr_kw) ? num(P.hrr_kw, 0) + " kW" : null],
+        ["Burn time", fin(P.burn_s) ? num(P.burn_s, 0) + " s" : null]]],
+      ["Ventilation", [
+        ["Cabin fan", P.fan_on == null ? null : P.fan_on ? "On" : "Off"],
+        ["Fan flow", P.fan_on && fin(P.fan_flow_m3_s) ? num(P.fan_flow_m3_s, 3) + " m³/s" : null],
+        ["Soyuz hatch", P.dm_hatch ? P.dm_hatch.charAt(0).toUpperCase() + P.dm_hatch.slice(1) : null]]],
+      ["Extinguisher", X ? [
+        ["Position", X.position + (pos && pos.label ? " · " + pos.label : "")],
+        ["Agent", X.agent === "CO2" ? "CO₂" : X.agent === "N2" ? "N₂" : X.agent],
+        ["Flow", fin(X.flow_l_s) ? num(X.flow_l_s, 0) + " L/s" : null],
+        ["Discharge", fin(X.start_s) ? num(X.start_s, 0) + "–" + num(X.start_s + (X.duration_s || 0), 0) + " s" : null],
+        ["Nozzle", xyz(X.xyz)],
+        ["Aim", X.aim]] : [["Extinguisher", "None"]]],
+      ["Solver", [
+        ["Code", solve && solve.version ? solve.version.replace(/-0-g[0-9a-f]+-release$/, "") : null],
+        ["End time", fin((solve && solve.t_end_s) || P.t_end_s) ? num((solve && solve.t_end_s) || P.t_end_s, 0) + " s" : null],
+        ["Grid", fin(G.dx) ? num(G.dx, 2) + " m" + (Array.isArray(G.shape) ? " · " + G.shape.join(" × ") : "") : null],
+        ["Cells", solve && fin(solve.cells) ? solve.cells.toLocaleString("en-US") + (solve.meshes ? " in " + solve.meshes.length + " meshes" : "") : null],
+        ["Processes", solve && fin(solve.processes) ? String(solve.processes) : null],
+        ["Wall time", solve && fin(solve.wall_total_s) ? num(solve.wall_total_s, 0) + " s" : null]]],
+    ];
+    const body = sections.map(([h, rows]) => {
+      const r = rows.filter(([, v]) => v != null && v !== "");
+      return r.length ? `<tr class="sec"><th colspan="2">${esc(h)}</th></tr>` + r.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") : "";
+    }).join("");
+    return `<h4>Run settings</h4><table class="sj-set">${body}</table>`;
+  }
+
   function monitor(host, o) {
     host.innerHTML = `<div class="sj-mon">
       <div class="sj-mhead"><h3>${esc((o && o.title) || "")}</h3><span class="sj-mstat"></span><button type="button" class="mir-btn sj-replay" hidden>&#9654; Replay</button></div>
       <div class="sj-prog"><b></b></div>
-      <div class="mir-kv sj-tiles"></div>
-      <div class="sj-charts"></div>
-      <div class="sj-mesh"></div>
+      <div class="sj-mbody">
+        <div class="sj-mmain">
+          <div class="mir-kv sj-tiles"></div>
+          <div class="sj-charts"></div>
+          <div class="sj-mesh"></div>
+        </div>
+        <aside class="sj-setup" aria-label="Run settings"></aside>
+      </div>
     </div>`;
     const q = (c) => host.querySelector(c);
-    const stat = q(".sj-mstat"), bar = q(".sj-prog b"), tiles = q(".sj-tiles"), charts = q(".sj-charts"), mesh = q(".sj-mesh"), replayBtn = q(".sj-replay");
+    const stat = q(".sj-mstat"), bar = q(".sj-prog b"), tiles = q(".sj-tiles"), charts = q(".sj-charts"), mesh = q(".sj-mesh"), replayBtn = q(".sj-replay"), setup = q(".sj-setup");
     let run = null, solve = null, f = 0, label = "", anim = null, alive = true;
     const tile = (k, v) => `<div><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
 
@@ -352,14 +435,14 @@
     }
     replayBtn.onclick = () => play();
     return {
-      setData(r, s) { run = r; solve = s; draw(f); },
+      setData(r, s) { run = r; solve = s; setup.innerHTML = r ? setupTable(r, s) : ""; draw(f); },
       draw, play, stop,
       showReplay(on) { replayBtn.hidden = !on; },
       destroy() { alive = false; stop(); host.innerHTML = ""; },
     };
   }
 
-  Object.assign(api, { list, get, add, rename, remove, patch, nextName, nameTaken, paramText, posText, progress, on, onTick, loadSolve, mountForm, mountList, monitor, knobs: knobsOf });
+  Object.assign(api, { list, get, add, seed, seedRuns, rename, remove, patch, nextName, nameTaken, paramText, progress, on, onTick, loadSolve, mountForm, mountList, monitor, knobs: knobsOf });
   window.SimJobs = api;
   runner();
 })();

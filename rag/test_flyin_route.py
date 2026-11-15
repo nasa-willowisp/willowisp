@@ -85,11 +85,21 @@ def test_no_file_rejects_offsite_next(env, nxt):
 
 
 def test_start_card_goes_to_flyin():
-    html = (ROOT / "rag" / "static" / "index.html").read_text()
-    assert 'id="env-mir" href="/mir/flyin"' in html
+    html = (ROOT / "rag" / "static" / "start.html").read_text()   # the start screen at / (the question page moved to /ask)
+    assert 'id="enter" href="/mir/flyin"' in html
     assert 'href="/simulation"' not in html
-    # a typed question rides along as /mir/flyin?q=<encoded>, so Main's chat asks it
-    assert '"/mir/flyin?q=" + encodeURIComponent(q)' in html
+
+
+def test_mir_goes_to_the_sim_main():
+    """/mir (rag/mir_routes.py, mounted by the full server) sends visitors to the simulation team's Main."""
+    from fastapi import FastAPI
+    from rag import mir_routes
+    app = FastAPI()
+    app.include_router(mir_routes.router)
+    c = TestClient(app)
+    r = c.get("/mir?q=how%20to", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main?q=how%20to"
+    assert c.get("/mir", follow_redirects=False).headers["location"] == "/mir/main"
 
 
 def test_flyin_fallback_carries_the_question_to_main(env):

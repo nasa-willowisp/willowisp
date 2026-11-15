@@ -70,8 +70,10 @@ _day_hits: deque = deque()
 
 def _cache_key(req) -> str:
     q = " ".join(req.question.lower().split()).rstrip("?.! ")
-    return hashlib.sha256(json.dumps([q, req.inv or "", req.include_tests, req.model, state.get("cache_ver", ""), req.context or ""])
-                          .encode()).hexdigest()[:24]
+    key = [q, req.inv or "", req.include_tests, req.model, state.get("cache_ver", ""), req.context or ""]
+    if req.goal:   # only Goal A questions carry it, so the saved answers of every other question keep their keys
+        key.append(req.goal.model_dump())
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:24]
 
 
 # Bump when the shape of chart specs sent to the browser changes, so saved answers with old specs are not replayed.
@@ -118,14 +120,30 @@ def _allow_live(ip: str) -> str | None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print(f"loading retriever ({config.EMBEDDER}, {config.RETRIEVAL_MODE}) ...", flush=True)
-    state["retriever"] = Retriever()
-    state["client"] = anthropic.Anthropic()
+    try:
+        state["retriever"] = Retriever()
+    except Exception as e:  # noqa: BLE001 - local prototyping without data/ (chroma, bm25, chunks)
+        print(f"retriever unavailable ({type(e).__name__}: {e}); answers get no excerpts", flush=True)
+        state["retriever"] = _NoRetriever()
+    if os.environ.get("WILLOWISP_LLM") == "cli" or not os.environ.get("ANTHROPIC_API_KEY"):
+        from .cli_llm import CLIClient
+        state["client"] = CLIClient()
+    else:
+        state["client"] = anthropic.Anthropic()
+    print(f"LLM client: {state['client']!r}", flush=True)
     state["db"] = testdb.DB_PATH.exists()  # connections are opened per request (sqlite + threads)
     state["cache_ver"] = _cache_version()
-    invs = json.load(open(config.INVESTIGATIONS))
+    invs = json.load(open(config.INVESTIGATIONS)) if config.INVESTIGATIONS.exists() else []
     state["investigations"], state["corpus"] = _corpus_stats(invs)
     print("ready", flush=True)
     yield
+
+
+class _NoRetriever:
+    """Stand-in when data/ is missing (local prototyping): every search finds nothing."""
+
+    def search(self, *a, **k):
+        return []
 
 
 app = FastAPI(title="PSI Combustion RAG", lifespan=lifespan)
@@ -139,7 +157,7 @@ def _corpus_stats(invs):
     """Per-investigation and total counts of documents, pages and indexed passages (for the UI)."""
     docs, pages, chunks = {}, {}, {}
     all_docs, all_pages, n_chunks = set(), set(), 0
-    for line in open(config.CHUNKS):
+    for line in (open(config.CHUNKS) if config.CHUNKS.exists() else []):
         m = json.loads(line)["meta"]
         n_chunks += 1
         if m["doc_type"] == "profile":
@@ -180,12 +198,21 @@ def _corpus_stats(invs):
     return out, corpus
 
 
+class GoalContext(BaseModel):
+    """Goal A on the Mir page: the user's KPI targets and the page's current setup (S.setup). The server adds every
+    library run with all KPI fields and its pass / fail (rag.goal_a.context_text), so the page does not have to."""
+    goal: str = Field("A", pattern="^A$")
+    targets: dict | None = None
+    setup: dict | None = None
+
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     inv: str | None = None
     include_tests: bool = True
     model: str = config.LLM_MODEL
     context: str | None = Field(None, max_length=600)   # what the asker is looking at (the Mir Main page's setup or run), for the model only
+    goal: GoalContext | None = None                      # the Mir page's Goal A panel: the agent can then propose setup cards
 
 
 def _sse(event: str, data) -> bytes:
@@ -222,9 +249,9 @@ def _page(name: str) -> Response:
                     headers={"Cache-Control": "no-cache"})
 
 
-# The Mir pages the demo walks through (/mir Main, /mir/flyin, /api/mir/*: rag/mir_routes.py) register first, so they win
-# the two paths the simulation team's router also defines; its library, viewer and pages (/api/sim/*, /mir/main, /mir/doe,
-# /mir/dashboard, /mir/viewer/) come next.
+# The Mir pages the demo walks through (/mir Main with the Goal A agent, /mir/flyin, /api/mir/*: rag/mir_routes.py) register
+# first, so they win the two paths the simulation team's router also defines; its library, viewer and pages (/api/sim/*,
+# /mir/main, /mir/doe, /mir/dashboard, /mir/viewer/) come next.
 mir_routes.state = state
 mir_routes.allow_live = _allow_live
 mir_routes.client_ip = _client_ip
@@ -269,7 +296,8 @@ def ask(req: AskRequest, request: Request):
 
     key = _cache_key(req)
     cached = CACHE_DIR / f"{key}.json"
-    if cached.exists():
+    # Goal A answers depend on the live run library and the KPI targets: never replayed from or written to the cache
+    if cached.exists() and not req.goal:
         def replay():
             yield _sse("cached", {"saved": json.loads(cached.read_text()).get("saved")})
             for ev, data in json.loads(cached.read_text())["events"]:
@@ -292,7 +320,7 @@ def ask(req: AskRequest, request: Request):
         for ev, data in _live_events(req, inv):
             log.append((ev, data)); ok = ok and ev != "error"
             yield _sse(ev, data)
-        if ok and any(ev == "delta" for ev, _ in log):
+        if ok and not req.goal and any(ev == "delta" for ev, _ in log):
             CACHE_DIR.mkdir(exist_ok=True)
             merged = []
             for ev, data in log:  # store deltas merged: smaller files, same replay
@@ -326,15 +354,27 @@ def _live_events(req, inv):
         yield ("error", f"Retrieval failed: {e}")
         return
     yield ("sources", [_source_card(n, h) for n, h in enumerate(hits, 1)])
-    con = testdb.connect() if state["db"] else None
     try:
-        if con:
+        con = testdb.connect() if state["db"] and testdb.DB_PATH.exists() else None
+    except Exception:  # noqa: BLE001 - the database moved or is being replaced (data/ sync): answer without it
+        con = None
+    try:
+        if req.goal:   # Goal A on the Mir page: the tool loop runs with or without the test database
+            from . import goal_a
+            ctx = mir_routes.goal_a_ctx(req.goal.targets)
+            page = goal_a.run_setup({"setup": req.goal.setup, "timing": goal_a.TIMING}, ctx["presets"]) if req.goal.setup else None
+            goal = {"ctx": ctx, "text": goal_a.context_text(ctx["lib"], ctx["presets"], req.goal.targets, page)}
+            def search(query, acc):
+                with _search_lock:
+                    return state["retriever"].search(query, accession=inv or acc, k_docs=6, k_tests=2 if req.include_tests else 0)
+            gen = stream_with_tools(state["client"], con, _with_context(req), hits, model=req.model, search=search, goal=goal)
+        elif con:
             def search(query, acc):   # the model's own follow-up searches; a scope chosen by the visitor stays in force
                 with _search_lock:
                     return state["retriever"].search(query, accession=inv or acc, k_docs=6,
                                                      k_tests=2 if req.include_tests else 0)
             gen = stream_with_tools(state["client"], con, _with_context(req), hits, model=req.model, search=search)
-        elif hits:
+        elif hits or isinstance(state["retriever"], _NoRetriever):
             gen = (("delta", t) for t in stream_answer(state["client"], _with_context(req), hits, model=req.model))
         else:
             yield ("error", "No matching excerpts found.")
@@ -355,6 +395,8 @@ def _live_events(req, inv):
             yield ("error", f"Anthropic API error {e.status_code}: {e.message}")
     except anthropic.APIConnectionError:
         yield ("error", "Could not reach the Anthropic API.")
+    except RuntimeError as e:  # rag.cli_llm: the local CLI failed
+        yield ("error", f"Local LLM CLI failed: {e}")
     finally:
         if con:
             con.close()

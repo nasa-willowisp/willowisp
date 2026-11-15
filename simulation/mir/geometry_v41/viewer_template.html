@@ -115,31 +115,49 @@ p { margin: 0 0 10px; }
   background: color-mix(in srgb, var(--panel) 80%, transparent); border: 1px solid var(--rule); padding: 0 5px; border-radius: 3px; line-height: 16px;
   white-space: nowrap; transform: translate(-50%, -130%); }
 .ptag[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-.ptag:focus-visible, .qsw button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.qsw { display: flex; gap: 0; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
-.qsw button { flex: 1; font: 500 12px var(--f-body); background: transparent; color: var(--muted); border: 0; border-right: 1px solid var(--rule); padding: 3px 6px; cursor: pointer; }
-.qsw button:last-child { border-right: 0; }
-.qsw button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.ptag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* HUD controls in the style of the sim screens' field map (rag/static/sim_fields.js): a quantity select, pill chips that
+   are dark when on (Cutaway, Labels), an icon button for Reset view, and ▶ / ❚❚ for play */
+.qsel { font: 400 12px var(--f-body); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
+.chip { font: 500 11px/1.5 var(--f-mono); padding: 1px 7px; border: 1px solid var(--rule); border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); }
+.chip:hover { border-color: var(--muted); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.iconbtn { width: 24px; height: 21px; padding: 0; display: inline-grid; place-items: center; border: 1px solid var(--rule); border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); font: 14px/1 var(--f-body); cursor: pointer; }
+.iconbtn:hover, .qsel:hover { border-color: var(--muted); }
+.chip:focus-visible, .iconbtn:focus-visible, .qsel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hud .row.ctl { gap: 3px; align-items: center; justify-content: flex-end; }
+.playbtn { min-width: 34px; font: 12px/1 var(--f-body); }
 /* embed=1: the site's dark colours, 3D view only (side panel collapsed by CSS: the extinguisher model needs its DOM) */
 html.embed:root { --bg: #0b0c10; --canvas: #0b0c10; --panel: #111319; --rule: #20232c; --ink: #eceef2; --muted: #868a96; --accent: #ff9a4d; color-scheme: dark; }
 /* embed with a light bg= (the sim screens): dark ink on light panels, the plan's light palette */
 html.embed.light:root { --panel: #ffffff; --rule: #c9d2d8; --ink: #18222b; --muted: #5a6873; --accent: #c8501e; color-scheme: light; }
 html.embed.light .hud { background: none; border: 0; padding: 0; }   /* the buttons alone, no box around them */
-html.embed.light .qsw button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
 html.embed .wrap { grid-template-columns: 1fr; grid-template-rows: 100%; height: 100%; }
 html.embed main { grid-row: 1; height: 100%; }
 html.embed aside, html.embed .sidetoggle, html.embed #toggles, html.embed #fsc, html.embed #ftog, html.embed #fmsg,
 html.embed .flowbox .fh, html.embed #hint, html.embed #detail-credit br, html.embed #flowbox[hidden] { display: none !important; }
 html.embed .hud { z-index: 2; }
-/* embed: Play, slider and time sit along the bottom edge of the 3D pane (ui-contract), the HUD keeps Temp|Smoke|Both, Cutaway, Reset view */
+/* embed: Play, slider and time sit along the bottom edge of the 3D pane (ui-contract), the HUD keeps the quantity select, Cutaway, Labels, Reset view */
 html.embed .playbar { position: absolute; z-index: 2; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
   bottom: max(12px, env(safe-area-inset-bottom, 0px)); padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px;
   background: color-mix(in srgb, var(--panel) 92%, transparent); }
 html.embed .playbar[hidden] { display: none !important; }
-html.embed main:has(#detail-credit:not([hidden])) .playbar { bottom: 62px; }   /* keep the CC-BY credit readable under it */
 html.embed .flowbox { border-top: 0; margin: 0 0 8px; padding-top: 0; }
 html.embed .legend { display: none; }
 html.embed .legend:has(#detail-credit:not([hidden])) { display: block; }
+/* embed: the quantity select and the Cutaway / Labels / Reset view controls in one row at the top left, like the field map's
+   bar beside the 3D pane on the sim screens */
+html.embed .hud { left: max(12px, env(safe-area-inset-left, 0px)); right: auto; max-width: calc(100% - 24px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+html.embed .hud .flowbox { margin: 0; }
+html.embed .hud .row.ctl { margin-top: 0; justify-content: flex-start; }
+/* embed: the CC-BY credit is a plain centred line along the bottom, just above the play bar when one shows */
+html.embed .legend { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 2;
+  text-align: center; background: none; border: 0; padding: 0; pointer-events: none; }
+html.embed .legend a { pointer-events: auto; }
+html.embed main:has(.playbar:not([hidden])) .legend { bottom: calc(max(12px, env(safe-area-inset-bottom, 0px)) + 46px); }
 </style>
 
 <div class="wrap">
@@ -168,16 +186,17 @@ html.embed .legend:has(#detail-credit:not([hidden])) { display: block; }
         <div class="fh">3D results</div>
         <select id="fsc" aria-label="Scenario for 3D results"></select>
         <div class="playbar" id="playbar">
-          <button class="btn" id="fplay" type="button">Play</button>
+          <button class="btn playbtn" id="fplay" type="button" aria-label="Play" title="Play">&#9654;</button>
           <input type="range" id="fslider" min="0" max="0" value="0" aria-label="Time">
           <span class="num" id="ftime">–</span>
         </div>
         <div class="toggles" id="ftog"></div>
         <div class="src" id="fmsg"></div>
       </div>
-      <div class="row">
-        <button class="btn" id="cut" type="button">Cutaway: on</button>
-        <button class="btn" id="home" type="button">Reset view</button>
+      <div class="row ctl">
+        <button class="chip" id="cut" type="button" aria-pressed="true" title="Cut away the near half of the hulls">Cutaway</button>
+        <button class="chip" id="lbl" type="button" aria-pressed="true" title="Show or hide the text labels and nozzle tags (L)">Labels</button>
+        <button class="iconbtn" id="home" type="button" aria-label="Reset view" title="Reset view">&#10226;</button>
       </div>
     </div>
     <div class="legend"><span id="hint">drag to orbit · scroll to zoom · 1 grid = 1 m</span><span id="detail-credit" hidden><br>Soyuz descent-module detail (display only): <a href="https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4" target="_blank" rel="noopener">Ulysse Cambier, Sketchfab</a>, CC-BY 4.0</span></div>
@@ -655,7 +674,17 @@ const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5
   const marker = new THREE.Group(); scene.add(marker);
   const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.45, 28), red); bottle.position.y = -(0.12 + 0.225);
   const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 20), red); nozzle.position.y = -0.06;
-  marker.add(bottle, nozzle, new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0), 0.5, 0xe8590c, 0.1, 0.06));
+  // the jet arrow: 0.5 m orange by default; mir:setJet makes its length follow the flow and its colour the agent
+  const jetArr = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0), 0.5, 0xe8590c, 0.1, 0.06);
+  marker.add(bottle, nozzle, jetArr);
+  const JET_COL = { CO2: 0xb57edc, N2: 0x3b8fd0, He: 0x2f9e7a, Ar: 0x8d6ad8, SF6: 0xc2477a };
+  function setJet(j) {
+    if (!j) { jetArr.setLength(0.5, 0.1, 0.06); jetArr.setColor(0xe8590c); return; }
+    // 2 L/s -> 0.4 m, 6 -> 0.7, 20 -> 1.0, 60 -> 1.3 (the Goal A scene's lengths), log-spaced in between
+    const f = Math.min(120, Math.max(1, j.flow || 20)), len = Math.min(1.6, Math.max(0.3, 1.0 + 0.3 * Math.log(f / 20) / Math.log(3)));
+    const head = Math.min(0.3, 0.18 * len / 0.75);
+    jetArr.setLength(len, head, head * 0.55); jetArr.setColor(JET_COL[j.agent] || 0xe8590c);
+  }
   const dxc = GRID ? GRID.dx : 0.2;
   const wire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(dxc, dxc, dxc)), new THREE.LineBasicMaterial({ color: '#2f9e5a' }));
   wire.visible = false; scene.add(wire);
@@ -722,7 +751,7 @@ const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5
   window.__ext = { evaluate, state: st, set: (uvw, aim) => { st.uvw = uvw.slice(); st.aim = aim; st.preset = 'custom'; render(); },
     preset: id => { if (!Object.prototype.hasOwnProperty.call(EXTP.presets, id)) return; st.preset = id; Object.assign(st, presetState(id)); st.uvw = st.uvw.slice(); render(); },
     match: () => ids.find(id => same(presetState(id), st)) || null,
-    off: () => { extOn = false; render(); }, on: () => { extOn = true; render(); } };
+    off: () => { extOn = false; render(); }, on: () => { extOn = true; render(); }, jet: setJet };
   render();
 })();
 function pickPreset(id) { if (window.__ext) { window.__ext.on(); window.__ext.preset(id); } post({ type: 'mir:pick', position: id }); }
@@ -745,39 +774,6 @@ if (EMBED) {
     const id = presetAt(e); if (id) pickPreset(id);
   });
   renderer.domElement.addEventListener('pointermove', e => { if (e.buttons) return; renderer.domElement.style.cursor = presetAt(e) ? 'pointer' : ''; });
-}
-/* ---------- the helper's candidates (embed): mir:setCandidates replaces the preset spots with the AI's points ---------- */
-const candMarks = new THREE.Group(); scene.add(candMarks);
-const candTags = [], CAND_COL = ['#1971c2', '#2b8a3e', '#c2255c', '#e67700', '#7048e8', '#0c8599'];
-let candList = null;
-function candPick(id) { setCandidates(candList, id); post({ type: 'mir:pickCandidate', id }); }
-function setCandidates(list, active) {
-  while (candMarks.children.length) candMarks.remove(candMarks.children[0]);
-  candTags.splice(0).forEach(b => { b.remove(); const i = labels.findIndex(l => l.d === b); if (i >= 0) labels.splice(i, 1); });
-  candList = Array.isArray(list) && list.length ? list : null;
-  if (!candList) { extMarks.visible = true; return; }
-  extMarks.visible = false;                       // the preset spots go; the AI's candidates take their place
-  if (window.__ext) window.__ext.off();
-  const C = [mm(P.tgk_x.value), sgn * mm(P.eq_side_d.value - P.tgk_box_out.value), mm(P.tgk_z.value)];
-  const lim = [[-4, 3], [-0.4, 3], [-1, 1.8]];
-  candList.forEach((c, n) => {
-    const uvw = [c.u, c.v, c.w].map((x, i) => Math.min(lim[i][1], Math.max(lim[i][0], +x || 0)));
-    const pos = [C[0] + uvw[0], C[1] - sgn * uvw[1], C[2] + uvw[2]];
-    let a = c.aim || 'auto', dir = [0, 0, 0];
-    if (a === 'jet') dir = [0, -sgn, 0];
-    else if (a === 'auto') { const dv = [C[0] - pos[0], C[1] - pos[1], C[2] - pos[2]], k = dv.map(Math.abs).indexOf(Math.max(...dv.map(Math.abs))); dir[k] = Math.sign(dv[k]) || 1; }
-    else dir['xyz'.indexOf(a[1])] = a[0] === '-' ? -1 : 1;
-    const on = c.id === active, col = /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : CAND_COL[n % CAND_COL.length], p3 = W(...pos);
-    const sph = new THREE.Mesh(new THREE.SphereGeometry(on ? 0.11 : 0.08, 20, 14), new THREE.MeshBasicMaterial({ color: col }));
-    sph.position.copy(p3); candMarks.add(sph);
-    candMarks.add(new THREE.ArrowHelper(W(...dir).normalize(), p3, on ? 0.6 : 0.45, new THREE.Color(col), 0.12, 0.07));
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'ptag';
-    b.textContent = c.id + (c.label ? ' · ' + c.label : '');
-    b.style.background = col; b.style.color = '#fff'; b.style.borderColor = col; if (on) b.style.outline = '2px solid ' + col;
-    b.setAttribute('aria-label', 'Candidate ' + c.id); b.setAttribute('aria-pressed', String(on));
-    b.addEventListener('click', () => candPick(c.id));
-    el.parentElement.appendChild(b); labels.push({ d: b, pos: W(pos[0], pos[1], pos[2] + 0.16), grp: candMarks }); candTags.push(b);
-  });
 }
 label('vent duct', W(mm(P.fan_x.value), 0, fanZ + 0.15), bc);
 label('OPEN → core module', W(xOpen, 0, rOpen), bc);
@@ -838,9 +834,25 @@ TOG.forEach(([name, what, col, on], i) => {
 if (GYROS.length) setGyroView(true);
 document.getElementById('cut').addEventListener('click', e => {
   cutaway = !cutaway; clip.constant = cutaway ? 0.0 : 100;
-  e.target.textContent = 'Cutaway: ' + (cutaway ? 'on' : 'off');
+  e.currentTarget.setAttribute('aria-pressed', String(cutaway));
 });
 document.getElementById('home').addEventListener('click', home);
+// labels on/off (vent duct, TGK candle, module names, nozzle tags). One setting for every viewer on the site
+// (localStorage "kv1-labels"): Main's setup view and a run's workbench view follow each other, also live (storage event).
+const lblBtn = document.getElementById('lbl');
+let labelsOn = true;
+try { labelsOn = localStorage.getItem('kv1-labels') !== '0'; } catch (e) {}
+function setLabels(on, keep) {
+  labelsOn = !!on;
+  lblBtn.setAttribute('aria-pressed', String(labelsOn));
+  if (keep !== false) try { localStorage.setItem('kv1-labels', labelsOn ? '1' : '0'); } catch (e) {}
+}
+setLabels(labelsOn, false);
+lblBtn.addEventListener('click', () => setLabels(!labelsOn));
+window.addEventListener('storage', e => { if (e.key === 'kv1-labels') setLabels(e.newValue !== '0', false); });
+window.addEventListener('keydown', e => {
+  if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) setLabels(!labelsOn);
+});
 // collapsible side panel, remembered per viewer
 const wrapEl = document.querySelector('.wrap'), sideBtn = document.getElementById('sidetoggle');
 function setSide(open) {
@@ -880,7 +892,7 @@ function drawFrame(t) {
   renderer.render(scene, camera);
   const w = el.clientWidth, h = el.clientHeight;
   labels.forEach(l => {
-    const vis = !l.grp || l.grp.visible;
+    const vis = labelsOn && (!l.grp || l.grp.visible);
     v3.copy(l.pos).project(camera);
     l.d.style.display = vis && v3.z < 1 ? 'block' : 'none';
     l.d.style.left = ((v3.x + 1) / 2 * w) + 'px'; l.d.style.top = ((1 - v3.y) / 2 * h) + 'px';
@@ -914,14 +926,20 @@ function showFlow(on) { if (EMBED) { flowbox.hidden = !on; playbar.hidden = !on;
 showFlow(false);
 // q=temp|smoke|both (URL or mir:setQuantity) drives the iso layers; tracers are left alone
 const Q_ISOS = { temp: ['warm_60c', 'hot_200c'], smoke: ['smoke_dense', 'smoke_haze'] };
-const QBTN = {};
+// embed: the quantity is a select, like the field map's quantity next to it on the sim screens
+let QSEL = null;
 if (EMBED) {
-  const box = document.createElement('div'); box.className = 'qsw'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Quantity');
-  [['temp', 'Temp'], ['smoke', 'Smoke'], ['both', 'Both']].forEach(([q, t]) => {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-pressed', 'false');
-    b.addEventListener('click', () => setQuantity(q)); box.appendChild(b); QBTN[q] = b;
+  QSEL = document.createElement('select'); QSEL.className = 'qsel'; QSEL.setAttribute('aria-label', 'Quantity');
+  [['temp', 'Temperature'], ['smoke', 'Smoke'], ['both', 'Temperature + smoke']].forEach(([q, t]) => {
+    const op = document.createElement('option'); op.value = q; op.textContent = t; QSEL.appendChild(op);
   });
-  flowbox.insertBefore(box, document.getElementById('ftog'));
+  QSEL.addEventListener('change', () => setQuantity(QSEL.value));
+  flowbox.insertBefore(QSEL, document.getElementById('ftog'));
+}
+// play / pause as symbols (the label stays for screen readers)
+function setPlayIcon(playing) {
+  fplay.innerHTML = playing ? '&#10074;&#10074;' : '&#9654;';
+  fplay.setAttribute('aria-label', playing ? 'Pause' : 'Play'); fplay.title = playing ? 'Pause' : 'Play';
 }
 function setQuantity(q) {
   if (!['temp', 'smoke', 'both'].includes(q)) return false;
@@ -931,7 +949,7 @@ function setQuantity(q) {
     ISO_STYLE[k].on = on.includes(k);
     const cb = document.getElementById('ft' + i); if (cb) cb.checked = ISO_STYLE[k].on;
   });
-  Object.entries(QBTN).forEach(([k, b]) => b.setAttribute('aria-pressed', String(k === q)));
+  if (QSEL) QSEL.value = q;
   showFrame(FLOW.frame);
   return true;
 }
@@ -976,7 +994,7 @@ function applyScenario(id) {
 }
 function clearFlow() {
   ++loadToken;   // a load still in flight must not land after this
-  FLOW.playing = false; fplay.textContent = 'Play';
+  FLOW.playing = false; setPlayIcon(false);
   Object.values(FLOW.meshes).forEach(m => { flowGroup.remove(m); m.geometry.dispose(); });
   FLOW.meshes = {}; FLOW.cache = {}; FLOW.data = null;
   trail.visible = false;
@@ -1015,7 +1033,7 @@ async function loadScenario(name) {
   Object.values(FLOW.meshes).forEach(m => { flowGroup.remove(m); m.geometry.dispose(); });
   FLOW.meshes = {}; FLOW.cache = {};
   FLOW.data = data;
-  if (FLOW.id !== name) { FLOW.frame = 0; FLOW.playing = false; fplay.textContent = 'Play'; }   // a different run: back to t = 0
+  if (FLOW.id !== name) { FLOW.frame = 0; FLOW.playing = false; setPlayIcon(false); }   // a different run: back to t = 0
   FLOW.id = name;
   const H = data.H;
   fsl.max = H.frames.length - 1;
@@ -1029,9 +1047,9 @@ async function loadScenario(name) {
 
 /* ---------- postMessage API (embed=1 only; parent page <-> this viewer in an iframe) ----------
    parent -> viewer: mir:setScenario {id|null} | mir:highlight {position|null} | mir:setPosition {u, v, w, aim?} | mir:setQuantity {q}
-                     | mir:setCandidates {list: [{id, u, v, w, aim?, label?}] | null, active?} (the helper's points replace the preset spots; null brings them back)
+                     | mir:setJet {agent, flow} (agent null: the default arrow) | mir:setCoreHatch {state: "open"|"closed"|null}
                      | mir:setTime {t} (seconds; shows the nearest snapshot, held until a run is loaded; no mir:time comes back)
-   viewer -> parent: mir:ready {scenarios, positions} | mir:loaded {id, frames, error?} | mir:pick {position} | mir:pickCandidate {id}
+   viewer -> parent: mir:ready {scenarios, positions} | mir:loaded {id, frames, error?} | mir:pick {position}
                      | mir:time {t} (seconds of the snapshot on screen, while playing or when the slider is moved by hand)
    Both ways only with the viewer's own origin; incoming only from window.parent, a known type and valid fields. */
 function post(msg) { if (EMBED && FRAMED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} }
@@ -1057,17 +1075,26 @@ const ON_MSG = {
     X.on(); X.set(uvw, aim);
     const id = X.match(); if (id) X.preset(id);
   },
+  'mir:setJet': d => {   // {agent, flow} or {agent: null}: the arrow at the nozzle follows the flow (length) and the agent (colour)
+    const X = window.__ext; if (!X || !X.jet) return;
+    if (d.agent === null || d.agent === undefined) { X.jet(null); return; }
+    if (typeof d.agent !== 'string' || typeof d.flow !== 'number' || !isFinite(d.flow)) return;
+    X.jet({ agent: d.agent, flow: d.flow });
+  },
+  'mir:setCoreHatch': d => { if (d.state === null || d.state === 'open' || d.state === 'closed') coreHatch(d.state); },
   'mir:setQuantity': d => { if (typeof d.q === 'string') setQuantity(d.q); },
   'mir:setTime': d => { if (typeof d.t === 'number' && isFinite(d.t)) { wantT = d.t; applyTime(); } },
-  'mir:setCandidates': d => {
-    if (d.list === null) { setCandidates(null); return; }
-    if (!Array.isArray(d.list)) return;
-    const ok = d.list.filter(c => c && typeof c.id === 'string' && /^[A-Za-z0-9_-]{1,8}$/.test(c.id) && [c.u, c.v, c.w].every(x => typeof x === 'number' && isFinite(x))
-      && (c.aim === undefined || AIMS.includes(c.aim))).slice(0, 8)
-      .map(c => ({ id: c.id, u: c.u, v: c.v, w: c.w, aim: c.aim || 'auto', label: typeof c.label === 'string' ? c.label.slice(0, 40) : '', color: typeof c.color === 'string' ? c.color : '' }));
-    setCandidates(ok, typeof d.active === 'string' ? d.active : null);
-  },
 };
+// The core-module hatch (x = -0.1 m, r 0.4 m, on the axis), shown only when the parent sets it: an outline when open,
+// a filled disc when closed. Not part of the geometry; the Goal A runs close it with an FDS obstruction.
+const coreHatch = (() => {
+  const pts = Array.from({ length: 64 }, (_, i) => { const a = i / 64 * Math.PI * 2; return W(-0.1, 0.4 * Math.cos(a), 0.4 * Math.sin(a)); });
+  const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xe8590c }));
+  const fill = new THREE.Mesh(new THREE.CircleGeometry(0.4, 48), new THREE.MeshBasicMaterial({ color: 0xd63939, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
+  fill.rotation.y = Math.PI / 2; fill.position.copy(W(-0.1, 0, 0));
+  line.visible = fill.visible = false; scene.add(line, fill);
+  return (state) => { line.visible = state !== null; fill.visible = state === 'closed'; };
+})();
 if (EMBED) window.addEventListener('message', e => {
   if (e.source !== window.parent || e.origin !== location.origin) return;
   const d = e.data;
@@ -1170,6 +1197,6 @@ function flowTick(now) {
 }
 requestAnimationFrame(flowTick);
 fsl.addEventListener('input', () => showFrame(+fsl.value, true));
-fplay.addEventListener('click', e => { FLOW.playing = !FLOW.playing; e.target.textContent = FLOW.playing ? 'Pause' : 'Play'; });
+fplay.addEventListener('click', () => { FLOW.playing = !FLOW.playing; setPlayIcon(FLOW.playing); });
 loadIndex();
 </script>

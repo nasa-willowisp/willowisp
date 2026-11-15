@@ -63,6 +63,20 @@ data/              PDFs, indexes, database (not in git)
 
 Pushing to `main` deploys to the live site within a minute (scripts/deploy.sh).
 
+## Run the simulation app
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install fastapi uvicorn
+.venv/bin/python -m rag.sim_routes --port 8010
+```
+
+Open http://127.0.0.1:8010/mir/main. The sim router needs only `fastapi` and `uvicorn` (everything else it
+imports is the standard library; `anthropic` is optional and only lets Recommend ask Claude).
+
+Only one sample run (P5) is in git (`simulation/mir/sample_bundle/`); set `WILLOWISP_SIM_DIR` to a full run
+bundle to serve all runs. The full site (`rag.server`) needs `requirements.txt` (chromadb needs onnxruntime,
+which has no Python 3.15 wheel yet) and the RAG data in `data/`, which is not in git.
+
 ## Data access
 
 Investigation **metadata** for all PSI records is open and needs no authentication, via

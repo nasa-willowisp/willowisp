@@ -33,43 +33,39 @@
   // Factor -> how a setup reads and takes one level (ext detail needs an extinguisher: off = disabled).
   const FACTOR = {
     fan_on: { label: "Fan", get: (d) => d.fan_on, set: (d, v) => set(d, { fan_on: v }) },
-    hrr_kw: { label: "Fire", get: (d) => d.hrr_kw, set: (d, v) => set(d, { hrr_kw: v }) },
+    hrr_kw: { label: "Heat release", get: (d) => d.hrr_kw, set: (d, v) => set(d, { hrr_kw: v }) },
     burn_s: { label: "Burn", get: (d) => d.burn_s, set: (d, v) => set(d, { burn_s: v }) },
-    dm_hatch: { label: "Hatch", get: (d) => d.dm_hatch, set: (d, v) => set(d, { dm_hatch: v }) },
-    ext_position: { label: "Pos", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => set(d, { ext: SimState.extAt(v, d.ext) }) },
+    dm_hatch: { label: "Soyuz hatch", get: (d) => d.dm_hatch, set: (d, v) => set(d, { dm_hatch: v }) },
+    ext_position: { label: "Position", get: (d) => (d.ext ? d.ext.position : null), set: (d, v) => set(d, { ext: SimState.extAt(v, d.ext) }) },
     ext_agent: { label: "Agent", ext: true, get: (d) => d.ext && d.ext.agent, set: (d, v) => withExt(d, { agent: v }) },
-    ext_flow_l_s: { label: "Flow", ext: true, get: (d) => d.ext && d.ext.flow_l_s, set: (d, v) => withExt(d, { flow_l_s: v }) },
+    ext_flow_l_s: { label: "Flow L/s", ext: true, get: (d) => d.ext && d.ext.flow_l_s, set: (d, v) => withExt(d, { flow_l_s: v }) },
     discharge_start_s: { label: "Start", ext: true, get: (d) => d.ext && d.ext.start_s, set: (d, v) => withExt(d, { start_s: v }) },
   };
 
-  // The device cards, left to right (a list of cards stacks them). Each card is a tag (as on the plan's Devices
-  // panel), a name and its factors; a list of factors in rows shares one line.
+  // The cards, left to right: what burns, the cabin around it, the extinguisher. Each card has its device tags (as on
+  // the plan's Devices panel), a name, and one factor per row, so the labels line up in one column (sim_layout.css).
+  // A list of factors in one row still shares a line.
   const CARDS = [
-    { tag: "FS", name: "Flame source", rows: ["hrr_kw", "burn_s"] },
-    [{ tag: "V1", name: "Vent", rows: ["fan_on"] }, { tag: "H1", name: "Soyuz hatch", rows: ["dm_hatch"] }],
-    { tag: "EX1", name: "Extinguisher", rows: ["ext_position", ["ext_agent", "ext_flow_l_s", "discharge_start_s"]], wide: true },
+    { tag: ["FS"], name: "Fire", rows: ["hrr_kw", "burn_s"] },
+    { tag: ["V1", "H1"], name: "Cabin", rows: ["fan_on", "dm_hatch"] },
+    { tag: ["EX1"], name: "Extinguisher", rows: ["ext_position", "ext_agent", "ext_flow_l_s", "discharge_start_s"], wide: true },
   ];
 
-  const isPoint = (v) => typeof v === "string" && v.charAt(0) === "{";
   function levels(f) {
-    if (f === "ext_position") {
-      const out = [null].concat(SimLibrary.positions().map((p) => p.id)), cur = SimState.get().devices.ext;
-      if (cur && isPoint(cur.position)) out.push(cur.position);   // the helper's point, while it is the setting
-      return out;
-    }
+    if (f === "ext_position") return [null].concat(SimLibrary.positions().map((p) => p.id));
     const out = (DECLARED[f] || []).slice();
     (SimLibrary.levels(f) || []).forEach((v) => { if (v !== null && typeof v !== "object" && out.indexOf(v) < 0) out.push(v); });
     return out;
   }
 
   function chipText(f, v) {
-    if (f === "ext_position") return v === null ? "None" : isPoint(v) && window.SimJobs ? SimJobs.posText(v) : String(v);
+    if (f === "ext_position") return v === null ? "None" : String(v);
     if (f === "ext_flow_l_s") return String(v);
     if (f === "discharge_start_s") return v + " s";
     return SimState.levelText(f, v, SimLibrary.index);
   }
   function chipTitle(f, v) {
-    if (f === "ext_position") return v === null ? "No extinguisher" : isPoint(v) ? "point from the helper (u, v, w m from the candle face)" : v + " " + SimLibrary.positionLabel(v);
+    if (f === "ext_position") return v === null ? "No extinguisher" : v + " " + SimLibrary.positionLabel(v);
     if (f === "burn_s") return v === 840 ? "14 min" : v + " s";
     if (f === "ext_flow_l_s") return v + " L/s";
     if (f === "hrr_kw") return v + " kW";
@@ -99,7 +95,7 @@
       return `<span class="cfg-pair" data-f="${f}"><span class="cfg-lab">${esc(K.label)}</span><span class="cfg-chips" role="group" aria-label="${esc(K.label)}">${levels(f).map((v) => chip(f, v, d, off)).join("")}</span></span>`;
     }
     const row = (r, d) => `<div class="cfg-row">${[].concat(r).map((f) => pair(f, d)).join("")}</div>`;
-    const card = (k, d) => `<div class="cfg-card"><div class="cfg-ch"><b>${k.tag}</b>${esc(k.name)}</div>${k.rows.map((r) => row(r, d)).join("")}</div>`;
+    const card = (k, d) => `<div class="cfg-card${k.wide ? " wide" : ""}"><div class="cfg-ch">${[].concat(k.tag).map((t) => `<b>${esc(t)}</b>`).join("")}${esc(k.name)}</div>${k.rows.map((r) => row(r, d)).join("")}</div>`;
 
     function render() {
       const d = SimState.get().devices, c = SimLibrary.cached(d), collapsed = isCollapsed();

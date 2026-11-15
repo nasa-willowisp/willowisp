@@ -5,8 +5,8 @@ Mounted into the main app by rag/server.py (`mount(app, page=_page)`), or run al
     python -m rag.sim_routes [--host 127.0.0.1] [--port 8010]   # only these routes, no RAG stack
 
 Data
-  The bundle directory is $WILLOWISP_SIM_DIR, else <repo>/data/sim (built by
-  simulation/mir/library/export.py):
+  The bundle directory is $WILLOWISP_SIM_DIR, else <repo>/data/sim when it has an index.json (built by
+  simulation/mir/library/export.py), else the committed one-run sample simulation/mir/sample_bundle (ext360_P5):
       <dir>/index.json                      run library, schema "willowisp.mir.library/1"
       <dir>/viewer/index.html               built 3-D viewer
       <dir>/viewer/flow/index.json, flow_<id>.b64.txt
@@ -172,9 +172,18 @@ def _rel(p: Path) -> str:
         return f"<sim bundle>/{p.name}"
 
 
+SAMPLE_BUNDLE = MIR / "sample_bundle"    # committed one-run bundle (ext360_P5), so a fresh clone shows a real result
+
+
 def bundle_dir() -> Path:
+    """$WILLOWISP_SIM_DIR, else <repo>/data/sim when it holds an index.json, else the committed sample bundle."""
     env = os.environ.get("WILLOWISP_SIM_DIR")
-    return Path(env).expanduser() if env else ROOT / "data" / "sim"
+    if env:
+        return Path(env).expanduser()
+    local = ROOT / "data" / "sim"
+    if (local / "index.json").is_file() or not (SAMPLE_BUNDLE / "index.json").is_file():
+        return local
+    return SAMPLE_BUNDLE
 
 
 def _index_path() -> tuple[Path, bool]:
@@ -780,15 +789,10 @@ def _ask_claude(question: str, settings: dict, index: dict, levels: dict, fixed:
     client = anthropic.Anthropic(timeout=RECOMMEND_TIMEOUT_S, max_retries=0)
     ext = settings["ext"]
     cur = f"extinguisher at {ext.get('position')}" if ext and ext.get("position") else "no extinguisher"
-    # Forced tool choice ("tool" / "any") is a 400 on Claude Sonnet 5.5: ask with "auto" and say so in the prompt;
-    # a reply without the call is an error, and the caller falls back to the rules.
-    msg = client.beta.messages.create(
+    msg = client.messages.create(
         model=RECOMMEND_MODEL, max_tokens=1024, system=_claude_system(index, levels, fixed),
-        tools=[_claude_tool(levels)], tool_choice={"type": "auto", "disable_parallel_tool_use": True},
-        messages=[{"role": "user", "content": f"Question: {question or '(none)'}\nCurrent setting: {cur}\n\nReply by calling propose_sweep exactly once."}],
-        betas=["server-side-fallback-2026-07-01"], fallbacks="default")
-    if getattr(msg, "stop_reason", None) == "refusal":
-        raise ValueError("the model declined")
+        tools=[_claude_tool(levels)], tool_choice={"type": "tool", "name": "propose_sweep"},
+        messages=[{"role": "user", "content": f"Question: {question or '(none)'}\nCurrent setting: {cur}"}])
     for block in msg.content:
         if getattr(block, "type", None) == "tool_use" and getattr(block, "name", "") == "propose_sweep":
             return block.input
@@ -1048,8 +1052,6 @@ def mount(app, page=None):
     its page helper so Mir pages get the same cache-busting asset stamps as the other pages."""
     app.state.sim_page = page
     app.include_router(router)
-    from . import sim_helper   # noqa: PLC0415  the helper AI's routes (/api/sim/helper/*); it imports this module
-    app.include_router(sim_helper.router)
 
 
 # ---------------------------------------------------------------- standalone
@@ -1107,7 +1109,18 @@ def make_app():
     # The start screen, through the same page helper as the Mir pages.
     @app.get("/", include_in_schema=False)
     def start_screen():
+        return _standalone_page("start.html")   # as on the full server: the start screen at /, the question page at /ask
+
+    @app.get("/ask", include_in_schema=False)
+    def ask_screen():
         return _standalone_page("index.html")
+
+    @app.get("/static/start/{name}", include_in_schema=False)
+    def start_image(name: str):
+        p = (STATIC_DIR / "start" / name).resolve()
+        if not p.is_relative_to((STATIC_DIR / "start").resolve()) or not p.is_file():
+            raise HTTPException(404)
+        return FileResponse(p, headers={"Cache-Control": "public, max-age=3600"})
 
     # Questions need the RAG stack: answer the Ask page and Main's Q&A with one clean error frame.
     @app.post("/api/ask", include_in_schema=False)
