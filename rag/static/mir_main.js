@@ -162,6 +162,11 @@
   // Enter in the name box runs, as on /mir; typing clears the "Enter a run name first" prompt
   form.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); runCurrent(); } });
   form.input.addEventListener("input", () => { if (form.input.value.trim()) sh.setStatus(""); });
+  let savedReports = [];   // [{id, created, title, headline, ...}] newest first, from GET /api/sim/reports
+  async function loadReports() {
+    try { const r = await fetch("/api/sim/reports?limit=8"); if (r.ok) savedReports = (await r.json()).reports || []; } catch (e) { /* the list still works */ }
+    if (typeof jobList !== "undefined" && jobList) { jobList.render(); tabBar.render(); }
+  }
   // left list: a single click opens the job in the preview tab, a double click keeps it (VS Code)
   const jobList = SimJobs.mountList(sh.list, {
     active: () => active,
@@ -171,7 +176,9 @@
     // under the saved runs: Dashboard opens the Lab page with the runs' rule, a single click in the preview tab and a
     // double click as a kept tab
     extra: () => [{ id: DASH, label: "▦ Dashboard", href: DASH_SRC, on: active === DASH, onOpen: () => openTab(DASH, false), onPin: () => openTab(DASH, true) },
-      { id: RESULT, label: "◆ Result", href: RESULT_SRC, on: active === RESULT, onOpen: () => openTab(RESULT, false), onPin: () => openTab(RESULT, true) }],
+      { id: RESULT, label: "◆ Result", href: RESULT_SRC, on: active === RESULT, onOpen: () => openTab(RESULT, false), onPin: () => openTab(RESULT, true) }]
+      .concat(savedReports.slice(0, 8).map((r) => { const id = "report:" + r.id;
+        return { id, label: "★ " + (r.title || "Final report"), href: "/mir/report?id=" + r.id, on: active === id, onOpen: () => openTab(id, false), onPin: () => openTab(id, true) }; })),
     onRemove: (j) => {
       const next = tabs.has(j.id) ? tabs.close(j.id) : tabs.active();
       if (active === j.id) active = null;            // nothing to save for a job that is going away
@@ -190,7 +197,7 @@
   const tabBar = tabs.mountBar(tabRow, {
     label(id) {
       if (id === RESULT) return { name: "◆ Result", detail: "Simulation + PSI", mark: "", status: "done" };
-      if (isReport(id)) return { name: "★ Final report", detail: "PSI vs simulation", mark: "", status: "done" };
+      if (isReport(id)) { const r = savedReports.find((x) => "report:" + x.id === id); return { name: "★ " + (r && r.title || "Final report"), detail: "PSI vs simulation", mark: "", status: "done" }; }
       if (isLab(id)) return { name: labName(id), detail: "PSI data", mark: "", status: "done" };
       if (id === DASH) return { name: "▦ Dashboard", detail: "Lab" };
       const j = SimJobs.get(id);
@@ -265,7 +272,8 @@
   }
   window.SimLabTabs = { open(key, acr) { const id = "lab:" + key; tabs.pin(id); goTab(id); } };
 
-  // ---- Final report: every finished run compared with the PSI data, written by the AI (POST /api/sim/report), as a tab
+  // ---- Final report: every finished run compared with the PSI data, written by the AI (POST /api/sim/report), as a tab.
+  // Every report is kept on the server (data/answer_cache/reports); the left list shows the latest ones (GET /api/sim/reports).
   const repBox = document.createElement("div");
   repBox.className = "sim-report";
   repBox.innerHTML = `<button type="button" class="sim-report-btn" id="reportBtn"><span>★</span> Final report</button>
@@ -282,11 +290,13 @@
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.id) throw new Error(j.detail || "HTTP " + r.status);
       repNote.textContent = j.writer === "ai" ? "Report ready." : "Report ready, written from the numbers (the AI was not available).";
+      await loadReports();
       const id = "report:" + j.id; tabs.pin(id); goTab(id);
     } catch (e) {
       repNote.className = "sim-report-note warn"; repNote.textContent = "The report could not be made: " + e.message;
     } finally { repBtn.disabled = false; repBtn.classList.remove("busy"); }
   });
+  loadReports();
 
   // the Dashboard: the Lab page in a frame, made once and kept while other tabs are shown (it keeps its own state)
   const dashHost = $("dashHost");

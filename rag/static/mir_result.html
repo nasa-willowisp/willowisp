@@ -109,15 +109,20 @@ ol.src span { font: 11px var(--mono); color: var(--muted); }
   </section>
 
   <section>
-    <header><span class="n">Simulation</span><h2>The runs in numbers</h2>
-      <p>Discharge starts at 60 s. Every candidate leaves the fire close to its 20 kW design size; the heat release of all runs over time is in the next section, beside FLEX.</p></header>
+    <header><span class="n">Simulation</span><h2>Heat release in each run</h2>
+      <p>Discharge starts at 60 s. Every candidate leaves the fire close to its 20 kW design size.</p></header>
+    <div class="fig">
+      <div class="legend" id="hrr-legend"></div>
+      <div class="scroll"><svg id="hrr" role="img" aria-label="Heat release rate over time per run"></svg></div>
+      <div class="cap">Heat release rate from each run's FDS HRR output, smoothed over 5 samples. Dashed grey = the P5 preset run at 20 L/s.</div>
+    </div>
     <div class="tbl"><table id="res"></table></div>
     <div class="cap">“At flame base” = peak agent fraction on the flame-base probe. Crew values are at the core-module hatch. Red = over 3 % CO₂ or under 18 % O₂; amber = at 3 % CO₂ or under 19.5 % O₂.</div>
   </section>
 
   <section id="ts-sec" hidden>
     <header><span class="n">PSI time series + simulation</span><h2>How the flame dies in FLEX and in the cabin</h2>
-      <p>For each agent the candidates use, the server picks up to four FLEX tests with that agent nearest cabin air and reads their histories from the FLEX plots (flame diameter and droplet size over time). They sit beside the FDS heat release of the runs with the same agent. FLEX burned a single 3 mm droplet for seconds; the cabin fire is 20 kW for minutes, so compare the shape, not the scale. FLEX has no temperature history; its radiometer (flame radiation) is shown where the plot has one.</p></header>
+      <p>For each agent the candidates use, the server picks up to three FLEX tests with that agent nearest cabin air and reads their histories from the FLEX plots (flame diameter and droplet size over time). They sit beside the FDS heat release of the runs with the same agent. FLEX burned a single 3 mm droplet for seconds; the cabin fire is 20 kW for minutes, so compare the shape, not the scale. FLEX has no temperature history; its radiometer (flame radiation) is shown where the plot has one.</p></header>
     <div id="ts"></div>
     <div class="cap">FLEX series read from the vector plots in the PSI-69 FLEX PDFs (FLEX-NNN_Summary / DropHist) through /api/psi/flex/series. Time = t/D₀² × D₀². × = last time a flame was seen.</div>
   </section>
@@ -223,6 +228,25 @@ ol.src span { font: 11px var(--mono); color: var(--muted); }
       }
     })();
 
+    // heat release over time
+    $("hrr-legend").innerHTML = R.map((r) => `<span><i class="line" style="background:${colorOf(r)}"></i>${esc(r.short)} · ${AG[r.agent] || ""} ${fmtFlow(r.flow_l_s)} L/s</span>`).join("");
+    (function hrr() {
+      const svg = $("hrr"), W = 940, H = 320, L = 48, Rr = 20, T = 14, B = 40;
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+      const tmax = Math.max(360, ...R.flatMap((r) => r.hrr.map((p) => p[0]))), X = (v) => L + (W - L - Rr) * v / tmax, Y = (v) => H - B - (H - B - T) * v / 30;
+      for (let v = 0; v <= tmax; v += 60) svg.append(el("line", { x1: X(v), x2: X(v), y1: T, y2: H - B, stroke: css("--grid") }), el("text", { x: X(v), y: H - B + 16, "text-anchor": "middle" }, v));
+      for (let v = 0; v <= 30; v += 5) svg.append(el("line", { x1: L, x2: W - Rr, y1: Y(v), y2: Y(v), stroke: css("--grid") }), el("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, v));
+      svg.append(el("text", { x: (L + W - Rr) / 2, y: H - 6, "text-anchor": "middle", class: "lab" }, "Time, s"));
+      svg.append(el("text", { x: 14, y: (T + H - B) / 2, "text-anchor": "middle", class: "lab", transform: `rotate(-90 14 ${(T + H - B) / 2})` }, "Heat release, kW"));
+      svg.append(el("line", { x1: X(60), x2: X(60), y1: T, y2: H - B, stroke: css("--fire"), "stroke-dasharray": "4 4" }), el("text", { x: X(60) + 6, y: T + 12, fill: css("--fire") }, "discharge starts"));
+      svg.append(el("line", { x1: L, x2: W - Rr, y1: Y(20), y2: Y(20), stroke: css("--ink-2") }), el("text", { x: W - Rr - 4, y: Y(20) - 6, "text-anchor": "end", fill: css("--ink-2") }, "20 kW design fire"));
+      for (const r of R) {
+        const s = r.hrr, sm = s.map((p, i) => { const w = s.slice(Math.max(0, i - 2), i + 3); return [p[0], w.reduce((a, q) => a + q[1], 0) / w.length]; });
+        svg.append(el("path", { d: sm.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1)).join(""), fill: "none", stroke: colorOf(r),
+          "stroke-width": r.ref ? 1.6 : 2, "stroke-dasharray": r.ref ? "5 4" : r.short === "C1 mod" ? "2 3" : "", "stroke-linejoin": "round" }));
+      }
+    })();
+
     // FLEX time series beside the FDS runs with the same agent
     function lines(svg, o) {
       const W = 460, H = 230, L = 46, Rr = o.y2 ? 46 : 14, T = 12, B = 34;
@@ -252,23 +276,38 @@ ol.src span { font: 11px var(--mono); color: var(--muted); }
     const TS = D.flex_series || [];
     if (TS.length) {
       const host = $("ts"); host.innerHTML = "";
-      const PAL = ["#ff9a52", "#63a2ff", "#c39bff", "#3fd1c0", "#ffd166", "#ff7aa8", "#9be15d", "#7dd3fc"];
       const smooth = (s) => s.map((p, i) => { const w = s.slice(Math.max(0, i - 2), i + 3); return [p[0], w.reduce((a, q) => a + q[1], 0) / w.length]; });
-      const dil = (t) => t.co2 ? `${t.co2} % CO₂` : t.he ? `${t.he} % He` : "N₂ balance";
-      const pair = document.createElement("div"); pair.className = "pair"; host.appendChild(pair);
-      const dashes = ["", "6 3", "2 3", "8 3 2 3"], n = {};
-      const ser = TS.map((t) => { const k = n[t.agent] = (n[t.agent] || 0) + 1; return { t, dash: dashes[(k - 1) % dashes.length] }; });
-      const fx = document.createElement("div"); fx.className = "fig";
-      fx.innerHTML = `<h3>FLEX in orbit · flame diameter, ${TS.length} flights</h3><div class="sub">` +
-        ser.map(({ t, dash }) => `<span style="color:${css(AGC[t.agent] || "--ink")}">${dash ? "╌" : "━"}</span> ${esc(t.test.id.split("_")[0])} · ${esc(t.test.fuel)} · ${t.test.o2} % O₂ · ${dil(t.test)} · ${esc(t.test.endMode || "")}`).join("<br>") + `</div><svg></svg>`;
-      pair.appendChild(fx);
-      lines(fx.querySelector("svg"), { series: ser.filter(({ t }) => t.series && t.series.flame).map(({ t, dash }) => ({ pts: t.series.flame, color: css(AGC[t.agent] || "--ink"), dash, endMark: true, w: 1.6 })),
-        xLabel: "Time, s", yLabel: "Flame diameter, mm", robust: true });
-      const sx = document.createElement("div"); sx.className = "fig";
-      const rc = (r, i) => r.ref ? css("--ref") : PAL[i % PAL.length];
-      sx.innerHTML = `<h3>FDS in Kvant-1 · heat release, all runs</h3><div class="sub">${R.map((r, i) => `<span style="color:${rc(r, i)}">${r.ref ? "╌" : "━"}</span> ${esc(r.short)}: ${AG[r.agent] || ""} ${fmtFlow(r.flow_l_s)} L/s · mean ${kw(r.metrics.mean_hrr_after_discharge_kw)} after discharge`).join("<br>")}</div><svg></svg>`;
-      pair.appendChild(sx);
-      lines(sx.querySelector("svg"), { series: R.map((r, i) => ({ pts: smooth(r.hrr), color: rc(r, i), dash: r.ref ? "4 3" : "", w: r.ref ? 1.3 : 1.6 })), xLabel: "Time, s", yLabel: "Heat release, kW", ymax: 30, vmarks: [{ x: 60, label: "discharge" }] });
+      for (const agent of [...new Set(TS.map((t) => t.agent))]) {
+        const tests = TS.filter((t) => t.agent === agent), runs = R.filter((r) => r.agent === agent), c = css(AGC[agent] || "--ink");
+        const dil = (t) => agent === "CO2" ? `${t.co2} % CO₂` : agent === "He" ? `${t.he} % He` : "no added agent (N₂ balance)";
+        const head = document.createElement("div"); head.className = "agent-h";
+        head.innerHTML = `<b style="color:${c}">${AG[agent]}</b><span class="n">${tests.length} FLEX test${tests.length > 1 ? "s" : ""} · ${runs.length} FDS run${runs.length > 1 ? "s" : ""}</span>`;
+        host.appendChild(head);
+        const pair = document.createElement("div"); pair.className = "pair"; host.appendChild(pair);
+        const fx = document.createElement("div"); fx.className = "fig";
+        fx.innerHTML = `<h3>FLEX · flame diameter and droplet size</h3><div class="sub">${tests.map((t, i) => `${["solid", "dashed", "dotted"][i] || "dashed"}: ${esc(t.test.id.split("_")[0])} · ${esc(t.test.fuel)} · ${t.test.o2} % O₂ · ${dil(t.test)} · ${esc(t.test.endMode || "")}`).join("<br>")}</div><svg></svg>`;
+        pair.appendChild(fx);
+        const ser = [];
+        tests.forEach((t, i) => {
+          const s = t.series || {};
+          const dash = ["", "5 3", "2 3"][i] || "5 3";
+          if (s.flame) ser.push({ pts: s.flame, color: c, dash, endMark: true });
+          if (s.d2) ser.push({ pts: s.d2, color: css("--ink-2"), dash, w: 1.2, opacity: .7, y2: true });
+        });
+        lines(fx.querySelector("svg"), { series: ser, xLabel: "Time, s", yLabel: "Flame diameter, mm", y2: "Droplet (D/D₀)²", y2max: 1.1, robust: true });
+        const rad = tests.find((t) => t.series && t.series.rad);
+        const sx = document.createElement("div"); sx.className = "fig";
+        sx.innerHTML = `<h3>FDS · heat release in Kvant-1</h3><div class="sub">${runs.map((r, i) => `${r.ref ? "dotted grey" : i ? "dashed" : "solid"} ${esc(r.short)}: ${AG[r.agent]} ${fmtFlow(r.flow_l_s)} L/s, peak ${pct(r.metrics.flame_base_max_agent)} at the flame base`).join("<br>")}</div><svg></svg>`;
+        pair.appendChild(sx);
+        lines(sx.querySelector("svg"), { series: runs.map((r, i) => ({ pts: smooth(r.hrr), color: r.ref ? css("--ref") : c, dash: r.ref ? "2 3" : i ? "5 3" : "", w: r.ref ? 1.3 : 1.8 })), xLabel: "Time, s", yLabel: "Heat release, kW", ymax: 30, vmarks: [{ x: 60, label: "discharge" }] });
+        if (rad) {
+          const rx = document.createElement("div"); rx.className = "fig";
+          rx.innerHTML = `<h3>FLEX · radiometer (flame radiation)</h3><div class="sub">${esc(rad.test.id.split("_")[0])} · the closest FLEX has to a heat-release history</div><svg></svg>`;
+          pair.appendChild(rx);
+          const r0 = rad.series.rad, base = Math.min(...r0.map((p) => p[1]));
+          lines(rx.querySelector("svg"), { series: [{ pts: r0.map((p) => [p[0], p[1] - base]), color: c, w: 1.2 }], xLabel: "Time, s", yLabel: "Radiometer above its minimum, V" });
+        }
+      }
       $("ts-sec").hidden = false;
     }
 
