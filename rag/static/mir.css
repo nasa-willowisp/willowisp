@@ -349,6 +349,7 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-chat .mqa-ctx { font-size: 11px; color: var(--ink-2); }
 .sim-chat .mqa-form { border: 1px solid var(--line-2); border-radius: 999px; padding: 4px 4px 4px 16px; background: var(--bg); align-items: center; transition: border-color .15s, box-shadow .15s; }
 .sim-chat .mqa-form:focus-within { border-color: var(--muted); }
+.sim-chat .mqa-form textarea:focus, .sim-chat .mqa-form textarea:focus-visible { outline: none; }   /* the frame darkening above shows the focus */
 .sim-chat .mqa-form textarea { font: 400 13px/1.45 var(--mono); }
 .sim-chat .mqa-form textarea::placeholder { color: var(--faint); }
 .sim-chat .mqa-btn { background: var(--ink); border-color: var(--ink); color: var(--paper); width: 30px; height: 30px; }
