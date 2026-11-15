@@ -67,7 +67,7 @@ A **run bundle** is one directory that holds `index.json` and the per-run files 
 | `rag/static/sim_runcard.js` | `SimRunCard`: run card, outcome badge, mini charts | workbench (Main) |
 | `rag/static/sim_config.js/.css` | Bottom config bar (device cards) | Main |
 | `rag/static/sim_workbench.js/.css` | Result screen, shared clock, chart grid | Main |
-| `rag/static/sim_helper.js/.css`, `rag/sim_helper.py` | Helper plan view and `/api/sim/helper/*` (plan, summary, evidence) | Main |
+| `rag/static/sim_helper.js/.css`, `rag/sim_helper.py` | Helper view and `/api/sim/helper/*` (ask, plan, summary, evidence) | Main |
 | `rag/static/sim_fields.js` | Field map: 3 linked cuts, cell inspector | workbench |
 | `rag/static/mir_sweep.js` | Recommended-sweep dialog | Main (via SimShell), DoE |
 | `rag/static/mir_qa.js`, `ask_client.js` | `MirQA` chat, `WWAsk` SSE client | sim screens, Ask page |
@@ -92,7 +92,7 @@ Every front-end module is a classic IIFE script that sets one `window.*` global.
 
 **Dashboard** (`/mir/dashboard?f&s&sel&d`). Runs best first, each beside its evidence from static Lab files `/graph/data/*.json`. `d=psi-69|psi-26|saffire` picks the evidence set.
 
-**Helper plan** (inside Main, `sim_helper.js`, routes in `rag/sim_helper.py`). Run in "recommended" mode, a question carried from Start, or `helper=1` fills the centre (`data-view="plan"`) with the helper AI's plan: one card per factor (agent, nozzle position, flow) with the recommended level, the candidates, a rationale cited to numbered PSI evidence items (FLEX droplet limits, BASS N₂-jet attempts and low-flow extinctions, Saffire fan-stop burns; each cites a Lab test and its summary sheet or PSI table) and a chart of that evidence. "Run" starts the cached candidates as jobs; when they are done `POST /api/sim/helper/summary` writes the brief summary and the results are drawn against the FLEX limits. Claude writes the words and picks among the library's levels only; the charts' numbers come from `graph/data/*.json` and the run library. Rules answer without a key, over the per-IP limit or on any error (`note` says so). Stored in sessionStorage `sim-helper`.
+**Helper** (inside Main, `sim_helper.js`, routes in `rag/sim_helper.py`). Run in "recommended" mode, a question carried from Start, or `helper=1` fills the centre (`data-view="plan"`) with the helper AI: a question box, the LLM's answer cited to numbered PSI evidence items (FLEX droplet limits, BASS N₂-jet attempts and low-flow extinctions, Saffire fan-stop burns; each cites a Lab test and its summary sheet or PSI table), and ONE nozzle coordinate `(u, v, w, aim)` placed on its 0.2 m cell with `library.resolve_position` (open-air rules; a rejected point goes back to the model once). The coordinate is drawn in a 3D view; "Place in setup" puts it into `SimState` (the preset id when the cell is a preset's, else the point as JSON text, which the library, the viewer (`mir:setPosition`), the config bar and job names all accept); "Place and run" runs it (cached runs only, else "not simulated yet"). `POST /api/sim/helper/ask`; `/plan` and `/summary` remain as the earlier three-factor plan endpoints. Claude writes the words and picks among library levels only; rules answer without a key, over the per-IP limit or on any error. `tool_choice` is `auto` with "call X exactly once": forced tool choice is a 400 on Claude Sonnet 5.5. Stored in sessionStorage `sim-helper`.
 
 `/mir` (`mir_start.html`) is a legacy start page with an environment picker. It is not on the path. Leave it alone.
 
@@ -110,6 +110,7 @@ Schema `willowisp.mir.library/1` (`simulation/mir/library/library.py:67`). Query
 | `POST /api/sim/run` | `{status: done, match: exact, run}` or `{status: not_simulated, run: null}` |
 | `POST /api/sim/sweep` | `{rows, missing (first 200), missing_count, columns}`; max 32 levels per factor, 2048 combos |
 | `POST /api/sim/recommend` | `{source: claude\|rules, rationale, factors, fixed, evidence, note}`; varies `ext_position` only; max 24 runs |
+| `POST /api/sim/helper/ask` | `{source, answer (with [n] cites), evidence, place {u, v, w, aim, xyz, cell, preset, nearest}, position, agent, flow_l_s, cached, note}` |
 | `POST /api/sim/helper/plan` | `{source, sections[agent, position, flow], evidence[n...], runs (cached flag), bottom_line, note}` |
 | `POST /api/sim/helper/summary` | `{source, summary, best, ranking, rows, flex_limits, thresholds}` for up to 16 run ids |
 | `GET /api/sim/viewer` | `{built, scenarios}` |

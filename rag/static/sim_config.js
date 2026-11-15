@@ -50,21 +50,26 @@
     { tag: "EX1", name: "Extinguisher", rows: ["ext_position", ["ext_agent", "ext_flow_l_s", "discharge_start_s"]], wide: true },
   ];
 
+  const isPoint = (v) => typeof v === "string" && v.charAt(0) === "{";
   function levels(f) {
-    if (f === "ext_position") return [null].concat(SimLibrary.positions().map((p) => p.id));
+    if (f === "ext_position") {
+      const out = [null].concat(SimLibrary.positions().map((p) => p.id)), cur = SimState.get().devices.ext;
+      if (cur && isPoint(cur.position)) out.push(cur.position);   // the helper's point, while it is the setting
+      return out;
+    }
     const out = (DECLARED[f] || []).slice();
     (SimLibrary.levels(f) || []).forEach((v) => { if (v !== null && typeof v !== "object" && out.indexOf(v) < 0) out.push(v); });
     return out;
   }
 
   function chipText(f, v) {
-    if (f === "ext_position") return v === null ? "None" : String(v);
+    if (f === "ext_position") return v === null ? "None" : isPoint(v) && window.SimJobs ? SimJobs.posText(v) : String(v);
     if (f === "ext_flow_l_s") return String(v);
     if (f === "discharge_start_s") return v + " s";
     return SimState.levelText(f, v, SimLibrary.index);
   }
   function chipTitle(f, v) {
-    if (f === "ext_position") return v === null ? "No extinguisher" : v + " " + SimLibrary.positionLabel(v);
+    if (f === "ext_position") return v === null ? "No extinguisher" : isPoint(v) ? "point from the helper (u, v, w m from the candle face)" : v + " " + SimLibrary.positionLabel(v);
     if (f === "burn_s") return v === 840 ? "14 min" : v + " s";
     if (f === "ext_flow_l_s") return v + " L/s";
     if (f === "hrr_kw") return v + " kW";

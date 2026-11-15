@@ -67,3 +67,20 @@
 .sh-res .sh-best { display: inline-flex; align-items: center; gap: 8px; font: 500 12px/1.4 var(--mono); color: var(--ink-2); }
 .sh-res .sh-best b { font: 600 13px/1.4 var(--mono); color: var(--ink); }
 @container (max-width: 720px) { .sh-res { grid-template-columns: 1fr; } }
+
+/* the ask flow: question box, answer, the placed coordinate with its 3D view */
+.sh-ask { display: flex; gap: 8px; align-items: flex-end; padding: 10px 14px; }
+.sh-ask textarea { flex: 1; min-width: 0; resize: vertical; border: 1px solid var(--line-2); border-radius: 8px; background: var(--sunk); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.45; padding: 7px 10px; }
+.sh-ask textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sh-answer { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
+.sh-place { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 46%); gap: 10px 16px; padding: 12px 14px; align-items: start; }
+.sh-place .sh-sech { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sh-grid { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sh-kv { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.sh-kv .v small { font-size: 11px; color: var(--muted); font-weight: 500; }
+.sh-meta { font: 500 11.5px/1.5 var(--mono); color: var(--muted); }
+.sh-why { color: var(--ink-2); }
+.sh-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sh-cached { font: 500 11.5px/1.4 var(--mono); color: var(--muted); }
+.sh-place .sh-3d { height: 280px; }
+@container (max-width: 720px) { .sh-place { grid-template-columns: 1fr; } }

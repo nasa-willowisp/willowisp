@@ -705,3 +705,210 @@ def helper_summary(request: Request, body=Body(...)):
                            evidence=[it for it in items if it.get("agent")],
                            thresholds={"reached": AGENT_REACHED, "partial": AGENT_PARTIAL}, note=note, mock=mock),
                       headers=SR._mock_headers(mock))
+
+
+# ---------------------------------------------------------------- ask: the answer and one coordinate, placed in the geometry
+#   POST /api/sim/helper/ask  {"question": str, "settings"?: {devices}}
+#   -> {"source", "question", "answer" (with [n] cites), "evidence", "place": {u, v, w, aim, xyz, cell, preset, nearest, label, why},
+#       "agent", "flow_l_s", "cached": run id | null, "note", "mock"}
+# The model answers the question in words, cited to the evidence items, and names ONE nozzle point (u, v, w, aim) in metres
+# from the candle face. The server places it on its 0.2 m cell with the library's own rules (open air, the cell it blows into
+# open, not the candle cell); a point that fails is sent back once with the reason, then the rules place it.
+
+ASK_TOOL_NAME = "answer_and_place"
+U_LIM, V_LIM, W_LIM = (-4.0, 3.0), (-0.4, 3.0), (-1.0, 1.8)   # the viewer's clamp (geometry_v41/viewer_template.html)
+
+
+def _ask_tool(levels: dict) -> dict:
+    return {"name": ASK_TOOL_NAME,
+            "description": "Answer the user's question and place one extinguisher nozzle in the Kvant-1 geometry.",
+            "input_schema": {"type": "object", "additionalProperties": False, "required": ["answer", "position", "agent", "flow_l_s", "label", "why"],
+                             "properties": {
+                                 "answer": {"type": "string", "description": "The answer to the question, at most 180 words, plain language, citing evidence items as [E3]"},
+                                 "position": {"type": "object", "additionalProperties": False, "required": ["u", "v", "w", "aim"], "properties": {
+                                     "u": {"type": "number", "description": f"m along +x (aft, toward Soyuz) from the candle face centre, {U_LIM[0]} to {U_LIM[1]}"},
+                                     "v": {"type": "number", "description": f"m along the flame jet (out from the TGK wall across the aisle), {V_LIM[0]} to {V_LIM[1]}"},
+                                     "w": {"type": "number", "description": f"m up from the candle face centre, {W_LIM[0]} to {W_LIM[1]}"},
+                                     "aim": {"type": "string", "enum": ["auto", "jet", "+x", "-x", "+y", "-y", "+z", "-z"],
+                                             "description": "Direction the nozzle blows: auto = toward the candle, jet = along the flame jet, or an axis"}}},
+                                 "agent": {"type": "string", "enum": levels["ext_agent"]},
+                                 "flow_l_s": {"type": "number", "enum": levels["ext_flow_l_s"]},
+                                 "label": {"type": "string", "description": "A name for the spot in at most 5 words, e.g. 'aisle, upstream of the jet'"},
+                                 "why": {"type": "string", "description": "Why this spot, at most 30 words"}}}}
+
+
+def _ask_system(index: dict, levels: dict, items: list, positions: list, speeds_: dict, fixed: dict) -> str:
+    g = index.get("geometry") or {}
+    ev = "\n".join(f"  E{it['n']}: {it['label']} ({it['study']})" for it in items)
+    pos = "\n".join(f"  {p['id']} {p['label']}: uvw {json.dumps((index.get('positions') or {}).get(p['id'], {}).get('uvw'))}, blows {p['aim']}; {p['about']}"
+                    + (f"; simulated: CO2 at the flame {p['agent_at_flame'] * 100:.0f} %" if isinstance(p.get("agent_at_flame"), (int, float)) else "; not simulated yet")
+                    for p in positions)
+    jets = ", ".join(f"{q} L/s = {v} cm/s" for q, v in speeds_["jet_cm_s"].items())
+    return (
+        "You are the helper of a fire-simulation workbench for the 1997 Mir Kvant-1 oxygen-candle fire (NIST FDS, geometry v4.1). "
+        "Answer the user's question in plain words and place ONE extinguisher nozzle. Call answer_and_place once.\n\n"
+        "The scene. Kvant-1 is a cylinder along x: the core-module hatch at x = 0 (the fan blows in there, +x, toward the aft), "
+        "the Soyuz hatch at x = 5.8 m, lab compartment about 3.8 m across with equipment banks on the floor (top at z = -0.87 m), "
+        "ceiling (from z = +1.0 m) and both side walls (from |y| = 1.5 m); the open aisle is roughly |y| < 1.4, -0.85 < z < 1.0. "
+        f"The TGK candle is a 0.19 m box on the left wall at x = {g.get('candle_xyz', [2.8, 1.1, -0.7])[0]} m, its room-facing end at "
+        f"y = {g.get('candle_xyz', [2.8, 1.1, -0.7])[1]} m, z = {g.get('candle_xyz', [2.8, 1.1, -0.7])[2]} m; the flame jets toward -y, about 1 m long.\n"
+        "Nozzle coordinates are (u, v, w) in metres from the candle face centre: u along +x (aft), v along the jet (-y, into the aisle), "
+        f"w up. Ranges u {U_LIM[0]}..{U_LIM[1]}, v {V_LIM[0]}..{V_LIM[1]}, w {W_LIM[0]}..{W_LIM[1]}. The point is snapped to a 0.2 m "
+        "cell that must be open air (not inside the TGK box, the walls or the equipment), and so must the cell it blows into. "
+        "aim is the direction the gas leaves: auto = toward the candle (snapped to an axis), jet = along the flame (-y), or an axis.\n\n"
+        f"Preset spots already in the library (a point in the same cell with the same aim IS that run):\n{pos}\n\n"
+        f"Levels: agent {json.dumps(levels['ext_agent'])}, flow L/s {json.dumps(levels['ext_flow_l_s'])}. "
+        f"Pinned: {', '.join(f'{k}={json.dumps(v)}' for k, v in fixed.items())}; the burst lasts 20 s.\n"
+        f"Speeds: cabin air at the fire about {speeds_['cabin_air_cm_s']} cm/s; nozzle face speed per flow: {jets}; "
+        "the flame's own air intake is about 5.8 L/s.\n\n"
+        f"Evidence items (cite as [E1]; use only these, invent no numbers):\n{ev}\n\n"
+        "Known from the simulations: the candle's hot oxygen jet re-lights what a short CO2 burst knocks down; the candle oxygen is "
+        f"a tracer, so every result is a best case; the outcome badge is the CO2 fraction at the flame base (reached at {AGENT_REACHED:.0%}). "
+        "Say plainly what the evidence does not cover: FLEX burned droplets, BASS and Saffire burned solids; none is a candle jet."
+    )
+
+
+def _place(index: dict, pos: dict) -> dict:
+    """The point on its cell: xyz (cell centre), aim, cell, the preset in the same cell with the same aim (or null) and the
+    nearest preset with its distance. ValueError when the library rejects the point."""
+    lib = SR._require_library()
+    r = lib.resolve_position(index, pos)
+    same, near = None, None
+    for pid, p in sorted((index.get("positions") or {}).items()):
+        if not p.get("xyz"):
+            continue
+        d = math.dist(p["xyz"], r["xyz"])
+        if near is None or d < near["distance_m"]:
+            near = {"id": pid, "label": p.get("label", pid), "distance_m": round(d, 2)}
+        if lib._cell(index["geometry"], p["xyz"]) == tuple(r["cell"]) and (p.get("aim") or p.get("dir")) == r["aim"]:
+            same = pid
+    return {"u": pos["u"], "v": pos["v"], "w": pos["w"], "aim_asked": pos["aim"], "aim": r["aim"], "xyz": r["xyz"], "cell": list(r["cell"]),
+            "preset": same, "nearest": near}
+
+
+def _cached_for(index: dict, position, agent: str, flow, fixed: dict):
+    """Id of the done library run that is exactly this setting, or null."""
+    lib = SR._library_or_none()
+    if lib is None:
+        return None
+    q = dict(fixed, ext_position=position, ext_agent=agent, ext_flow_l_s=flow)
+    try:
+        f = lib.nearest(index, q)
+    except (ValueError, KeyError, TypeError):
+        return None
+    run = f.get("run")
+    return run["id"] if f.get("match") == "exact" and run and run.get("status") == "done" else None
+
+
+def _validate_ask(out, levels: dict, items: list, index: dict) -> dict:
+    if not isinstance(out, dict) or not isinstance(out.get("answer"), str) or not out["answer"].strip():
+        raise ValueError("no answer")
+    pos = out.get("position")
+    if not isinstance(pos, dict):
+        raise ValueError("no position")
+    lib = SR._require_library()
+    p = lib.normalize("ext_position", {k: pos.get(k) for k in ("u", "v", "w", "aim")})   # ValueError on a bad point
+    for k, lim in (("u", U_LIM), ("v", V_LIM), ("w", W_LIM)):
+        if not (lim[0] <= p[k] <= lim[1]):
+            raise ValueError(f"ext_position {k} = {p[k]} is outside {lim[0]}..{lim[1]} m")
+    place = _place(index, p)   # ValueError when the cell is not open air
+    agent = _match(levels["ext_agent"], out.get("agent"))
+    flow = _match(levels["ext_flow_l_s"], out.get("flow_l_s"))
+    if agent is SR._NO or flow is SR._NO:
+        raise ValueError("agent or flow is not a library level")
+    ns = {it["n"] for it in items}
+    cites = []
+
+    def sub(m):
+        n = int(m.group(1))
+        if n not in ns:
+            return ""
+        if n not in cites:
+            cites.append(n)
+        return f"[{n}]"
+    answer = re.sub(r"\s{2,}", " ", re.sub(r"\[E(\d+)\]", sub, out["answer"])).strip()[:2000]
+    place["label"] = " ".join(str(out.get("label") or "").split())[:60] or "proposed spot"
+    place["why"] = " ".join(str(out.get("why") or "").split())[:240]
+    return {"answer": answer, "cites": cites, "place": place, "agent": agent, "flow_l_s": flow}
+
+
+def rules_ask(question: str, settings: dict, levels: dict, items: list, positions: list, index: dict) -> dict:
+    """Without Claude: the preset that put the most CO2 at the flame (else P5), the current agent and flow."""
+    cur = settings["ext"] or {}
+    agent = cur.get("agent") if cur.get("agent") in levels["ext_agent"] else "CO2"
+    flow = _match(levels["ext_flow_l_s"], cur.get("flow_l_s")) if cur.get("flow_l_s") is not None else SR._NO
+    if flow is SR._NO:
+        flow = 20 if 20 in levels["ext_flow_l_s"] else levels["ext_flow_l_s"][-1]
+    done = [p for p in positions if isinstance(p.get("agent_at_flame"), (int, float))]
+    best = max(done, key=lambda p: p["agent_at_flame"]) if done else next((p for p in positions if p["id"] == "P5"), positions[0] if positions else None)
+    if best is None:
+        raise HTTPException(503, "the library has no nozzle positions")
+    uvw = (index.get("positions") or {}).get(best["id"], {}).get("uvw") or [0.0, 2.6, 0.0]
+    aim_spec = (index.get("positions") or {}).get(best["id"], {}).get("aim_spec") or "auto"
+    pos = {"u": float(uvw[0]), "v": float(uvw[1]), "w": float(uvw[2]), "aim": aim_spec}
+    place = _place(index, pos)
+    place["label"] = best["label"]
+    place["why"] = best["about"]
+    co2 = [it["n"] for it in items if it.get("agent") == "CO2"]
+    jets = [it["n"] for it in items if it.get("kind") == "jet"]
+    c = lambda ns: " ".join(f"[{n}]" for n in ns)   # noqa: E731
+    shown = f"it put {best['agent_at_flame'] * 100:.0f} % CO₂ at the flame base in the library's run" if done else "it blows straight into the jet"
+    answer = (f"Put the nozzle at {best['id']} ({best['label']}): {shown}. The spot must put the agent where the flame base is: "
+              f"BASS nitrogen jets aimed at burning samples mostly failed or only blew off part of the flame {c(jets)}, so a jet that reaches "
+              f"the base matters more than its force. CO₂ is the strongest diluent per mole in the FLEX droplet tests {c(co2)}. "
+              f"None of these tests burned a candle jet, and the candle's own oxygen re-lights the flame after the burst, so read this as a ranking.")
+    return {"answer": answer, "cites": sorted(set(jets + co2)), "place": place, "agent": agent, "flow_l_s": flow}
+
+
+@router.post("/api/sim/helper/ask")
+def helper_ask(request: Request, body=Body(...)):
+    if not isinstance(body, dict):
+        SR._bad('body must be {"question": str, "settings": {...}}')
+    question = body.get("question") or ""
+    if not isinstance(question, str) or len(question.strip()) > 2000:
+        SR._bad("question must be a string of at most 2000 characters")
+    question = " ".join(question.split()) or "Where should the fire extinguisher go, and which gas at what flow?"
+    if body.get("settings") is not None and not isinstance(body["settings"], dict):
+        SR._bad("settings must be an object")
+    settings = _canon_settings(body.get("settings"))
+    index, mock = SR.load_index()
+    if not (index.get("geometry") or {}).get("fluid_b64"):
+        log.warning("helper ask: the index has no open-air mask; points are placed without the open-air check")
+    levels = _levels(index)
+    packs = evidence_packs(index)
+    items = evidence_list(packs)
+    positions = _positions(index)
+    fixed = _fixed(settings)
+    note = _claude_or_note(request)
+    source = "rules"
+    res = None
+    if not note:
+        cur = settings["ext"] or {}
+        user = (f"Question: {question}\nCurrent setting: " + (f"extinguisher at {cur.get('position')}, {cur.get('agent', 'CO2')} {cur.get('flow_l_s', 20)} L/s"
+                                                           if cur.get("position") else "no extinguisher"))
+        system, tool = _ask_system(index, levels, items, positions, packs["speeds"], fixed), _ask_tool(levels)
+        try:
+            for attempt in range(2):
+                try:
+                    res = _validate_ask(_ask_claude(system, tool, user), levels, items, index)
+                    source = "claude"
+                    break
+                except ValueError as e:
+                    msg = str(e)
+                    if attempt == 0 and msg.startswith("ext_position"):   # the point was not open air or out of range: one more try
+                        user += f"\n\nYour previous point was rejected: {msg}. Choose another point in the open aisle."
+                        continue
+                    raise
+        except Exception as e:   # noqa: BLE001  no package, timeout, API error, refusal or an unusable answer: the rules answer
+            log.warning("helper ask: Claude unavailable, using rules: %s: %s", type(e).__name__, e)
+            note = "Written by built-in rules (Claude could not be used just now)."
+            res = None
+    if res is None:
+        res = rules_ask(question, settings, levels, items, positions, index)
+    pl = res["place"]
+    position = pl["preset"] or json.dumps({"u": pl["u"], "v": pl["v"], "w": pl["w"], "aim": pl["aim_asked"]}, separators=(",", ":"))
+    cached = _cached_for(index, position, res["agent"], res["flow_l_s"], fixed)
+    ev = [it for it in items if it["n"] in set(res["cites"])]
+    return SR.SimJSON({"source": source, "question": question, "answer": res["answer"], "evidence": ev, "place": pl, "position": position,
+                       "agent": res["agent"], "flow_l_s": res["flow_l_s"], "cached": cached, "fixed": fixed, "note": note, "mock": mock},
+                      headers=SR._mock_headers(mock))

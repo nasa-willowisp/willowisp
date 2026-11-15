@@ -343,3 +343,114 @@ def test_helper_script_uses_tokens_not_hex():
     css = (STATIC / "sim_helper.css").read_text()
     assert not re.search(r"#[0-9a-fA-F]{3,6}\b", css)
     assert '.sim-centre[data-view="plan"] > .sh-host' in css
+
+
+# ------------------------------------------------------------------ /api/sim/helper/ask: the answer and one placed coordinate
+
+MOCK_IDX = json.loads(sim_routes.MOCK_INDEX.read_text())   # has the open-air mask, so points are checked
+
+
+@pytest.fixture
+def ask(tmp_path, monkeypatch):
+    b = tmp_path / "ask"
+    b.mkdir()
+    (b / "index.json").write_text(json.dumps(dict(MOCK_IDX, mock=False)))
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    sim_routes._rec_hits.clear()
+    return TestClient(sim_routes.make_app())
+
+
+def _ask(c, question="Where should the extinguisher go?", settings=SETTINGS, **kw):
+    return c.post("/api/sim/helper/ask", json={"question": question, "settings": settings}, **kw)
+
+
+def _check_ask(j):
+    assert j["source"] in ("claude", "rules") and j["answer"] and j["question"]
+    ns = {e["n"] for e in j["evidence"]}
+    assert set(int(n) for n in re.findall(r"\[(\d+)\]", j["answer"])) == ns
+    p = j["place"]
+    assert all(isinstance(p[k], (int, float)) for k in ("u", "v", "w")) and p["aim"] in ("+x", "-x", "+y", "-y", "+z", "-z")
+    assert len(p["xyz"]) == 3 and len(p["cell"]) == 3 and p["nearest"]["id"].startswith("P") and p["label"]
+    assert j["agent"] in ("CO2", "N2", "He") and j["flow_l_s"] in (2, 6, 20, 60)
+    if p["preset"]:
+        assert j["position"] == p["preset"]
+    else:
+        pt = json.loads(j["position"])
+        assert {"u", "v", "w", "aim"} <= set(pt)
+
+
+def test_ask_rules_places_the_best_library_spot(ask):
+    r = _ask(ask)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    _check_ask(j)
+    assert j["source"] == "rules" and "rules" in j["note"]
+    best = max((r for r in MOCK_IDX["runs"] if r["params"]["ext"]), key=lambda r: r["metrics"]["flame_base_max_agent"])
+    assert j["place"]["preset"] == best["params"]["ext"]["position"] and j["cached"] == best["id"]
+    assert j["place"]["nearest"]["distance_m"] == 0.0
+
+
+def test_ask_default_question_and_bad_bodies(ask):
+    j = ask.post("/api/sim/helper/ask", json={}).json()
+    assert j["question"].startswith("Where should")
+    for body in ([], {"question": "x" * 2001}, {"question": 5}, {"question": "ok", "settings": "nope"}):
+        assert ask.post("/api/sim/helper/ask", json=body).status_code == 400
+
+
+ASK_GOOD = {"answer": "Blow into the jet from the right panel [E1]; droplets died at 20 % CO2 [E2] [E99].",
+            "position": {"u": 0.0, "v": 2.6, "w": 0.0, "aim": "+y"}, "agent": "CO2", "flow_l_s": "20", "label": "opposite panel", "why": "counterflow"}
+
+
+def test_ask_claude_path_places_the_point_on_its_cell(ask, monkeypatch):
+    calls = []
+    _fake_anthropic(monkeypatch, ASK_GOOD, calls=calls)
+    j = _ask(ask, "Where?").json()
+    _check_ask(j)
+    assert j["source"] == "claude" and j["answer"] == "Blow into the jet from the right panel [1]; droplets died at 20 % CO2 [2] ."
+    assert j["place"]["preset"] == "P4" and j["position"] == "P4" and j["cached"] == "ext360_P4"   # P4's own point
+    assert j["place"]["xyz"] == MOCK_IDX["positions"]["P4"]["xyz"] and j["flow_l_s"] == 20
+    kw = calls[0]
+    assert kw["tool_choice"]["type"] == "auto" and kw["tools"][0]["name"] == "answer_and_place"
+    assert "candle face centre" in kw["system"] and "E1:" in kw["system"] and "Where?" in kw["messages"][0]["content"]
+
+
+def test_ask_claude_free_point_becomes_a_json_position(ask, monkeypatch):
+    _fake_anthropic(monkeypatch, dict(ASK_GOOD, position={"u": -1.0, "v": 1.6, "w": 0.7, "aim": "auto"}))
+    j = _ask(ask).json()
+    _check_ask(j)
+    assert j["place"]["preset"] is None and j["cached"] is None
+    assert json.loads(j["position"]) == {"u": -1.0, "v": 1.6, "w": 0.7, "aim": "auto"}
+    assert j["place"]["aim"] in ("+x", "-x", "+y", "-y", "+z", "-z") and j["place"]["nearest"]["distance_m"] > 0
+
+
+def test_ask_rejected_point_is_asked_again_then_rules(ask, monkeypatch):
+    calls = []
+    _fake_anthropic(monkeypatch, dict(ASK_GOOD, position={"u": 0.0, "v": -0.1, "w": 0.0, "aim": "jet"}), calls=calls)   # inside the TGK box
+    j = _ask(ask).json()
+    assert len(calls) == 2 and "rejected" in calls[1]["messages"][0]["content"]
+    assert j["source"] == "rules" and "could not be used" in j["note"]
+    _check_ask(j)
+
+
+@pytest.mark.parametrize("bad", [
+    "not a dict", {"answer": "", "position": {"u": 0, "v": 2, "w": 0, "aim": "+y"}, "agent": "CO2", "flow_l_s": 20},
+    dict(ASK_GOOD, position={"u": 0, "v": 2}), dict(ASK_GOOD, position={"u": 9, "v": 2.6, "w": 0, "aim": "+y"}),
+    dict(ASK_GOOD, agent="Xe"), dict(ASK_GOOD, flow_l_s=7),
+])
+def test_ask_claude_bad_output_falls_back(ask, monkeypatch, bad):
+    _fake_anthropic(monkeypatch, bad)
+    j = _ask(ask).json()
+    assert j["source"] == "rules"
+    _check_ask(j)
+
+
+def test_main_page_takes_a_point_position():
+    main = (STATIC / "mir_main.js").read_text()
+    assert "viewer.setPosition(pt)" in main and 'position.charAt(0) !== "{"' in main
+    jobs = (STATIC / "sim_jobs.js").read_text()
+    assert "function posText" in jobs and "posText," in jobs
+    cfg = (STATIC / "sim_config.js").read_text()
+    assert "isPoint(cur.position)" in cfg
+    helper = (STATIC / "sim_helper.js").read_text()
+    assert "/api/sim/helper/ask" in helper and "viewer.setPosition({ u: p.u" in helper and "data-place" in helper

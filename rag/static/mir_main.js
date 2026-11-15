@@ -5,8 +5,8 @@
 // workbench (sim_workbench.js: run card, 3D, field map with cell inspector, chart grid), with a "Solve log" tab. Main (pinned) is the 3D setup view.
 // The settings are on the configuration bar docked under the centre (sim_config.js). Built on SimState, SimLibrary,
 // SimJobs, SimConfig, SimRunCard, SimViewer and SimFields. The open job is in the URL (job=),
-// the open run in s.run. Run in "recommended" mode (or a question carried from Start, or helper=1) opens the helper's
-// plan (sim_helper.js) in the centre: candidates reasoned from the PSI evidence, run as jobs, then summarised.
+// the open run in s.run. Run in "recommended" mode (or a question carried from Start, or helper=1) opens the helper
+// (sim_helper.js) in the centre: the LLM answers the question from the PSI evidence and places one nozzle coordinate.
 (function () {
   "use strict";
   const esc = SimState.esc, FIXED = SimState.FIXED;
@@ -20,12 +20,12 @@
   let tab = "result";        // "result" | "solve": which view of a done job
   let mon = null, live = false;   // the solver monitor on screen; live = it follows a job that is not done yet
   let clock = null;          // run time (s) shared by the 3D playback and the Fields slider; null until one moves
-  let planOpen = false;      // the helper's plan (sim_helper.js) fills the centre; URL helper=1
+  let planOpen = false;      // the helper (sim_helper.js) fills the centre; URL helper=1
 
   // ---- frame and centre
   const sh = SimShell.mount(document.body, {
     onRun: () => runCurrent(),
-    onRecommended: () => openPlan(),   // Run in "recommended" mode: the helper's plan in the centre
+    onRecommended: () => openPlan(),   // Run in "recommended" mode: the helper in the centre
     getContextLabel: contextLabel,
     // exploreHref: (a) => url for an answer's "Explore data" (a = {text, sources, studies, lab}); DoE passes
     // its dashboard link here later. Unset, the answer links to the Lab on its main study (a.lab).
@@ -51,10 +51,10 @@
     <section class="sim-solve panel" id="solveHost" aria-label="Solve" hidden></section>`;
   const $ = (id) => document.getElementById(id);
   const head = $("runHead"), plot = $("runPlot"), solveHost = $("solveHost"), tabsEl = $("jobTabs");
-  // the helper's plan view (its host is a child of the centre, shown by data-view="plan")
+  // the helper view (its host is a child of the centre, shown by data-view="plan")
   const helper = SimHelper.mount(centre, {
     onClose: () => { planOpen = false; render(); },
-    onOpenJob: (id) => { const j = SimJobs.get(id); if (!j) return; planOpen = false; active = id; tab = j.status === "done" ? "result" : "solve"; render(); },
+    onRun: () => { planOpen = false; render(); runCurrent(); },   // "Place and run": the placed setting as a named job
   });
   function openPlan() { planOpen = true; active = null; render(); helper.open(SimState.get()); }
   const showError = (msg) => { head.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; plot.innerHTML = ""; };
@@ -77,7 +77,12 @@
       viewer.highlight(null); viewer.setScenario(null);          // the workbench has its own 3D view
     } else {
       viewer.setScenario(null);
-      viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
+      const pos = s.devices.ext ? s.devices.ext.position : null;
+      if (pos && pos.charAt(0) === "{") {   // a free point from the helper: {u, v, w, aim}
+        let pt = null;
+        try { pt = JSON.parse(pos); } catch (e) { pt = null; }
+        if (pt) viewer.setPosition(pt); else viewer.highlight(null);
+      } else viewer.highlight(pos);
     }
   }
 
@@ -156,7 +161,7 @@
     const my = ++seq, j = openJob();
     if (active && !j) active = null;
     stopMon();
-    if (planOpen) {   // the helper's plan takes the centre; no job is open
+    if (planOpen) {   // the helper takes the centre; no job is open
       active = null; tabsEl.hidden = true; setRun(null); clearResult(); solveHost.hidden = true;
       sh.setView("plan"); syncViewer(); setJobParam(null); setPlanParam(true);
       jobList.render(); renderStatus(); renderContext(); helper.render();
@@ -263,7 +268,7 @@
   SimLibrary.load().then(() => {
     sh.setMock(SimLibrary.mock);
     const s = SimState.get();
-    if (s.devices.ext && !SimLibrary.positions().some((p) => p.id === s.devices.ext.position)) {
+    if (s.devices.ext && s.devices.ext.position.charAt(0) !== "{" && !SimLibrary.positions().some((p) => p.id === s.devices.ext.position)) {
       SimState.set({ devices: Object.assign({}, s.devices, { ext: null }) });   // a position the index lacks
     }
     form.render(); renderStatus(); jobList.render(); renderContext();

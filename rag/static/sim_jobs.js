@@ -11,7 +11,7 @@
 //   list(), get(id), add({name, devices, run, status}), rename(id, name) -> bool, remove(id)
 //   nextName()            "run-1", "run-2", ... (one past the highest run-N in the list)
 //   nameTaken(name, exceptId?)     case-insensitive
-//   paramText(devices)    "P2" | "none" (+ " · fan off")
+//   paramText(devices)    "P2" | "(u, v, w)" (a free point) | "none" (+ " · fan off")
 //   progress(id)          0..1 (1 when done, 0 when queued or missing)
 //   on(fn) / onTick(fn)   fn() after a change of the list / fn(id, f) every 100 ms while a job solves
 //   replayMs              length of one replay (default 6000)
@@ -85,8 +85,13 @@
   }
   const progress = (id) => { const j = jobs.find((x) => x.id === id); return !j ? 0 : j.status === "done" ? 1 : j.status === "solving" ? prog[id] || 0 : 0; };
   // "P5" | "none", then what differs from the cached family: " · fan off · 40 kW · short burn · hatch closed · N₂ · 6 L/s · 120 s"
+  // a free point position ({u, v, w, aim} as JSON text, from the helper) reads "(u, v, w)"
+  function posText(p) {
+    if (typeof p !== "string" || p.charAt(0) !== "{") return p;
+    try { const o = JSON.parse(p), f = (v) => (+v).toFixed(1).replace("-", "\u2212"); return `(${f(o.u)}, ${f(o.v)}, ${f(o.w)})`; } catch (e) { return "point"; }
+  }
   function paramText(d) {
-    const F = SimState.FIXED, x = d && d.ext, t = [x ? x.position : "none"];
+    const F = SimState.FIXED, x = d && d.ext, t = [x ? posText(x.position) : "none"];
     if (!d) return t[0];
     if (d.fan_on === false) t.push("fan off");
     if (d.hrr_kw != null && d.hrr_kw !== F.hrr_kw) t.push(d.hrr_kw + " kW");
@@ -354,7 +359,7 @@
     };
   }
 
-  Object.assign(api, { list, get, add, rename, remove, patch, nextName, nameTaken, paramText, progress, on, onTick, loadSolve, mountForm, mountList, monitor, knobs: knobsOf });
+  Object.assign(api, { list, get, add, rename, remove, patch, nextName, nameTaken, paramText, posText, progress, on, onTick, loadSolve, mountForm, mountList, monitor, knobs: knobsOf });
   window.SimJobs = api;
   runner();
 })();
