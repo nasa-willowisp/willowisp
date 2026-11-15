@@ -740,6 +740,9 @@
       playIcon(true);
       timer = setInterval(() => setIndex((ti + 1) % meta.times.length, true), STEP_MS);
     };
+    // the sim screens' theme toggle (sim_shell.js): the wall colour and the labels follow the new tokens
+    function onTheme() { if (!meta) return; solidRGB = rgbOf(root, "--line-2", "--line"); views.forEach((V) => { V.base = null; }); drawBar(); queue(); }
+    window.addEventListener("sim-theme", onTheme);
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (multi) relayout(); else if (views[0]) fit(views[0]); }) : null;
 
     async function load() {
@@ -793,7 +796,7 @@
       onTime(fn) { if (typeof fn !== "function") return () => {}; subs.push(fn); return () => { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1); }; },
       setRun(r) { run = r; return load().then(() => { if (want != null) api.setTime(want); }); },
       destroy() {
-        alive = false; stop(); if (raf) cancelAnimationFrame(raf); raf = 0; if (queued) cancelAnimationFrame(queued); queued = 0;
+        alive = false; stop(); window.removeEventListener("sim-theme", onTheme); if (raf) cancelAnimationFrame(raf); raf = 0; if (queued) cancelAnimationFrame(queued); queued = 0;
         if (ro) ro.disconnect(); if (mq.removeEventListener) mq.removeEventListener("change", onMotion);
         subs.length = 0; cellSubs.length = 0; if (root.parentNode) root.parentNode.removeChild(root);
         document.removeEventListener("click", offMenu, true); document.removeEventListener("keydown", escMenu);
