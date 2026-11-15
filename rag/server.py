@@ -411,6 +411,26 @@ def _dev_replay_file():
     return f if f.is_file() else None
 
 
+class ReportRequest(BaseModel):
+    runs: list[dict] = Field(..., max_length=12)   # [{id: library run id, name: the job's name}]
+    question: str = Field("", max_length=2000)
+    model: str = config.LLM_MODEL
+    fresh: bool = False
+
+
+@app.post("/api/sim/report")
+def sim_report_create(req: ReportRequest, request: Request):
+    """Main's Final report button: the finished runs compared with the PSI (FLEX) data, written by Claude (rag/sim_report.py).
+    Counts as one live question; when none is allowed, or Claude fails, the story is written from the numbers."""
+    from . import sim_report   # noqa: PLC0415
+    if req.model not in MODELS:
+        raise HTTPException(400, f"unknown model {req.model}")
+    local = request.client and request.client.host in ("127.0.0.1", "::1") and not request.headers.get("cf-connecting-ip")
+    why = None if local else _allow_live(_client_ip(request))
+    r = sim_report.create(state.get("client"), req.model, req.runs, req.question, live_ok=why, fresh=req.fresh)
+    return {"id": r["id"], "writer": r["writer"], "note": r["note"], "url": f"/mir/report?id={r['id']}"}
+
+
 @app.post("/api/sim/ask")
 def sim_ask(req: AskRequest, request: Request):
     """The sim Main page's assistant (rag/sim_pipeline.py): retrieval once, then the answer, answer-path and graph agents in

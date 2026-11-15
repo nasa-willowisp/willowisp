@@ -60,9 +60,11 @@
   // the Result tab ("page:result") is framed the same way: the demo answer's candidates, their FDS runs and the PSI tests
   // on one page (/mir/result, rag/sim_result.py)
   const RESULT = "page:result", RESULT_SRC = "/mir/result";
-  const isLab = (id) => typeof id === "string" && (id.indexOf("lab:") === 0 || id === RESULT);
+  // a Final report tab ("report:<id>", rag/sim_report.py) is framed the same way too
+  const isReport = (id) => typeof id === "string" && id.indexOf("report:") === 0;
+  const isLab = (id) => typeof id === "string" && (id.indexOf("lab:") === 0 || id === RESULT || isReport(id));
   const labKey = (id) => id.slice(4);
-  const labName = (id) => { if (id === RESULT) return "Result"; const d = (window.WW_DATASETS || {})[labKey(id)]; return (d && (d.name || d.id) || labKey(id)) + " lab"; };
+  const labName = (id) => { if (id === RESULT) return "Result"; if (isReport(id)) return "Final report"; const d = (window.WW_DATASETS || {})[labKey(id)]; return (d && (d.name || d.id) || labKey(id)) + " lab"; };
   // the Dashboard tab (the Lab page, /lab, framed in the centre) has this id; every other tab is a job
   const DASH = "dashboard", DASH_SRC = "/lab";
   const tabs = SimTabs.create({ exists: (id) => id === DASH || isLab(id) || !!SimJobs.get(id) });
@@ -188,6 +190,7 @@
   const tabBar = tabs.mountBar(tabRow, {
     label(id) {
       if (id === RESULT) return { name: "◆ Result", detail: "Simulation + PSI", mark: "", status: "done" };
+      if (isReport(id)) return { name: "★ Final report", detail: "PSI vs simulation", mark: "", status: "done" };
       if (isLab(id)) return { name: labName(id), detail: "PSI data", mark: "", status: "done" };
       if (id === DASH) return { name: "▦ Dashboard", detail: "Lab" };
       const j = SimJobs.get(id);
@@ -255,12 +258,35 @@
   labHost.className = "sim-lab"; labHost.setAttribute("aria-label", "PSI dataset"); labHost.hidden = true;
   centre.appendChild(labHost);
   function showLab(id) {   // the Lab page of one dataset, in the centre
-    const src = id === RESULT ? RESULT_SRC : "/lab?pane=1&d=" + encodeURIComponent(labKey(id));
+    const src = id === RESULT ? RESULT_SRC : isReport(id) ? "/mir/report?id=" + encodeURIComponent(id.slice(7)) : "/lab?pane=1&d=" + encodeURIComponent(labKey(id));
     const f = labHost.querySelector("iframe");
     if (!f || f.dataset.src !== src) labHost.innerHTML = `<iframe title="${esc(labName(id))}" src="${esc(src)}" data-src="${esc(src)}"></iframe>`;
     labHost.hidden = false;
   }
   window.SimLabTabs = { open(key, acr) { const id = "lab:" + key; tabs.pin(id); goTab(id); } };
+
+  // ---- Final report: every finished run compared with the PSI data, written by the AI (POST /api/sim/report), as a tab
+  const repBox = document.createElement("div");
+  repBox.className = "sim-report";
+  repBox.innerHTML = `<button type="button" class="sim-report-btn" id="reportBtn"><span>★</span> Final report</button>
+    <div class="sim-report-note" id="reportNote">Your finished runs, compared with NASA PSI flight data.</div>`;
+  (sh.root.querySelector(".sim-left") || sh.root).appendChild(repBox);
+  const repBtn = repBox.querySelector("#reportBtn"), repNote = repBox.querySelector("#reportNote");
+  repBtn.addEventListener("click", async () => {
+    const seen = new Set(), runs = SimJobs.list().filter((j) => j.status === "done" && j.run && !seen.has(j.run) && seen.add(j.run)).map((j) => ({ id: j.run, name: j.name }));
+    if (!runs.length) { repNote.textContent = "Run at least one setting first: the report needs finished runs."; repNote.className = "sim-report-note warn"; return; }
+    repBtn.disabled = true; repBtn.classList.add("busy");
+    repNote.className = "sim-report-note"; repNote.textContent = `Writing the report on ${runs.length} run${runs.length > 1 ? "s" : ""}… this takes up to a minute.`;
+    try {
+      const r = await fetch("/api/sim/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runs: runs.slice(0, 12) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.id) throw new Error(j.detail || "HTTP " + r.status);
+      repNote.textContent = j.writer === "ai" ? "Report ready." : "Report ready, written from the numbers (the AI was not available).";
+      const id = "report:" + j.id; tabs.pin(id); goTab(id);
+    } catch (e) {
+      repNote.className = "sim-report-note warn"; repNote.textContent = "The report could not be made: " + e.message;
+    } finally { repBtn.disabled = false; repBtn.classList.remove("busy"); }
+  });
 
   // the Dashboard: the Lab page in a frame, made once and kept while other tabs are shown (it keeps its own state)
   const dashHost = $("dashHost");

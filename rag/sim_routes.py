@@ -1116,6 +1116,8 @@ def mount(app, page=None):
     app.include_router(sim_candidates.router)
     from . import sim_result   # noqa: PLC0415  the Result window (/mir/result, /api/sim/result)
     app.include_router(sim_result.router)
+    from . import sim_report   # noqa: PLC0415  the Final report (/mir/report, /api/sim/report/{id}; POST is in rag/server.py)
+    app.include_router(sim_report.router)
 
 
 # ---------------------------------------------------------------- standalone
