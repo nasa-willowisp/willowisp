@@ -9,7 +9,8 @@
 //   queued or solving replays again from the start when a page loads.
 //
 //   list(), get(id), add({name, devices, run, status}), rename(id, name) -> bool, remove(id)
-//   nextName()            "run-1", "run-2", ... (one past the highest run-N in the list)
+//   nextName()            "run1", "run2", ... (one past the highest runN in the list; old "run-N" names count too)
+//   nextSweepName()       "sweep1", "sweep2", ... (one past the highest sweepN among the list's sweep groups)
 //   seedRuns(runs)        the done runs (index runs[]) that carry field data, in index order
 //   seed(runs)            first visit: fill an empty list with one done job per seedRuns(runs) entry, named
 //                         "P5 · CO₂ 20" ("Control" for the run without an extinguisher); returns the jobs added.
@@ -43,6 +44,16 @@
     return clone(mem);
   }
   let jobs = readStore();
+  // once: runs named by the old automatic rules (a seeded run's "(x, y, z) · CO₂ 20", "run-3", a setting's text)
+  // become run1, run2 … in creation order; names typed by hand and sweep runs stay
+  (function renameAuto() {
+    const FLAG = "sim-jobs-named-v2";
+    try { if (localStorage.getItem(FLAG) === "1") return; localStorage.setItem(FLAG, "1"); } catch (e) { return; }
+    const looksAuto = (j) => !j.sweep && (j.auto || /^run-\d+$/i.test(j.name) || /^\(-?\d/.test(j.name) || /^P\d\b/.test(j.name) || /^none\b/i.test(j.name));
+    let n = jobs.reduce((m, j) => { const x = /^run(\d+)$/i.exec(j.name); return x ? Math.max(m, +x[1]) : m; }, 0), changed = false;
+    jobs.slice().sort((a, b) => (a.created || 0) - (b.created || 0)).forEach((j) => { if (looksAuto(j)) { n += 1; j.name = "run" + n; changed = true; } });
+    if (changed) { try { localStorage.setItem(KEY, JSON.stringify(jobs)); } catch (e) { /* memory only */ } }
+  })();
   const subs = [], ticks = [];
   const prog = {};   // job id -> 0..1 while this page replays it
 
@@ -60,8 +71,12 @@
   const cap = (s) => String(s == null ? "" : s).trim().slice(0, 40);
   const nameTaken = (name, exceptId) => jobs.some((j) => j.id !== exceptId && j.name.toLowerCase() === cap(name).toLowerCase());
   function nextName() {
-    const n = jobs.reduce((m, j) => { const x = /^run-(\d+)$/.exec(j.name); return x ? Math.max(m, +x[1]) : m; }, 0);
-    return "run-" + (n + 1);
+    const n = jobs.reduce((m, j) => { const x = /^run-?(\d+)$/i.exec(j.name); return x ? Math.max(m, +x[1]) : m; }, 0);
+    return "run" + (n + 1);
+  }
+  function nextSweepName() {
+    const n = jobs.reduce((m, j) => { const x = j.sweep && /^sweep(\d+)$/i.exec(j.sweep.name || ""); return x ? Math.max(m, +x[1]) : m; }, 0);
+    return "sweep" + (n + 1);
   }
   function add(o) {
     const j = {
@@ -80,11 +95,6 @@
     try { return localStorage.getItem(SEED_KEY) === "1" || seededMem; } catch (e) { return seededMem; }
   }
   const seedRuns = (runs) => (Array.isArray(runs) ? runs : []).filter((r) => r && r.status === "done" && typeof r.id === "string" && r.fields && r.fields.data);
-  function seedName(r) {
-    const F = SimState.FIXED, x = r.params && r.params.ext;
-    if (!x || !x.position) return String(SimState.runLabel(r)).split(" \u00b7 ")[0];
-    return (SimState.nozzleText(x) || "nozzle") + " \u00b7 " + SimState.levelText("ext_agent", x.agent || F.ext_agent) + " " + (x.flow_l_s != null ? x.flow_l_s : F.ext_flow_l_s);
-  }
   function seed(runs) {
     const pick = seedRuns(runs);
     if (jobs.length || !pick.length || seeded()) return [];
@@ -92,9 +102,9 @@
     try { localStorage.setItem(SEED_KEY, "1"); } catch (e) { /* memory only */ }
     const t = Date.now(), added = [];
     pick.forEach((r, i) => {
-      const name = cap(seedName(r)), j = {
+      const j = {   // named run1, run2 … like any run; the setting shows beside the name
         id: "j" + (t + i).toString(36) + Math.random().toString(36).slice(2, 6),
-        name: nameTaken(name) ? cap(r.id) : name, devices: SimState.devicesOf(r.params), run: r.id, status: "done", created: t + i,
+        name: nextName(), devices: SimState.devicesOf(r.params), run: r.id, status: "done", created: t + i, auto: true,
       };
       jobs.push(j); added.push(clone(j));
     });
@@ -194,11 +204,12 @@
   // Returns {render(), name(), setName(text), reset()}; call render() when the devices or the library change.
   function mountForm(host, o) {
     host.classList.add("sj-form");
-    // the name starts empty with a prompt; Run asks for one (mir_main.js) rather than naming the run itself
+    // the name starts as the next free name (o.suggest(): run3, or sweep2 for a sweep) to keep or type over; cleared,
+    // it shows a prompt and Run asks for a name (mir_main.js)
     host.innerHTML = `<input class="sj-name" type="text" maxlength="40" spellcheck="false" autocomplete="off" aria-label="Run name" placeholder="Enter a name…">
       <div class="sj-knobs"></div><div class="sj-fixed"></div>`;
     const input = host.querySelector(".sj-name"), box = host.querySelector(".sj-knobs"), fixed = host.querySelector(".sj-fixed");
-    const reset = () => { input.value = ""; input.classList.remove("need"); };
+    const reset = () => { input.value = typeof o.suggest === "function" ? o.suggest() || "" : ""; input.classList.remove("need"); };
     input.addEventListener("input", () => input.classList.remove("need"));
     reset();
     function render() {
@@ -266,8 +277,9 @@
         return el;
       }
       const href = SimState.url(MAIN, Object.assign({}, s, { run: j.run })) + "&job=" + encodeURIComponent(j.id);
-      el.innerHTML = `<a class="sj-job" href="${esc(href)}"${on ? ' aria-current="true"' : ""} title="${esc(j.name + " · " + state(j))}">
-          <span class="nm">${esc(short || j.name)}</span>${pmText(j) === j.name ? "" : `<span class="pm">${esc(pmText(j))}</span>`}<span class="mk">${esc(mark(j))}</span></a>
+      const tip = [j.name, pmText(j) === j.name ? "" : pmText(j), state(j)].filter(Boolean).join("\n");
+      el.innerHTML = `<a class="sj-job" href="${esc(href)}"${on ? ' aria-current="true"' : ""} aria-label="${esc(tip.replace(/\n/g, " · "))}" data-tip="${esc(tip)}">
+          <span class="nm">${esc(short || j.name)}</span><span class="mk">${esc(mark(j))}</span></a>
         <span class="sj-acts"><button type="button" class="sj-ren" title="Rename" aria-label="Rename ${esc(j.name)}">&#9998;</button><button type="button" class="sj-del" title="Remove" aria-label="Remove ${esc(j.name)}">&times;</button></span>
         <i class="sj-bar"><b style="width:${Math.round(progress(j.id) * 100)}%"></b></i>`;
       const a = el.querySelector(".sj-job");
@@ -327,9 +339,9 @@
         const box = document.createElement("div");
         box.className = "sj-sweep" + (shut ? " folded" : "") + (hasOn ? " has-on" : "");
         box.dataset.sweep = j.sweep.id;
-        box.innerHTML = `<button type="button" class="sj-swh" aria-expanded="${!shut}" title="${esc(j.sweep.name + " · " + kids.length + " runs")}">` +
+        box.innerHTML = `<button type="button" class="sj-swh" aria-expanded="${!shut}" data-tip="${esc(j.sweep.name + "\nsweep · " + kids.length + " runs · " + finished + " done")}">` +
           `<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
-          `<span class="nm">${esc(j.sweep.name)}</span><span class="pm">sweep · ${kids.length}</span><span class="mk">${finished}/${kids.length}${finished === kids.length ? " ✓" : ""}</span></button><div class="sj-kids"></div>`;
+          `<span class="nm">${esc(j.sweep.name)}</span><span class="mk">${finished}/${kids.length}${finished === kids.length ? " ✓" : ""}</span></button><div class="sj-kids"></div>`;
         box.firstChild.onclick = () => {
           folded[key] = !folded[key];
           if (!folded[key]) delete folded[key];
@@ -354,6 +366,7 @@
             if (dbl && typeof x.onPin === "function") x.onPin(); else if (typeof x.onOpen === "function") x.onOpen();
           };
           const a = entry(x.href || "#", x.label, "", !!x.on, click); a.classList.add("sim-extra"); a.dataset.id = x.id || "";
+          a.dataset.tip = x.label + (x.href && x.href !== "#" ? "\n" + x.href : "");
           if (typeof x.onPin === "function") a.addEventListener("dblclick", (e) => { e.preventDefault(); x.onPin(); });
           dash.appendChild(a);
         });
@@ -371,6 +384,28 @@
       if (b) b.style.width = pct + "%";
       if (m && el.classList.contains("solving")) m.textContent = pct + "%";
     }
+    // hover: the full name (and the setting and state) in a small tooltip beside the column, after 0.3 s; the rows
+    // themselves cut long names with "…"
+    let tipEl = null, tipT = 0;
+    const hideTip = () => { clearTimeout(tipT); if (tipEl) tipEl.hidden = true; };
+    host.addEventListener("pointerover", (e) => {
+      const t = e.target.closest("[data-tip]");
+      if (!t || !host.contains(t)) return;
+      clearTimeout(tipT);
+      tipT = setTimeout(() => {
+        if (!t.isConnected) return;
+        if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "sj-tip"; tipEl.setAttribute("role", "tooltip"); document.body.appendChild(tipEl); }
+        const [first, ...rest] = String(t.dataset.tip).split("\n");
+        tipEl.innerHTML = `<b>${esc(first)}</b>` + rest.map((l) => `<span>${esc(l)}</span>`).join("");
+        tipEl.hidden = false;
+        const r = t.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+        const left = Math.min(r.right + 8, window.innerWidth - w - 8), top = Math.max(8, Math.min(r.top + r.height / 2 - h / 2, window.innerHeight - h - 8));
+        tipEl.style.left = left + "px"; tipEl.style.top = top + "px";
+      }, 300);
+    });
+    host.addEventListener("pointerout", (e) => { const t = e.target.closest("[data-tip]"); if (t && !t.contains(e.relatedTarget)) hideTip(); });
+    host.addEventListener("scroll", hideTip, true);
+    host.addEventListener("pointerdown", hideTip);
     return { render, tick };
   }
 
@@ -524,7 +559,7 @@
     };
   }
 
-  Object.assign(api, { list, get, add, seed, seedRuns, rename, remove, patch, nextName, nameTaken, paramText, progress, on, onTick, loadSolve, mountForm, mountList, monitor, knobs: knobsOf });
+  Object.assign(api, { list, get, add, seed, seedRuns, rename, remove, patch, nextName, nextSweepName, nameTaken, paramText, progress, on, onTick, loadSolve, mountForm, mountList, monitor, knobs: knobsOf });
   window.SimJobs = api;
   runner();
 })();

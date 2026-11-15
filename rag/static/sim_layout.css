@@ -10,6 +10,10 @@
 .st-shell > .sim-centre { grid-row: 3; grid-column: 2; }
 .st-shell > .sim-chat { grid-row: 2 / 4; grid-column: 3; }
 .st-shell > .st-g-chat { grid-row: 2 / 4; grid-column: 3; }
+.st-shell > .st-g-left { grid-row: 2 / 4; grid-column: 2; }
+/* the left column's width when dragged (sim_layout.js --sim-left-w); folded it stays a 44 px rail */
+.sim-shell.st-shell:not(.left-folded) { --sim-left: var(--sim-left-w, clamp(160px, 14vw, 220px)); }
+.sim-shell.left-folded > .st-g-left { display: none; }
 
 /* ---- tab strip */
 /* the row: the strip (scrolls when the tabs overflow) and, at the right end, the run's Result | Solve log switch */
@@ -56,7 +60,7 @@
 .st-dragging iframe { pointer-events: none; }   /* the 3D viewers are iframes: keep the pointer on the divider */
 
 /* centre | chat: in the column gap to the left of the chat */
-.st-g-chat { justify-self: start; width: var(--sim-gap); margin-left: calc(-1 * var(--sim-gap)); }
+.st-g-chat, .st-g-left { justify-self: start; width: var(--sim-gap); margin-left: calc(-1 * var(--sim-gap)); }
 
 /* setup view: the configuration bar takes a height when the user sets one; the divider is in the row gap above it */
 .sim-shell .sim-centre[data-view="setup"] { grid-template-rows: minmax(0, 1fr) var(--cfg-h, 40%); }
@@ -95,7 +99,7 @@
 .cfg-bar .cfg-chip { border-radius: 5px; padding: 3px 9px; min-width: 34px; justify-content: center; font: 400 12px/1.4 var(--mono);
   color: var(--ink-2); background: var(--sunk); border: 1px solid var(--line-2); }
 .cfg-bar .cfg-chip:hover:not([disabled]) { border-color: var(--faint); color: var(--ink); }
-.cfg-bar .cfg-chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.cfg-bar .cfg-chip[aria-pressed="true"], .cfg-bar .cfg-chip[aria-pressed="true"]:hover { background: var(--ink); color: var(--bg); border-color: var(--ink); }   /* hover keeps the dark text on the light fill */
 .cfg-bar .cfg-chip.faded { opacity: .38; }
 .cfg-bar .cfg-chip.faded[aria-pressed="true"] { opacity: .75; border-style: dashed; }
 .cfg-bar .cfg-chip.nopsi:not([aria-pressed="true"]) { border-style: dashed; }
@@ -278,3 +282,18 @@ body:has(> .sim-shell) .sw-head .mir-kv > div + div { border-left-color: var(--l
 .sj-kids { display: flex; flex-direction: column; gap: 4px; margin-left: 10px; padding-left: 8px; border-left: 1px solid var(--line-2); }
 .sj-kids > * { flex: none; }
 .sj-sweep.folded > .sj-kids { display: none; }
+
+/* long names in the left list: left-aligned, cut with "…"; the setting text gives way first, then the name keeps at
+   least a few letters; the full text shows in the hover tooltip (.sj-tip, sim_jobs.js) */
+.sj-job .nm { flex: 0 1 auto; min-width: 2.5em; text-align: left; }
+.sj-job .pm { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sj-job .mk { flex: none; }
+.sj-swh .nm, .sj-swh .pm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.sim-entry { min-width: 0; }
+.sim-entry > span:first-child { white-space: nowrap; text-align: left; }
+.sj-tip { position: fixed; z-index: 60; max-width: 320px; padding: 6px 9px; display: grid; gap: 2px; pointer-events: none;
+  background: var(--panel); color: var(--ink-2); border: 1px solid var(--edge, var(--line-2)); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+  font: 11.5px/1.4 var(--mono); overflow-wrap: anywhere; }
+.sj-tip b { font-weight: 600; color: var(--ink); }
+.sj-tip span { color: var(--muted); }
+.sj-tip[hidden] { display: none; }

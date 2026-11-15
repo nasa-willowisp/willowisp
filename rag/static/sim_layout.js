@@ -1,19 +1,19 @@
 // Draggable dividers between the panes of the Main sim screen (global SimLayout), like VS Code's sashes.
-// Classic script; styles in sim_layout.css. The left column keeps its width.
+// Classic script; styles in sim_layout.css.
 //
-//   SimLayout.mountShell(sh)          centre | chat divider; sh = SimShell.mount(...)
+//   SimLayout.mountShell(sh)          left column | centre and centre | chat dividers; sh = SimShell.mount(...)
 //   SimLayout.attachSetup(centre)     setup view: 3D view / configuration bar divider
 //   SimLayout.attachWorkbench(host)   result view: 3D | field map, and top row / charts dividers (call after each mount)
 //   SimLayout.get() / SimLayout.reset([name])
 //
-// Sizes are CSS custom properties on the .sim-shell element (--sim-chat, --cfg-h, --sw-a/--sw-b, --sw-tg/--sw-cg),
+// Sizes are CSS custom properties on the .sim-shell element (--sim-left-w, --sim-chat, --cfg-h, --sw-a/--sw-b, --sw-tg/--sw-cg),
 // so a workbench mounted for another run picks them up at once. They are saved in localStorage ("sim-layout")
 // and come back after a reload. Double-click a divider to go back to the default size; arrow keys move a
 // focused divider by 16 px.
 (function () {
   "use strict";
   const KEY = "sim-layout";
-  const NAMES = ["chat", "cfgH", "wbSplit", "wbTop"];
+  const NAMES = ["left", "chat", "cfgH", "wbSplit", "wbTop"];
   let shell = null, sizes = {};
 
   function read() {
@@ -32,6 +32,7 @@
     if (!shell) return;
     const st = shell.style, s = sizes;
     const set = (k, v) => (v == null ? st.removeProperty(k) : st.setProperty(k, v));
+    set("--sim-left-w", num(s.left) ? Math.round(s.left) + "px" : null);
     set("--sim-chat", num(s.chat) ? Math.round(s.chat) + "px" : null);
     set("--cfg-h", num(s.cfgH) ? Math.round(s.cfgH) + "px" : null);
     set("--sw-a", num(s.wbSplit) ? s.wbSplit.toFixed(4) + "fr" : null);
@@ -101,7 +102,19 @@
       reset() { put("chat", null); },
     });
     shell.appendChild(g);
-    return { el: g };
+    // left column | centre: 150-360 px, the centre keeping at least 360 px (folded, the column is a rail: no divider)
+    const gl = gutter("st-g-left", "x", "Resize the left column", {
+      start() {
+        const left = shell.querySelector(".sim-left"), chat = sh.chat;
+        if (!left || shell.classList.contains("left-folded")) return null;
+        const max = shell.clientWidth - (chat ? chat.offsetWidth : 0) - 4 * gap() - 360;
+        return { w: left.offsetWidth, min: 150, max: clamp(max, 150, 360) };
+      },
+      move(c, d) { put("left", clamp(c.w + d, c.min, c.max)); },
+      reset() { put("left", null); },
+    });
+    shell.appendChild(gl);
+    return { el: g, left: gl };
   }
 
   // ---- setup view: 3D view / configuration bar

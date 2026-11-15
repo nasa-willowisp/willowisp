@@ -13,7 +13,8 @@
 //   t.view(id) / t.setView(id, v)   per-tab view state the page keeps ({tab, time, scroll, chartsScroll})
 //   t.state()       {tabs: [{id, pinned}], active}      t.has(id)      t.on(fn) -> off
 //   t.mountBar(host, {label, onActivate, before})       draws the tab strip; returns {el, render, tick(id, text)}
-//     label(id) -> {name, detail, mark, status}; onActivate(id) runs after a click, a double click or a close
+//     label(id) -> {name, detail, mark, status}; the detail (the run's setting) shows only in the tab's hover title, not
+//     on the tab. onActivate(id) runs after a click, a double click or a close
 //     changed the active tab. The strip goes into host (before `before` when given). Tabs are dragged to a new place
 //     (Main is fixed); Ctrl+Shift+PageUp / PageDown moves the focused tab one place.
 // Tabs, the active tab and the view state are saved in localStorage (key, default "sim-tabs"), so a reload
@@ -111,7 +112,7 @@
         const L = lab(t.id), on = active === t.id, name = esc(L.name || t.id);
         const tip = esc((L.name || t.id) + (L.detail ? " · " + L.detail : "") + (t.pinned ? "" : " (preview: double-click to keep)"));
         return `<div class="st-tab${t.pinned ? "" : " preview"}${on ? " on" : ""}${L.status ? " " + esc(L.status) : ""}" role="tab" draggable="true" tabindex="${on ? 0 : -1}" aria-selected="${on}" data-id="${esc(t.id)}" title="${tip}">` +
-          `<span class="st-nm">${name}</span>${L.detail ? `<span class="st-dt">${esc(L.detail)}</span>` : ""}` +
+          `<span class="st-nm">${name}</span>` +
           `<span class="st-mk">${esc(L.mark || "")}</span><button type="button" class="st-x" tabindex="-1" aria-label="Close ${name}">&times;</button></div>`;
       }
       function render() {

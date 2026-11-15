@@ -9,7 +9,8 @@
      and Save waits until every cell is valid. On / off settings (fan, the hatches) are buttons that flip on a click.
      A setting with no column keeps the page's current value.
      opts.onRun({name, rows: [{label, devices}]}): Run selected hands the picked rows to the page (Main adds them as
-       runs named "<name> · R1" …); opts.name is the run name shown in the title. Without onRun the old flow stays:
+       runs under the sweep "<name>"); a row's label lists the settings that differ between the picked rows, with units
+       ("N₂ · 35 L/s", "fan off"), R1 … when none do; opts.name is the sweep's name shown in the title. Without onRun the old flow stays:
        the picked nozzle positions are remembered as SWEEPn (SimState.rememberSweep) and DoE opens with them.
      Closed by ×, Esc and a click on the backdrop.
    MirSweep.COLUMNS   the settings a column can be, in menu order
@@ -257,6 +258,19 @@ dialog.msw[open] { display: flex; flex-direction: column; }
       if (d.core_hatch === "closed") d.fan_on = false;   // the fan's duct runs through the core hatchway
       return d;
     }
+    // a sweep run's name: the settings that differ between the picked rows, each with its unit or a word that says
+    // which setting it is ("N₂ · 35 L/s", "fan off · core closed"); settings every row shares are left out
+    const WORD = {
+      ext_position: (v) => (isNone(v) ? "no nozzle" : COL.ext_position.text(v)), ext_agent: (v) => COL.ext_agent.text(v),
+      ext_flow_l_s: (v) => v + " L/s", discharge_start_s: (v) => "start " + v + " s", fan_on: (v) => "fan " + (v ? "on" : "off"),
+      core_hatch: (v) => "core " + v, hrr_kw: (v) => v + " kW", burn_s: (v) => COL.burn_s.text(v).toLowerCase() + " burn", dm_hatch: (v) => "Soyuz " + v,
+    };
+    function runLabel(r, all) {
+      const has = (x) => !isNone(x.vals.ext_position);
+      const val = (x, k) => (COL[k].ext && cols.indexOf("ext_position") >= 0 && !has(x) ? null : x.vals[k]);
+      const varied = cols.filter((k) => new Set(all.map((x) => JSON.stringify(val(x, k)))).size > 1);
+      return varied.map((k) => (val(r, k) == null ? "" : WORD[k](val(r, k)))).filter(Boolean).join(" · ");
+    }
     const inLibrary = (d) => (window.SimLibrary && SimLibrary.cached ? SimLibrary.cached(d) : null);
     const cellText = (k, v) => { const c = COL[k]; return c.kind === "number" ? String(v) : c.text(v); };
 
@@ -397,7 +411,9 @@ dialog.msw[open] { display: flex; flex-direction: column; }
       const picked = rows.map((r, i) => ({ r, i })).filter((x) => x.r.on);
       if (!picked.length) return;
       if (typeof opts.onRun === "function") {
-        const out = picked.map((x) => ({ label: "R" + (x.i + 1), devices: devicesOf(x.r, cols) }));
+        const out = picked.map((x) => ({ label: runLabel(x.r, picked.map((p) => p.r)) || "R" + (x.i + 1), devices: devicesOf(x.r, cols) }));
+        const seen = {};
+        out.forEach((o) => { seen[o.label] = (seen[o.label] || 0) + 1; if (seen[o.label] > 1) o.label += " #" + seen[o.label]; });
         try { dlg.close(); } catch (e) { /* not open */ } dlg.remove();
         opts.onRun({ name: opts.name || "", rows: out });
         return;

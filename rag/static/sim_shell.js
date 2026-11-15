@@ -216,7 +216,7 @@
         if (it.kind === "q") html += `<a class="hitem" href="/?ask=${encodeURIComponent(it.q)}${it.inv ? "&inv=" + encodeURIComponent(it.inv) : ""}"><span class="ic">Q</span><span class="tx">${esc(it.q)}</span></a>`;
         else {
           const r = it.r, going = r.status === "queued" || r.status === "solving";
-          html += `<button type="button" class="hitem" data-run="${esc(r.id)}"><span class="ic r">&#9654;</span><span class="tx">${esc(r.name)} &middot; Mir${r.detail && r.name.indexOf(r.detail) < 0 ? " &middot; " + esc(r.detail) : ""}${r.status === "missing" ? " &middot; not simulated" : ""}</span>${going ? `<span class="bar"><i style="width:${Math.round((r.progress || 0) * 100)}%"></i></span>` : ""}</button>`;
+          html += `<button type="button" class="hitem" data-run="${esc(r.id)}" title="${esc(r.name + (r.detail && r.name.indexOf(r.detail) < 0 ? " · " + r.detail : ""))}"><span class="ic r">&#9654;</span><span class="tx">${esc(r.name)} &middot; Mir${r.status === "missing" ? " &middot; not simulated" : ""}</span>${going ? `<span class="bar"><i style="width:${Math.round((r.progress || 0) * 100)}%"></i></span>` : ""}</button>`;
         }
       }
       hlist.innerHTML = html;

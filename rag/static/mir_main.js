@@ -122,12 +122,17 @@
   // (matched by coordinates when Goal A is on the page: the nozzle is a free point, not a preset id)
   const isCached = (devices) => (window.MirGoalA ? (SimLibrary.index ? !!window.MirGoalA.findRun(devices) : null) : SimLibrary.cached(devices));
   const form = SimJobs.mountForm(document.createElement("div"), {
+    // the box holds the next name to keep or type over: run3, or sweep2 in "recommended" mode
+    suggest: () => (sh.mode() === "recommended" ? SimJobs.nextSweepName() : SimJobs.nextName()),
     getDevices: () => SimState.get().devices,
     setDevices: (d) => SimState.set({ devices: d }),
     isCached, knobs: false,   // the settings are on the configuration bar below
   });
   const formEl = form.input.parentNode;
   sh.runBtn.before(formEl);
+  form.reset();
+  // switching current setup / recommended swaps a suggested name (runN <-> sweepN); a typed name stays
+  sh.root.addEventListener("change", (e) => { if (e.target.name === "simMode" && /^(run|sweep)\d+$/i.test(form.input.value.trim())) form.reset(); });
   // Enter in the name box runs, as on /mir; typing clears the "Enter a run name first" prompt
   form.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); runCurrent(); } });
   form.input.addEventListener("input", () => { if (form.input.value.trim()) sh.setStatus(""); });
@@ -363,11 +368,14 @@
       sh.runBtn.disabled = false;
     }
   }
-  // "recommended": the name first, then the sweep popup (mir_sweep.js); Run selected adds one run per picked row,
-  // "<name> · R1" …, the first opening as a kept tab and the others in the list
+  // "recommended": the name first (sweep1 …), then the sweep popup (mir_sweep.js); Run selected adds one run per picked
+  // row under the sweep, named by what it varies ("sweep1 · N₂ · 35 L/s"), the first opening as a kept tab
   function runRecommended() {
     const name = runName();
     if (!name) return;
+    if (SimJobs.list().some((j) => j.sweep && String(j.sweep.name).toLowerCase() === name.toLowerCase())) {
+      sh.setStatus(name + " is taken", "warn"); form.input.focus(); return;
+    }
     window.MirSweep.openRecommended(SimState.get(), {
       name,
       onRun: async ({ rows }) => {

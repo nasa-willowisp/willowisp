@@ -143,7 +143,7 @@ def test_saved_sizes_become_css_variables():
     assert out["vars"] == {"--sim-chat": "512px", "--sw-a": "0.4000fr", "--sw-b": "0.6000fr", "--sw-tg": "0.6000", "--sw-cg": "0.4000"}
     assert "--sim-chat" not in out["after"] and out["after"]["--sw-a"] == "0.4000fr"
     assert out["saved"] == {"wbSplit": 0.4, "wbTop": 0.6}       # the bad cfgH is dropped, chat reset
-    assert out["gutters"] == 1
+    assert out["gutters"] == 2                                   # left column | centre, centre | chat
 
 
 @needs_node
