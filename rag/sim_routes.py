@@ -173,6 +173,8 @@ def _built_library() -> dict:
 def library() -> dict:
     idx = SIMDATA / "index.json"
     lib = json.loads(idx.read_text()) if idx.is_file() else _built_library()
+    from . import sim_jobs   # finished FDS jobs are library runs too (rag/sim_jobs.py)
+    lib = {**lib, "runs": list(lib.get("runs", [])) + sim_jobs.job_runs()}
     c = _conditions()
     ext = c.get("extinguisher", {})
     lib["levels"] = LEVELS
@@ -308,7 +310,8 @@ class Nozzle(BaseModel):
 class Setup(BaseModel):
     spot: str | None = None          # the library preset the run is matched to (P1–P6), or None for no discharge
     agent: str | None = None
-    flow: int | None = None
+    flow: float | None = None        # L/s, any value within conditions.json agent_inputs bounds
+    start_s: float | None = None     # Goal A discharge start, s after ignition
     fan: bool = True
     fire: int = 20
     discharge: str = "standard"      # "continuous" for Goal A runs (from ignition to the end)
@@ -323,15 +326,19 @@ class NewRun(BaseModel):
     setup: Setup | None = None
     goal: str | None = Field(None, max_length=600)
     rows: list[Setup] | None = None
+    job: str | None = Field(None, max_length=40)   # the FDS job (rag/sim_jobs.py) that computes this run, when it is new
 
 
 def _check(s: Setup):
     if s.spot is not None and s.spot not in LEVELS["spot"]:
         raise HTTPException(400, f"unknown spot {s.spot}")
-    if s.spot is not None and s.agent not in LEVELS["agent"]:
-        raise HTTPException(400, f"unknown agent {s.agent}")
-    if s.spot is not None and s.flow not in LEVELS["flow"]:
-        raise HTTPException(400, f"flow must be one of {LEVELS['flow']} L/s")
+    from . import goal_a
+    sch = goal_a.schema()
+    flow = next(i for i in sch["inputs"] if i["key"] == "flow_l_s")
+    if s.spot is not None and s.agent not in sch["agents"]:
+        raise HTTPException(400, f"unknown agent {s.agent}: one of {', '.join(sch['agents'])}")
+    if s.spot is not None and (s.flow is None or not flow["min"] <= s.flow <= flow["max"]):
+        raise HTTPException(400, f"flow must be {flow['min']:g}-{flow['max']:g} L/s")
     if s.fire not in LEVELS["fire"] or s.discharge not in LEVELS["discharge"]:
         raise HTTPException(400, "fire must be 20 or 40 kW; discharge standard, late or continuous")
 
@@ -374,7 +381,8 @@ def api_new_run(req: NewRun):
             setup = req.setup.model_dump()
             r, d = nearest(setup, lib["runs"])
             run = {"id": "r_" + uuid.uuid4().hex[:8], "name": name, "kind": "run", "setup": setup, "status": "done",
-                   "progress": 1, "created": _now(), "library_run": r["id"] if r else None, "exact": d == 0, "sweep": None}
+                   "progress": 1, "created": _now(), "library_run": r["id"] if r else None, "exact": d == 0, "sweep": None,
+                   "job": req.job}
             # the precomputed library answers at once: the bar on the page only covers loading the result files
             data["runs"].append(run); made.append(run)
         _save(data)
@@ -822,3 +830,17 @@ def api_kpi(req: KpiReq):
     from . import goal_a
     c = goal_a_ctx(req.targets)
     return goal_a.library_table(c["lib"], c["presets"], req.targets)
+
+
+# FDS jobs for agent-suggested setups (rag/sim_jobs.py)
+from . import sim_jobs  # noqa: E402
+router.include_router(sim_jobs.router)
+
+
+@router.get("/api/sim/inputs")
+def api_inputs():
+    """The agent-editable run inputs from conditions.json (agent_inputs + the agent catalog): the Mir panel builds its
+    controls from this, as the server validation and the agent's tool schema do."""
+    from . import goal_a
+    sch = goal_a.schema()
+    return {**sch, "quick_flows": list(goal_a.QUICK_FLOWS), "fds_minutes_per_run": goal_a.FDS_MINUTES_PER_RUN}

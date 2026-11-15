@@ -15,6 +15,7 @@ import make_inputs as MI  # noqa: E402
 
 C0, V, P = MI.load_context()
 T_IGN, T_END = 30.0, 360.0
+T0 = T_IGN + 30.0                                                  # default start_s = 30
 
 
 def setup(**kw):
@@ -48,23 +49,38 @@ def agent_vents(L):
 
 
 @pytest.mark.parametrize("agent,flow,spec", [("CO2", 2, "CARBON DIOXIDE"), ("N2", 6, "NITROGEN"),
-                                             ("He", 60, "HELIUM"), ("CO2", 20, "CARBON DIOXIDE")])
+                                             ("He", 60, "HELIUM"), ("CO2", 20, "CARBON DIOXIDE"),
+                                             ("CO2", 12.5, "CARBON DIOXIDE"), ("Ar", 20, "ARGON"),
+                                             ("SF6", 8, "SULFUR HEXAFLUORIDE")])
 def test_continuous_ramp_spec_and_flux(tmp_path, agent, flow, spec):
     L = build(tmp_path, setup(agent=agent, flow_l_s=flow))
     r = ramp(L)
-    assert r[0] == (T_IGN, 0) and r[1] == (T_IGN + 1, 1)
+    assert r[0] == (T0, 0) and r[1] == (T0 + 1, 1)
     assert r[-1] == (T_END, 1) and all(f == 1 for t, f in r[1:])      # no ramp-down before T_END
     assert f"T_END={T_END:g}" in " ".join(lines_of(L, "&TIME"))
     assert any(ln.startswith("&SPEC ID='AGENT'") and spec in ln for ln in L)
     surf = lines_of(L, "&SURF ID='AGENT'")[0]
     flux = float(re.search(r"MASS_FLUX\(1\)=([\d.]+)", surf).group(1))
     vol_area = sum(MI.vent_area(xb(v)) for v in agent_vents(L))
-    molar = {"CO2": 44.01, "N2": 28.013, "He": 4.003}[agent] / 1000
+    molar = {"CO2": 44.01, "N2": 28.013, "He": 4.003, "Ar": 39.948, "SF6": 146.06}[agent] / 1000
     mdot = flow / 1000 * 101325 * molar / (8.314462618 * 298.15)
     assert flux * vol_area == pytest.approx(mdot, rel=2e-3)
-    assert "continuous from ignition" in surf and f"{agent} q{flow}" in surf
+    assert "continuous from 60" in surf and f"{agent} {flow:g} L/s" in surf
     mass = [ln for ln in L if ln.startswith("! agent mass used = flow x time:")][0]
-    assert f"x {T_END - T_IGN:g} s = {mdot * (T_END - T_IGN):.3f} kg" in mass
+    assert f"x {T_END - T0:g} s = {mdot * (T_END - T0):.3f} kg" in mass
+
+
+@pytest.mark.parametrize("start_s,t0", [(0, 30.0), (30, 60.0), (100, 130.0)])
+def test_start_s_moves_ramp(tmp_path, start_s, t0):
+    r = ramp(build(tmp_path, setup(start_s=start_s)))
+    assert r[0] == (t0, 0) and r[1] == (t0 + 1, 1) and r[-1] == (T_END, 1)
+
+
+def test_inconsistent_setup_refused(tmp_path):
+    with pytest.raises(ValueError):
+        build(tmp_path, setup(flow_l_s=500))
+    with pytest.raises(ValueError):
+        build(tmp_path, setup(agent="Kr"))
 
 
 def test_preset_nozzle_uses_existing_path(tmp_path):

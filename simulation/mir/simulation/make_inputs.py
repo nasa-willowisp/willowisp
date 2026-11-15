@@ -18,7 +18,7 @@ a finer mesh slab around the fire (extinguisher.fire_zone_mesh), and an agent no
 the positions P1-P6. --reuse-grid skips the voxelisation (the grid only changes with the CAD).
 
 Goal A cases (goal_a_conditions / write_goal_a, CLI --goal-a): one run from a normalised setup dict
-(see rag/goal_a.py): continuous discharge from ignition to T_END, any agent / flow level, a preset
+(see rag/goal_a.py): continuous discharge from ignition + start_s to T_END, any catalog agent, numeric flow_l_s, a preset
 nozzle (P1-P6) or an explicit xyz + aim, fan on/off, core hatch closed (sealed Kvant-1 with a small
 leak), and a velocity device at the flame base. The ext_* scenarios and their burst discharge are
 unchanged.
@@ -41,7 +41,7 @@ import sys
 
 import numpy as np
 
-from scenarios import agent_mass_flow, apply_scenario, load, value
+from scenarios import agent_mass_flow, apply_scenario, load, normalise_inputs, value
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIR = os.path.dirname(HERE)
@@ -290,12 +290,13 @@ def write_fds(path, scenario, C, V, P):
         mdot = agent_mass_flow(C)
         cont = bool(E.get("continuous"))
         if cont:
-            # Goal A: on from ignition to the end of the run (unlimited supply, no stop)
+            # Goal A: on from ignition + start_after_ignition_s to the end of the run (unlimited supply, no stop)
             t_end = v(T["t_end_s"])
-            for t, f in ((t_ign, 0), (t_ign + rr, 1), (t_end, 1)):
+            t0 = t_ign + v(D["start_after_ignition_s"])
+            for t, f in ((t0, 0), (t0 + rr, 1), (t_end, 1)):
                 L.append(f"&RAMP ID='AGENT', T={t:.1f}, F={f}. /")
-            dur = t_end - t_ign
-            note = ", continuous from ignition"
+            dur = t_end - t0
+            note = ", continuous from %g s (ignition + %g s)" % (t0, t0 - t_ign)
         else:
             for t, f in ((t0, 0), (t0 + rr, 1), (t0 + dur, 1), (t0 + dur + rr, 0)):
                 L.append(f"&RAMP ID='AGENT', T={t:.1f}, F={f}. /")
@@ -419,7 +420,15 @@ def goal_a_conditions(C0, setup):
     if mode == "none" or not (nz and agent and flow):
         E["position"] = E["agent"] = E["flow"] = None
         return C
-    E["agent"], E["flow"], E["continuous"] = agent, f"q{int(flow)}", True
+    # consistency: the setup must pass the same checks as raw card edits
+    edits = {"mode": mode, "agent": agent, "flow_l_s": flow, "nozzle": {k: nz[k] for k in ("spot", "xyz", "aim") if nz.get(k)}}
+    if setup.get("start_s") is not None:
+        edits["start_s"] = setup["start_s"]
+    normalise_inputs(C, edits)
+    E["agent"], E["flow_l_s"], E["continuous"] = agent, float(flow), True
+    E["flow"] = "%g L/s" % float(flow)
+    if setup.get("start_s") is not None:
+        E["discharge"]["start_after_ignition_s"]["value"] = float(setup["start_s"])
     spot, xyz, aim = nz.get("spot"), nz.get("xyz"), nz.get("aim")
     if spot:
         E["position"] = spot

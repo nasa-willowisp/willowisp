@@ -544,8 +544,8 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
     tools = (TOOLS + [EVIDENCE_TOOL] if db else []) + ([PATH_TOOL] if path else []) + ([GEOMETRY_TOOL] if geo else []) + ([SEARCH_TOOL] if cat else [])
     goal_tools = {}
     if goal:
-        system += goal_a.GUIDE + goal["text"]
-        goal_tools = {t["name"]: t for t in (goal_a.PROPOSE_TOOL, goal_a.EVIDENCE_TOOL)}
+        system += goal_a.guide() + goal["text"]
+        goal_tools = {t["name"]: t for t in (goal_a.propose_tool(), goal_a.EVIDENCE_TOOL)}
         tools = tools + list(goal_tools.values())
     known = {i["Accession"].lower(): i["Accession"] for i in json.load(open(config.INVESTIGATIONS))} if cat else {}
     for _ in range(max_rounds):

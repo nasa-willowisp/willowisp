@@ -1,12 +1,17 @@
 """Goal A (suppression) on the Mir page: the run setup schema, validation of the agent's setup cards, the library
 match, KPI pass / fail, the agent context and the agent's tools. Spec: local_dev/agent_notes/goal-a-suppression/spec.md.
 
+Every agent-editable input is declared once, in simulation/mir/simulation/conditions.json "agent_inputs" (type, unit,
+bounds or enum, default, PSI ref) and the agent catalog extinguisher.agents (molar mass, crew toxicity, PSI backing).
+scenarios.normalise_inputs / input_schema read it; this module, the propose_setup_runs tool schema and the Mir panel
+controls are generated from it.
+
 Setup (one run, normalised):
     {"nozzle": {"spot": "P5" | None, "xyz": [x, y, z] | None, "aim": "-x"} | None,
-     "agent": "CO2" | "N2" | "He" | None, "flow_l_s": 2 | 6 | 20 | 60 | None,
+     "agent": <a key of extinguisher.agents> | None, "flow_l_s": float | None, "start_s": float | None,
      "mode": "discharge" | "none" | "fan_off" | "hatch_closed",
      "fan_on": bool, "hatch": "open" | "closed", "timing": "continuous"}
-Discharge is continuous from ignition to the end of the run, with an unlimited supply: there is no start or duration.
+Discharge is continuous from start_s after ignition to the end of the run, with an unlimited supply (no duration).
 For "none" the nozzle, agent and flow are empty. "fan_off" and "hatch_closed" still discharge; only the cabin
 condition changes. Closing the core hatch also stops the intermodule fan (its duct runs through the hatchway).
 
@@ -14,11 +19,14 @@ KPI pass / fail is computed here from the run metrics and the user's targets, ne
 Pure functions over a library dict ({"runs": [...]} as rag.sim_routes.library() returns); the HTTP routes are in
 rag/sim_routes.py, the /api/ask wiring in rag/chat.py and rag/server.py.
 """
+import functools
 import json
 import math
+import sys
 
-AGENTS = ("CO2", "N2", "He")
-FLOWS = (2, 6, 20, 60)
+from . import config
+
+SIMDIR = config.ROOT / "simulation" / "mir" / "simulation"
 AIMS = ("+x", "-x", "+y", "-y", "+z", "-z")
 MODES = ("discharge", "none", "fan_off", "hatch_closed")
 TIMING = "continuous"          # the Goal A timing rule; library runs under any other rule never match exactly
@@ -26,7 +34,7 @@ DEFAULT_TARGETS = {"knockdown_pct": 50.0, "crew_co2_pct": 3.0, "crew_min_o2_pct"
 # ESTIMATED: wall time of one extinguisher case (fire-zone mesh, 360 s simulated) on a 10-core laptop; replace with the
 # measured time once the regenerated library is run.
 FDS_MINUTES_PER_RUN = 25
-MOLAR_MASS = {"CO2": 44.01, "N2": 28.013, "He": 4.003}   # g/mol, standard atomic weights
+QUICK_FLOWS = (2, 6, 20, 60)   # the stage-1 flow levels, offered as shortcuts; flow itself is any number within the bounds
 NOZZLE_AREA_M2 = 0.01          # one fire-zone cell (simulation/mir/simulation/conditions.json extinguisher.nozzle_cell_m)
 
 
@@ -36,23 +44,34 @@ class Refused(ValueError):
 
 # ---------------------------------------------------------------- setup normalisation
 
-def _agent(v):
-    if v is None:
-        raise Refused("agent missing: one of CO2, N2, He")
-    k = {a.lower(): a for a in AGENTS}.get(str(v).strip().replace("₂", "2").lower())
-    if not k:
-        raise Refused(f"unknown agent {v!r}: one of CO2, N2, He")
-    return k
+def scenarios():
+    """simulation/mir/simulation/scenarios.py (stdlib only): the schema reader and validator."""
+    if str(SIMDIR) not in sys.path:
+        sys.path.insert(0, str(SIMDIR))
+    import scenarios as sc  # noqa: PLC0415
+    return sc
 
 
-def _flow(v):
-    try:
-        f = float(v)
-    except (TypeError, ValueError):
-        raise Refused(f"flow must be one of {', '.join(map(str, FLOWS))} L/s; got {v!r}") from None
-    if f not in FLOWS:
-        raise Refused(f"flow must be one of {', '.join(map(str, FLOWS))} L/s; got {v!r}")
-    return int(f)
+@functools.lru_cache(maxsize=4)
+def _conditions_at(mtime: float) -> dict:
+    return json.loads((SIMDIR / "conditions.json").read_text(encoding="utf-8"))
+
+
+def conditions() -> dict:
+    """conditions.json as written (re-read when it changes)."""
+    return _conditions_at((SIMDIR / "conditions.json").stat().st_mtime)
+
+
+def schema(C: dict | None = None) -> dict:
+    """The agent-editable inputs, resolved: {"inputs": [...], "agents": {key: info}, "positions": {key: {label, dir}}}."""
+    items = scenarios().input_schema(C or conditions())
+    by = {i["key"]: i for i in items}
+    return {"inputs": items, "agents": by["agent"].get("agents", {}), "positions": by["nozzle.spot"].get("positions", {})}
+
+
+def _inp(sch: dict, key: str) -> dict:
+    items = sch["inputs"] if isinstance(sch, dict) else sch
+    return next(i for i in items if i["key"] == key)
 
 
 def mode_conditions(mode: str) -> dict:
@@ -60,56 +79,37 @@ def mode_conditions(mode: str) -> dict:
             "fan_off": {"fan_on": False, "hatch": "open"}, "hatch_closed": {"fan_on": False, "hatch": "closed"}}[mode]
 
 
-def normalise(edits: dict, presets: dict, check_point=None) -> tuple[dict, dict | None]:
+def normalise(edits: dict, presets: dict, check_point=None, C: dict | None = None) -> tuple[dict, dict | None]:
     """Card edits -> (normalised setup, geometry check or None). Raises Refused with the reason.
 
-    presets: {"P1": {"p": [x, y, z], "dir": "-y", ...}} (rag/static/mir/scene.json nozzles).
-    check_point(xyz) -> {"xyz", "checked", "in_air", "snapped_from"?, "wall_adjacent"?, "reason"?} (rag.sim_routes)."""
+    Levels, bounds and enums come from conditions.json (scenarios.normalise_inputs); the open-air check of an explicit
+    xyz is done here with check_point(xyz) (rag.sim_routes, the voxel grid)."""
     if not isinstance(edits, dict):
         raise Refused("edits must be an object")
-    mode = str(edits.get("mode") or "discharge").strip().lower().replace(" ", "_").replace("-", "_")
-    mode = {"no_discharge": "none", "baseline": "none", "fanoff": "fan_off", "hatch": "hatch_closed"}.get(mode, mode)
-    if mode not in MODES:
-        raise Refused(f"unknown mode {edits.get('mode')!r}: one of {', '.join(MODES)}")
-    unknown = set(edits) - {"nozzle", "agent", "flow_l_s", "mode", "flow"}
-    if unknown & {"start_s", "duration_s", "discharge"}:
-        raise Refused("discharge timing is fixed for Goal A (continuous from ignition to the end of the run): drop start_s / duration_s")
-    setup = {"nozzle": None, "agent": None, "flow_l_s": None, "mode": mode, **mode_conditions(mode), "timing": TIMING}
-    if mode == "none":
-        return setup, None
-    nz = edits.get("nozzle")
-    if not isinstance(nz, dict):
-        raise Refused("a discharge run needs a nozzle: {\"spot\": \"P1..\"} or {\"xyz\": [x, y, z]}, with an aim")
-    aim = nz.get("aim")
-    if aim is not None and aim not in AIMS:
-        raise Refused(f"aim must be one of {' '.join(AIMS)} (FDS vents face an axis); got {aim!r}")
+    e = dict(edits)
+    if "flow" in e and "flow_l_s" not in e:
+        e["flow_l_s"] = e.pop("flow")
+    try:
+        setup = scenarios().normalise_inputs(C or conditions(), e)
+    except ValueError as err:
+        raise Refused(str(err)) from None
+    setup = {**setup, **mode_conditions(setup["mode"]), "timing": TIMING}
     geo = None
-    if nz.get("xyz") is not None:
-        try:
-            xyz = [float(v) for v in nz["xyz"]]
-        except (TypeError, ValueError):
-            xyz = []
-        if len(xyz) != 3 or not all(math.isfinite(v) for v in xyz):
-            raise Refused("xyz must be three numbers in metres")
-        if aim is None:
-            raise Refused("an explicit xyz needs an aim (one of +x -x +y -y +z -z)")
-        geo = check_point(xyz) if check_point else {"xyz": [round(v, 2) for v in xyz], "checked": False}
+    nz = setup.get("nozzle")
+    if nz and nz.get("xyz") is not None:
+        geo = check_point(nz["xyz"]) if check_point else {"xyz": [round(float(v), 2) for v in nz["xyz"]], "checked": False}
         if geo.get("checked") and not geo.get("in_air"):
             raise Refused(f"nozzle at {geo['xyz']}: {geo.get('reason') or 'not in open cabin air'}")
-        nozzle = {"spot": None, "xyz": geo["xyz"], "aim": aim}
-    else:
-        spot = str(nz.get("spot") or "").strip().upper()
-        if spot not in presets:
-            raise Refused(f"unknown nozzle spot {nz.get('spot')!r}: this library has {', '.join(sorted(presets))}, or give an explicit xyz")
-        nozzle = {"spot": spot, "xyz": None, "aim": aim or presets[spot]["dir"]}
-    setup.update(nozzle=nozzle, agent=_agent(edits.get("agent")), flow_l_s=_flow(edits.get("flow_l_s", edits.get("flow"))))
+        setup["nozzle"] = {**nz, "xyz": geo["xyz"]}
+    elif nz and nz.get("spot") and presets and nz["spot"] not in presets:
+        raise Refused(f"nozzle spot {nz['spot']} has no coordinate in the 3D scene")
     return setup, geo
 
 
 def page_patch(setup: dict, presets: dict, nearest_spot=None, label: str | None = None) -> dict:
     """The patch for the Mir page's S.setup (the same set() the device panel calls)."""
-    base = {"agent": setup["agent"], "flow": setup["flow_l_s"], "fan": setup["fan_on"], "hatch": setup["hatch"],
-            "mode": setup["mode"], "fire": 20, "discharge": "continuous"}
+    base = {"agent": setup["agent"], "flow": setup["flow_l_s"], "start_s": setup.get("start_s"), "fan": setup["fan_on"],
+            "hatch": setup["hatch"], "mode": setup["mode"], "fire": 20, "discharge": "continuous"}
     nz = setup["nozzle"]
     if not nz:
         return {**base, "spot": None, "nozzle": None}
@@ -129,7 +129,12 @@ def describe(setup: dict) -> str:
     nz = setup["nozzle"]
     where = nz["spot"] or "xyz (" + ", ".join(f"{v:.2f}" for v in nz["xyz"]) + ")"
     tail = {"discharge": "", "fan_off": " · fan off", "hatch_closed": " · hatch closed"}[setup["mode"]]
-    return f"{where} {nz['aim']} · {setup['agent']} · {setup['flow_l_s']} L/s{tail}"
+    start = f" · from +{setup['start_s']:g} s" if setup.get("start_s") is not None else ""
+    return f"{where} {nz['aim']} · {setup['agent']} · {_num(setup['flow_l_s'])} L/s{start}{tail}"
+
+
+def _num(v):
+    return "—" if v is None else f"{float(v):g}"
 
 
 # ---------------------------------------------------------------- library runs in the Goal A schema
@@ -138,7 +143,7 @@ def run_setup(run: dict, presets: dict) -> dict:
     """A library run's setup in the Goal A schema (old runs carry spot / agent / flow / fan / discharge)."""
     s = run.get("setup") or {}
     if s.get("mode") in MODES and "timing" in s:
-        return {**s, **mode_conditions(s["mode"])}
+        return {"start_s": None, **s, **mode_conditions(s["mode"])}
     hatch = s.get("hatch", "open")
     spot = s.get("spot")
     nz = s.get("nozzle") or {}
@@ -159,8 +164,13 @@ def run_setup(run: dict, presets: dict) -> dict:
             nozzle = {"spot": nz["preset"], "xyz": None, "aim": aim}
         else:
             nozzle = {"spot": spot if not nz.get("xyz") else None, "xyz": nz.get("xyz"), "aim": aim}
-    return {"nozzle": nozzle, "agent": s.get("agent") if mode != "none" else None, "flow_l_s": s.get("flow") if mode != "none" else None,
-            "mode": mode, "fan_on": s.get("fan", True) is not False, "hatch": hatch, "timing": timing,
+    flow = s.get("flow_l_s", s.get("flow"))
+    start = s.get("start_s")
+    if start is None and mode != "none":   # the stage-1 burst started at FDS t = 60 s, 30 s after ignition
+        start = 120.0 if s.get("discharge") == "late" else 30.0
+    return {"nozzle": nozzle, "agent": s.get("agent") if mode != "none" else None,
+            "flow_l_s": float(flow) if flow is not None and mode != "none" else None,
+            "start_s": float(start) if start is not None and mode != "none" else None, "mode": mode, "fan_on": s.get("fan", True) is not False, "hatch": hatch, "timing": timing,
             "fire_kw": s.get("fire", 20)}
 
 
@@ -194,8 +204,10 @@ def differences(a: dict, b: dict) -> list[str]:
             out.append(f"aim {na['aim']} vs {nb['aim']}")
         if a["agent"] != b["agent"]:
             out.append(f"agent {a['agent']} vs {b['agent']}")
-        if a["flow_l_s"] != b["flow_l_s"]:
-            out.append(f"flow {a['flow_l_s']} vs {b['flow_l_s']} L/s")
+        if abs((a["flow_l_s"] or 0) - (b["flow_l_s"] or 0)) > 1e-6:
+            out.append(f"flow {_num(a['flow_l_s'])} vs {_num(b['flow_l_s'])} L/s")
+        if a.get("start_s") is not None and b.get("start_s") is not None and abs(a["start_s"] - b["start_s"]) > 1e-6:
+            out.append(f"start +{a['start_s']:g} vs +{b['start_s']:g} s")
         if a["timing"] != b["timing"]:
             out.append(f"timing {a['timing']} vs {b['timing']}")
     return out
@@ -207,7 +219,7 @@ def _distance(a: dict, b: dict) -> float:
         k = txt.split()[0]
         if k == "mode":   # discharge vs no discharge is the largest difference; between discharge modes, a cabin change
             d += 20 if "none" in (a["mode"], b["mode"]) else 4
-        d += {"spot": 10, "nozzle": 5, "aim": 2, "agent": 3, "timing": 4}.get(k, 0)
+        d += {"spot": 10, "nozzle": 5, "aim": 2, "agent": 3, "timing": 4, "start": 1}.get(k, 0)
         if k == "flow":
             d += abs(math.log2((a["flow_l_s"] or 20) / (b["flow_l_s"] or 20)))
     if a["fan_on"] != b["fan_on"]:   # tie-break between cabin modes: hatch closed is nearer fan off than plain discharge
@@ -280,7 +292,7 @@ def library_table(lib: dict, presets: dict, targets: dict | None) -> dict:
         rows.append({"id": r["id"], "setup": describe(r["goal_a_setup"]), "timing": r["goal_a_setup"]["timing"],
                      "stage": r.get("stage"), "metrics": {k: m.get(k) for k in KPI_FIELDS}, "kpi": kpi(m, base, targets)})
     return {"targets": targets_of(targets), "baseline": {"run": base_id, "hrr_kw": base}, "runs": rows,
-            "timing_rule": "Goal A: continuous discharge from ignition to the end of the run",
+            "timing_rule": "Goal A: continuous discharge from the start time to the end of the run",
             "note": "Runs under another timing rule (e.g. a 20 s burst) are evidence only; they never match a Goal A setup exactly."}
 
 
@@ -319,10 +331,11 @@ def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | N
 # ---------------------------------------------------------------- validation (the server call behind the cards)
 
 def validate(edits: dict, lib: dict, presets: dict, targets: dict | None = None, check_point=None, nearest_spot=None,
-             name: str | None = None) -> dict:
+             name: str | None = None, C: dict | None = None) -> dict:
     """One card's edits -> {"accepted": True, setup, geometry, library, kpi, fds_minutes, apply} or {"accepted": False, reason}."""
+    C = C or conditions()
     try:
-        setup, geo = normalise(edits, presets, check_point)
+        setup, geo = normalise(edits, presets, check_point, C)
     except Refused as e:
         return {"accepted": False, "reason": str(e)}
     runs = goal_a_runs(lib, presets)
@@ -340,13 +353,21 @@ def validate(edits: dict, lib: dict, presets: dict, targets: dict | None = None,
     else:
         out["kpi"] = None
     if setup["agent"]:
-        out["agent_kg_per_min"] = round(agent_kg_per_s(setup["agent"], setup["flow_l_s"]) * 60, 3)
+        ag = C["extinguisher"]["agents"][setup["agent"]]
+        out["agent_kg_per_min"] = round(agent_kg_per_s(_molar(ag), setup["flow_l_s"]) * 60, 3)
+        out["agent_info"] = {"crew_toxic": ag.get("crew_toxic"), "crew_note": ag.get("crew_note"),
+                             "psi_backed": bool(ag.get("psi")), "psi_note": ag.get("psi_note")}
     return out
 
 
-def agent_kg_per_s(agent: str, flow_l_s: float) -> float:
+def _molar(agent_entry: dict) -> float:
+    m = agent_entry["molar_mass_g_mol"]
+    return float(m["value"] if isinstance(m, dict) else m)
+
+
+def agent_kg_per_s(molar_mass_g_mol: float, flow_l_s: float) -> float:
     """Ideal gas at 25 C, 101325 Pa (the same rule as simulation/mir/simulation/scenarios.py agent_mass_flow)."""
-    return flow_l_s / 1000 * 101325 * MOLAR_MASS[agent] / 1000 / (8.314462618 * 298.15)
+    return flow_l_s / 1000 * 101325 * molar_mass_g_mol / 1000 / (8.314462618 * 298.15)
 
 
 # ---------------------------------------------------------------- PSI evidence (fallback while the test DB is not local)
@@ -361,7 +382,7 @@ CANDLE = {"source": "TGK oxygen candle (lithium perchlorate), Mir 1997 fire scen
                      "In the model the candle's O2 is a tracer (O2_JET) that does not feed the burner, so results are a best case."}
 
 
-def evidence(flex_points: dict, flex_notes: dict | None = None) -> dict:
+def evidence(flex_points: dict, flex_notes: dict | None = None, C: dict | None = None) -> dict:
     """FLEX limiting O2 per agent at 1 atm (from the PSI-69 experimental table in git), BASS-II flow thresholds, the
     candle O2 note, and what each flow level means at the nozzle exit."""
     groups: dict = {}
@@ -382,18 +403,25 @@ def evidence(flex_points: dict, flex_notes: dict | None = None) -> dict:
     lim = {}
     for row in flex:
         lim[row["agent"]] = min(lim.get(row["agent"], 1), row["limiting_o2"])
-    need = {a: {"o2_limit": o2, "diluent_fraction_needed_in_air": round(1 - o2 / 0.21, 2),
-                "per_kg_vs_N2": round(MOLAR_MASS["N2"] / MOLAR_MASS[a], 2)} for a, o2 in lim.items()}
-    exit_speed = {f: round(f / 1000 / NOZZLE_AREA_M2 * 100) for f in FLOWS}   # cm/s at the 0.01 m2 outlet
+    C = C or conditions()
+    cat = C["extinguisher"]["agents"]
+    mm = {k: _molar(v) for k, v in cat.items()}
+    need = {a: {"o2_limit": o2, "diluent_fraction_needed_in_air": round(1 - o2 / 0.21, 2)} for a, o2 in lim.items()}
+    agents = {k: {"label": v.get("label"), "molar_mass_g_mol": mm[k], "moles_per_kg_vs_N2": round(mm["N2"] / mm[k], 2),
+                  "crew_toxic": v.get("crew_toxic"), "crew_note": v.get("crew_note"),
+                  "psi": "FLEX (PSI-69) limits below" if k in lim else None,
+                  "psi_note": None if k in lim else (v.get("psi_note") or "no PSI test used this agent: say so; its effect is not backed by PSI data")}
+              for k, v in cat.items()}
+    exit_speed = {f: round(f / 1000 / NOZZLE_AREA_M2 * 100) for f in QUICK_FLOWS}   # cm/s at the 0.01 m2 outlet
     return {
         "flex": {"source": "FLEX (PSI-69), NASA PSI experimental table, data_preprocessed/psi-69_preprocess.csv, droplet flames at 1 atm",
                  "limits_by_agent_and_fuel": flex, "notes_from_conditions_json": flex_notes or {},
-                 "dilution": need,
+                 "dilution": need, "agents": agents,
                  "reading": "limiting_o2 = the lowest O2 at which a flame still lit with that agent as the balance. A lower limit means the agent "
                             "must push O2 further down before the flame dies, so the agent is weaker per mole (N2 weakest, CO2 strongest). "
                             "Per kg, He carries ~7x more moles than N2 and ~11x more than CO2. FLEX EIRD p12-13: CO2 is the ISS agent but not physiologically inert (crew)."},
         "bass_ii": BASS_II, "candle": CANDLE,
-        "nozzle_exit_speed_cm_s": {"by_flow_l_s": exit_speed, "outlet_m2": NOZZLE_AREA_M2,
+        "nozzle_exit_speed_cm_s": {"by_flow_l_s": exit_speed, "outlet_m2": NOZZLE_AREA_M2, "rule": "exit speed (cm/s) = flow (L/s) x 10",
                                    "note": "Exit speed at the nozzle, not at the flame: the jet slows and spreads over 0.5 m. Compare BASS-II with the run's jet speed at the flame (a velocity device in the new Goal A runs)."},
         "caveats": ["The candle's O2 is a tracer in the model: results are a best case.",
                     "The 0.2 m screening grid (0.1 m around the fire) supports rankings, not seconds.",
@@ -402,54 +430,77 @@ def evidence(flex_points: dict, flex_notes: dict | None = None) -> dict:
 
 # ---------------------------------------------------------------- the agent's tools on the Mir page
 
-GUIDE = """
+def guide(C: dict | None = None) -> str:
+    """The setup guide for the model, with the inputs and their bounds from conditions.json."""
+    sch = schema(C)
+    flow, start = _inp(sch, "flow_l_s"), _inp(sch, "start_s")
+    ag = sch["agents"]
+    agents = "; ".join(f"{k} ({v.get('label')}{', crew-toxic' if v.get('crew_toxic') else ''}{', PSI-backed' if v.get('psi') else ', NO PSI data'})"
+                       for k, v in ag.items())
+    return f"""
 
 You are also the experiment-setup agent on the Mir Kvant-1 3D page (Goal A: knock the fire down without harming the crew).
 The engineer sets the KPI targets; the server computes pass / fail for every run and gives it to you below. Quote those
 results; never compute a KPI yourself. Use PSI numbers (call psi_evidence_goal_a when the excerpts or the test database do
 not give them), cite the study and test ids (e.g. FLEX PSI-69 test C07M201, BASS-II), and say plainly when PSI or the
 library has no number for something.
-Design features you may change: nozzle position (a preset spot, or an explicit xyz in metres when an idea falls between
-spots, e.g. between P5 and P4), nozzle aim (one of +x -x +y -y +z -z), agent (CO2, N2, He), flow (2, 6, 20 or 60 L/s), and
-the response mode: discharge, none (the no-discharge baseline), fan_off, hatch_closed (closing the core hatch also stops
-the fan). Discharge is continuous from ignition to the end of the run with unlimited supply: there is no start or duration.
-Before proposing new runs, check the library table: prefer runs that exist; every new FDS run costs time.
+Inputs you may set per run (from the simulation's conditions file):
+- nozzle: a preset spot ({", ".join(sch["positions"])}) or an explicit xyz in metres when an idea falls between spots (e.g.
+  between P5 and P4); aim one of +x -x +y -y +z -z (FDS vents face an axis).
+- agent: {agents}. Only CO2, N2 and He have PSI (FLEX) data: when you propose another agent, say in the answer that its
+  effect is not backed by PSI and why you still suggest it; mention crew toxicity.
+- flow_l_s: any number from {flow["min"]:g} to {flow["max"]:g} L/s (the cabin fan is 100 L/s; nozzle exit speed in cm/s = flow x 10).
+- start_s: discharge start, {start["min"]:g}-{start["max"]:g} s after ignition (default {start["default"]:g} s, once the flame is steady);
+  discharge then runs continuously to the end of the run with unlimited supply (there is no duration).
+- mode: discharge, none (the no-discharge baseline), fan_off, hatch_closed (closing the core hatch also stops the fan).
+The run library is a cache: a card that matches a finished run exactly reuses it; any other card becomes a real FDS run
+(about {FDS_MINUTES_PER_RUN} min each), so prefer runs that exist and propose few new ones.
 Name the trade-off between runs when no single run passes every KPI. Keep stating the physics caveats once per answer:
 the candle's O2 is a tracer (best case) and the grid supports rankings, not seconds.
 Order of work: first gather what you need (psi_evidence_goal_a, other tools), writing no answer text yet. Then call
 propose_setup_runs with 2 to 4 cards, still writing at most one short line before the call. The server validates each card
-(geometry for xyz, levels, library match) and tells you which were refused and why; fix a refused card and call again.
+(geometry for xyz, bounds, library match) and tells you which were refused and why; fix a refused card and call again.
 Only after the cards are accepted, write the answer ONCE (about 200 words): the reader sees the text from every round, so
 never restate an answer you already wrote. You never start a run: the engineer applies a card in 3D and runs it.
 
 """
 
-PROPOSE_TOOL = {
-    "name": "propose_setup_runs",
-    "description": "Propose 2-4 runs as cards the engineer can apply to the 3D view with one click. The server validates each "
-                   "card's edits (levels, nozzle xyz against the cabin geometry, snapping within 0.5 m), matches it to the run "
-                   "library (exists / new FDS run, filled by the server) and returns the KPI pass / fail for library matches.",
-    "input_schema": {"type": "object", "additionalProperties": False, "required": ["cards"], "properties": {
-        "cards": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "object", "additionalProperties": False,
-            "required": ["name", "edits", "why"], "properties": {
-                "name": {"type": "string", "description": "Short run name, e.g. 'N2 at P5'"},
-                "edits": {"type": "object", "additionalProperties": False, "properties": {
-                    "nozzle": {"type": "object", "additionalProperties": False, "properties": {
-                        "spot": {"type": "string", "description": "Preset spot P1..P6"},
-                        "xyz": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
-                                "description": "Explicit position in metres (x along Kvant-1 from the core hatch toward Soyuz, y left looking aft, z up)"},
-                        "aim": {"type": "string", "enum": list(AIMS)}}},
-                    "agent": {"type": "string", "enum": list(AGENTS)},
-                    "flow_l_s": {"type": "number", "enum": list(FLOWS)},
-                    "mode": {"type": "string", "enum": list(MODES)}}},
-                "why": {"type": "string", "description": "The PSI reason, with the study and test ids, in one or two sentences"}}}}}}}
+
+def propose_tool(C: dict | None = None) -> dict:
+    """The propose_setup_runs tool, its edits schema generated from conditions.json agent_inputs."""
+    sch = schema(C)
+    mode, aim, agent = _inp(sch, "mode"), _inp(sch, "nozzle.aim"), _inp(sch, "agent")
+    spot, flow, start = _inp(sch, "nozzle.spot"), _inp(sch, "flow_l_s"), _inp(sch, "start_s")
+    xyz = _inp(sch, "nozzle.xyz")
+    return {
+        "name": "propose_setup_runs",
+        "description": "Propose 2-4 runs as cards the engineer can apply to the 3D view with one click. The server validates each "
+                       "card's edits (bounds, nozzle xyz against the cabin geometry, snapping within 0.5 m), matches it to the run "
+                       "library (exists = reuse a finished run / new FDS run, filled by the server) and returns the KPI pass / fail "
+                       "for library matches.",
+        "input_schema": {"type": "object", "additionalProperties": False, "required": ["cards"], "properties": {
+            "cards": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "object", "additionalProperties": False,
+                "required": ["name", "edits", "why"], "properties": {
+                    "name": {"type": "string", "description": "Short run name, e.g. 'N2 at P5'"},
+                    "edits": {"type": "object", "additionalProperties": False, "properties": {
+                        "nozzle": {"type": "object", "additionalProperties": False, "properties": {
+                            "spot": {"type": "string", "enum": list(spot["enum"]), "description": "Preset spot"},
+                            "xyz": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
+                                    "description": f"Explicit position in {xyz.get('unit', 'm')} ({xyz.get('frame', '')})"},
+                            "aim": {"type": "string", "enum": list(aim["enum"])}}},
+                        "agent": {"type": "string", "enum": list(agent["enum"])},
+                        "flow_l_s": {"type": "number", "minimum": flow["min"], "maximum": flow["max"], "description": f"{flow.get('unit')}; default {flow['default']:g}"},
+                        "start_s": {"type": "number", "minimum": start["min"], "maximum": start["max"], "description": f"{start.get('unit')}; default {start['default']:g}"},
+                        "mode": {"type": "string", "enum": list(mode["enum"])}}},
+                    "why": {"type": "string", "description": "The PSI reason, with the study and test ids, in one or two sentences; say when an agent has no PSI backing"}}}}}}}
+
 
 EVIDENCE_TOOL = {
     "name": "psi_evidence_goal_a",
     "description": "PSI evidence for extinguisher design from the preprocessed PSI tables in git: FLEX (PSI-69) lowest O2 still "
                    "burning per agent and fuel at 1 atm with test ids, the diluent fraction each agent needs in air, per-kg "
-                   "comparison, BASS-II quench (~3 cm/s) and blowoff (~47 cm/s) speeds at the flame, the TGK candle O2 note, "
-                   "and the nozzle exit speed of each flow level.",
+                   "comparison, the agent catalog (molar mass, crew toxicity, which agents have PSI backing), BASS-II quench "
+                   "(~3 cm/s) and blowoff (~47 cm/s) speeds at the flame, the TGK candle O2 note, and nozzle exit speeds.",
     "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}}
 
 

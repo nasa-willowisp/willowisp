@@ -21,7 +21,7 @@
   // Goal A (rag/goal_a.py): discharge is continuous from ignition; the KPI targets are the user's, pass / fail is the server's.
   const TARGETS0 = { knockdown_pct: 50, crew_co2_pct: 3, crew_min_o2_pct: 17 };
   const S = { lib: null, store: null, setup: { spot: "P2", agent: "CO2", flow: 20, fan: true, hatch: "open", fire: 20, discharge: "continuous", nozzle: null }, cands: [], candSrc: "", candNote: "",
-    targets: (() => { try { return { ...TARGETS0, ...JSON.parse(localStorage.getItem("mir-kpi") || "{}") }; } catch { return { ...TARGETS0 }; } })(), kpiTable: null, check: null,
+    jobs: {}, targets: (() => { try { return { ...TARGETS0, ...JSON.parse(localStorage.getItem("mir-kpi") || "{}") }; } catch { return { ...TARGETS0 }; } })(), kpiTable: null, check: null,
     view: { kind: "main", id: null }, scene: null, res: null, map: null, loading: {}, series: [], plot: { y: 0 }, swMode: "charts", sweepMetric: "agent_at_jet",
     cmpPick: null, lastBest: {}, busy: false, flex: null, plotX: "time" };
 
@@ -44,7 +44,10 @@
     if (a.spot && b.spot && a.flow !== b.flow) out.push(`flow ${a.flow} → ${b.flow}`); if (!!a.fan !== !!b.fan) out.push(`fan ${a.fan ? "on" : "off"} → ${b.fan ? "on" : "off"}`); if ((a.hatch || "open") !== (b.hatch || "open")) out.push(`hatch ${a.hatch || "open"} → ${b.hatch || "open"}`); if ((a.fire || 20) !== (b.fire || 20)) out.push(`fire ${a.fire} → ${b.fire} kW`);
     if (a.spot && b.spot && (a.discharge || "standard") !== (b.discharge || "standard")) out.push(`discharge ${a.discharge} → ${b.discharge}`); return out; };
   const runOf = (id) => (S.store.runs || []).find((r) => r.id === id);
-  const metricsOf = (run) => (run && run.library_run && libRun(run.library_run) || {}).metrics || {};
+  // a run computed by an FDS job reads its own result once the job is done; until then the nearest library run stands in
+  const jobOf = (run) => run && run.job && S.jobs[run.job];
+  const runLib = (run) => { const j = jobOf(run); if (j && j.status === "done") return libRun(j.reused ? j.library_run : "job_" + j.id) || libRun(run.library_run); return run && libRun(run.library_run); };
+  const metricsOf = (run) => (runLib(run) || {}).metrics || {};
   const children = (sw) => (sw.children || []).map(runOf).filter(Boolean);
 
   // ---------------------------------------------------------------- toasts, menu, notes
@@ -63,6 +66,14 @@
   const api = async (method, url, body) => { const r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`); return r.json(); };
   const reload = async () => { S.store = await api("GET", "/api/sim/store"); renderRuns(); renderRail(); };
+  // FDS jobs: poll while any is queued or running; a finished one joins the library (and the KPI table)
+  async function pollJobs() {
+    try { const r = await api("GET", "/api/sim/jobs"); const before = Object.values(S.jobs).filter((j) => j.status === "done").length; S.fds = { available: r.fds_available, hint: r.fds_hint };
+      for (const j of r.jobs) S.jobs[j.id] = j;
+      if (Object.values(S.jobs).filter((j) => j.status === "done").length !== before) { S.lib = await api("GET", "/api/sim/library"); loadKpi(); }
+      renderRuns(); renderRail(); } catch { /* keep the last state */ }
+    const active = Object.values(S.jobs).some((j) => j.status === "queued" || j.status === "running");
+    setTimeout(pollJobs, active ? 3000 : 20000); }
 
   function renderRuns() {
     const box = $("#runs"); box.innerHTML = "";
@@ -84,10 +95,13 @@
   }
   function entry(r, open) {
     const el = document.createElement("div"); el.className = "entry" + (open ? " open" : ""); el.tabIndex = 0; el.setAttribute("role", "button");
-    const going = r.status === "queued" || r.status === "running" || S.loading[r.id];
+    const j = jobOf(r), jgo = j && (j.status === "queued" || j.status === "running"), jbad = j && (j.status === "blocked" || j.status === "failed" || j.status === "cancelled");
+    const going = r.status === "queued" || r.status === "running" || S.loading[r.id] || jgo;
     el.innerHTML = `<span class="name">${esc(r.name)}</span><span class="mark${r.status === "done" && !going ? " ok" : ""}">${r.kind === "home" ? "" : going ? "" : r.status === "done" ? (open ? "open" : "✓") : r.status === "cancelled" ? "cancelled" : ""}</span>` +
       (r.kind !== "home" ? `<button class="more" type="button" aria-label="More">⋯</button>` : "") +
-      (going ? `<div class="bar"><i style="width:${Math.round((S.loading[r.id]?.progress ?? r.progress ?? 0) * 100)}%"></i></div><div class="sub">${r.status === "queued" ? "queued" : "loading result files"} · ${Math.round((S.loading[r.id]?.progress ?? r.progress ?? 0) * 100)} %</div>` : "");
+      (jgo ? `<div class="bar"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div><div class="sub">FDS ${j.status}${j.status === "running" ? ` · ${Math.round((j.progress || 0) * 100)} %${j.sim_time_s != null ? ` · t = ${Math.round(j.sim_time_s)} / ${j.t_end_s} s` : ""}` : ` · about ${j.fds_minutes || 25} min`}</div>`
+        : going ? `<div class="bar"><i style="width:${Math.round((S.loading[r.id]?.progress ?? r.progress ?? 0) * 100)}%"></i></div><div class="sub">${r.status === "queued" ? "queued" : "loading result files"} · ${Math.round((S.loading[r.id]?.progress ?? r.progress ?? 0) * 100)} %</div>` : "")
+      + (jbad ? `<div class="sub bad" title="${esc(j.message || "")}">FDS ${esc(j.status)}${j.status === "blocked" ? ": FDS is not installed on this server" : ""} · the nearest library run stands in</div>` : "");
     el.onclick = (e) => { if (e.target.closest(".more")) { const b = e.target.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, menuFor(r)); return; }
       if (r.kind === "home") return showMain(); if (going) { note(el, `${r.name} is still ${r.status === "queued" ? "queued" : "loading"}`, "opens when it finishes"); return; }
       if (r.status !== "done") return; if (r.kind === "sweep") { r._open = !r._open || S.view.id !== r.id; openSweep(r.id); } else openRun(r.id); };
@@ -111,9 +125,12 @@
     const setup = { ...S.setup }; if (!setup.spot) { setup.agent = null; setup.flow = null; setup.nozzle = null; }
     $("#run-btn").disabled = true;
     try {
-      const res = await api("POST", "/api/sim/runs", { name, kind: "run", setup });
+      // the library is a cache: an exact match is reused, anything else becomes an FDS job (rag/sim_jobs.py)
+      const job = await api("POST", "/api/sim/jobs", { edits: setupEdits(S.setup), name, targets: S.targets });
+      S.jobs[job.id] = job; if (job.status !== "done") toast(job.status === "blocked" ? `${name}: case written, but FDS is not installed on this server` : `${name}: FDS run queued (about ${job.fds_minutes || 25} min)`);
+      const res = await api("POST", "/api/sim/runs", { name, kind: "run", setup, job: job.id });
       const r = res.made[0]; $("#run-name").value = ""; syncRunButton();
-      await settle(r);
+      await settle(r, job.status !== "done");   // a queued FDS run is not finished: the run list shows its progress
     } catch (e) { toast(e.message); } finally { $("#run-btn").disabled = false; syncRunButton(); }
   }
   // The library answers at once, so the bar only covers loading the run's result files (a few seconds at most).
@@ -158,7 +175,12 @@
   const refit = () => { for (const s of [S.scene, S.res, S.map]) if (s) s.refresh(); drawPlot(); drawScatter(); drawSweepFlex(); };
 
   // ---------------------------------------------------------------- devices (one state with the 3D view)
+  // the controls come from conditions.json agent_inputs (GET /api/sim/inputs); LV is the fallback before it loads
   const LV = { spot: ["P1", "P2", "P3", "P4", "P5", "P6"], agent: ["CO2", "N2", "He"], flow: [2, 6, 20, 60] };
+  const inp = (k) => S.inputs && S.inputs.inputs.find((i) => i.key === k);
+  const numIn = (key, val, onSet) => { const i = inp(key) || {}, w = document.createElement("span"); w.className = "num";
+    w.innerHTML = `<input type="number" min="${i.min ?? ""}" max="${i.max ?? ""}" step="any" value="${val ?? i.default ?? ""}" aria-label="${esc(i.label || key)}"><small>${esc(i.unit || "")}${i.min != null ? ` · ${i.min}–${i.max}` : ""}</small>`;
+    const box = $("input", w); box.onchange = () => { const v = parseFloat(box.value); if (!isFinite(v) || v < i.min || v > i.max) { toast(`${i.label || key} must be ${i.min}–${i.max} ${i.unit || ""}`); box.value = val ?? i.default; return; } onSet(v); }; return w; };
   function renderDevices() {
     const d = $("#dev"); d.innerHTML = ""; const s = S.setup;
     const exact = (patch) => { const t = { ...s, ...patch }; if (!t.spot) { t.agent = null; t.flow = null; } return S.lib.runs.some((r) => distance(t, r.setup) === 0); };
@@ -194,9 +216,12 @@
         }
         d.append(box);
       }
-      row("agent", null, LV.agent.map((a) => lv(AG[a], s.agent === a, !exact({ agent: a }), () => set({ agent: a }))));
-      row("flow", "L/s", LV.flow.map((f) => lv(String(f), s.flow === f, !exact({ flow: f }), () => set({ flow: f }))));
-      row("discharge", "Goal A", [], "continuous from ignition to the end of the run, unlimited supply");
+      const agents = S.inputs ? S.inputs.agents : Object.fromEntries(LV.agent.map((a) => [a, {}]));
+      row("agent", "from the agent catalog", Object.entries(agents).map(([a, info]) => lv(AG[a] || a, s.agent === a, !exact({ agent: a }), () => set({ agent: a }),
+        `${info.label || a}${info.crew_toxic ? " · crew-toxic" : ""}${info.psi ? " · PSI: " + info.psi : " · no PSI data"}${info.crew_note ? " · " + info.crew_note : ""}`)),
+        agents[s.agent] ? `${agents[s.agent].psi ? "PSI-backed (" + agents[s.agent].psi + ")" : "no PSI test used this agent"}${agents[s.agent].crew_toxic ? " · crew-toxic" : ""}` : "");
+      row("flow", "L/s, any value", [numIn("flow_l_s", s.flow, (v) => set({ flow: v })), ...LV.flow.map((f) => lv(String(f), s.flow === f, !exact({ flow: f }), () => set({ flow: f }), "shortcut"))]);
+      row("discharge start", "s after ignition", [numIn("start_s", s.start_s, (v) => set({ start_s: v }))], "then continuous to the end of the run, unlimited supply");
     }
     const add = document.createElement("div"); add.className = "add"; add.innerHTML = `<b>+ Add device</b><small>greyed: one extinguisher and a fixed fire in this build</small>`; d.append(add);
   }
@@ -238,12 +263,13 @@
     const r = runOf(id); if (!r) return;
     S.view = { kind: "run", id }; show(["pane-res", "pane-plot"]); history.replaceState(null, "", `/mir?run=${id}`);
     $("#showing").textContent = `showing the result of ${r.name}`; renderRuns(); syncContext(); setBack();
-    const lr = libRun(r.library_run), m = metricsOf(r);
+    const lr = runLib(r), m = metricsOf(r), jb = jobOf(r);
     const card = $("#run-card");
     card.innerHTML = `<div><div class="t">${esc(r.name)} · ${esc(describe(r.setup))}</div><div class="s">${lr ? (r.exact ? `<span>exact library run · precomputed</span>` : `<span class="near">asked ${esc(describe(r.setup, true))} → showing ${esc(describe(lr.setup, true))}</span>`) + `<span>${esc(lr.stage)}</span>` : "<span>no library run</span>"}
       ${m.crew_co2 != null ? `<span>crew CO₂ ${fmt3(m.crew_co2)}</span>` : ""}${m.crew_min_o2 != null ? `<span>crew O₂ min ${fmt3(m.crew_min_o2)}</span>` : ""}<span>Soyuz ${m.soyuz_ok ? "✓" : "✕"}</span></div>
       ${r.setup.nozzle ? `<div class="s"><span>✦ nozzle asked at <b style="color:var(--accent)">${xyzTxt(r.setup.nozzle.xyz)} m</b>, blows ${esc(r.setup.nozzle.aim)} (${esc(r.setup.nozzle.label || "")}) · the library has no run there yet, so ${esc(lr ? lr.id : "none")} stands in</span><button class="copy" type="button" data-copy>copy coordinate</button></div>` : ""}</div>${badge(m)}`;
     const cp = $("[data-copy]", card); if (cp) cp.onclick = () => copyText(coordLine(r.setup));
+    if (jb) card.firstElementChild.insertAdjacentHTML("beforeend", `<div class="s"><span>${jb.reused ? `reused library run ${esc(jb.library_run)}` : jb.status === "done" ? `computed by FDS job ${esc(jb.id)}` : `FDS job ${esc(jb.status)}${jb.message ? " · " + esc(jb.message) : ""}`}</span></div>`);
     if (!S.res) { S.res = await MirScene.create($("#res-scene"), { labels: true, pickable: false }); $("#cutres").onclick = () => { S.res.setCut(!S.res.getCut()); $("#cutres").textContent = `Cutaway: ${S.res.getCut() ? "on" : "off"}`; }; $("#homeres").onclick = () => S.res.home(); }
     S.res.setSelected(r.setup.nozzle ? null : r.setup.spot); S.res.setCustom(r.setup.nozzle || null); S.res.setFan(r.setup.fan); S.res.setHatch(r.setup.hatch === "closed"); S.res.setJet(r.setup.spot ? { agent: r.setup.agent, flow: r.setup.flow } : null); S.res.setFire(r.setup.fire); S.res.clearFlow(); stopPlay();
     $("#res-msg").textContent = ""; $("#tslider").max = 0; $("#tlabel").textContent = "–"; $("#play").disabled = true;
@@ -507,7 +533,7 @@
     if (mode === "none") return { mode };
     const nozzle = s.nozzle ? (s.nozzle.preset ? { spot: s.nozzle.preset, aim: s.nozzle.aim } : { xyz: s.nozzle.xyz, aim: s.nozzle.aim && s.nozzle.aim !== "auto" ? s.nozzle.aim : (S.lib.nozzles[s.spot] || {}).dir })
       : { spot: s.spot, aim: (S.lib.nozzles[s.spot] || {}).dir };
-    return { nozzle, agent: s.agent || "CO2", flow_l_s: s.flow || 20, mode }; };
+    return { nozzle, agent: s.agent || "CO2", flow_l_s: s.flow || 20, start_s: s.start_s ?? (inp("start_s") || {}).default ?? 30, mode }; };
   const passTxt = (k, label) => { if (!k) return ""; const v = k.value_pct; const cls = k.pass == null ? "na" : k.pass ? "pass" : "fail";
     return `<span class="kp ${cls}" title="target ${esc(k.target)}">${esc(label)} ${v == null ? "—" : fmt3(v) + "%"} ${k.pass == null ? "n/a" : k.pass ? "✓" : "✕"}</span>`; };
   const kpiChips = (k) => k ? passTxt(k.knockdown, "HRR") + passTxt(k.crew_co2, "CO₂") + passTxt(k.crew_min_o2, "O₂") : "";
@@ -619,9 +645,10 @@
 
   // ---------------------------------------------------------------- init
   async function init() {
-    try { [S.lib, S.store] = await Promise.all([api("GET", "/api/sim/library"), api("GET", "/api/sim/store")]); }
+    try { [S.lib, S.store, S.inputs] = await Promise.all([api("GET", "/api/sim/library"), api("GET", "/api/sim/store"), api("GET", "/api/sim/inputs").catch(() => null)]);
+      if (S.inputs && S.setup.start_s == null) S.setup.start_s = (inp("start_s") || {}).default ?? 30; }
     catch (e) { $("#dev").innerHTML = `<div class="empty-note">Could not load the run library: ${esc(e.message)}</div>`; return; }
-    renderKpiBar(); renderDevices(); syncRunButton(); renderRuns(); renderRail(); renderConversation(); syncContext(); renderSeriesMenu(); loadKpi();
+    renderKpiBar(); renderDevices(); syncRunButton(); renderRuns(); renderRail(); renderConversation(); syncContext(); renderSeriesMenu(); loadKpi(); pollJobs();
     try {
       S.scene = await MirScene.create($("#scene"), { onPick: (id) => { if (id && S.lib.nozzles[id]) set({ spot: id, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }); else { const c = S.cands.find((x) => x.id === id); if (c && c.in_air !== false) useCandidate(c); } } });
       S.sceneNoz = S.scene.nozzles;

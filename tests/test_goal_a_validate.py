@@ -85,22 +85,24 @@ def test_xyz_snapped_and_far_outside(client):
     assert j["geometry"]["snapped_from"] == [2.5, -1.8, -0.95]
     assert j["geometry"]["xyz"] == [2.5, -1.5, -0.9] and j["geometry"]["in_air"]
     assert j["setup"]["nozzle"]["xyz"] == [2.5, -1.5, -0.9]
-    far = validate(client, {"nozzle": {"xyz": [2.8, 3.0, -0.9], "aim": "+y"}, "agent": "CO2", "flow_l_s": 20})
+    far = validate(client, {"nozzle": {"xyz": [2.8, 2.15, -0.9], "aim": "+y"}, "agent": "CO2", "flow_l_s": 20})
     assert far["accepted"] is False and "nozzle at" in far["reason"] and "nothing open" in far["reason"]
+    box = validate(client, {"nozzle": {"xyz": [2.8, 3.0, -0.9], "aim": "+y"}, "agent": "CO2", "flow_l_s": 20})
+    assert box["accepted"] is False and "xyz" in box["reason"]   # outside the schema's cabin box
 
 
 @pytest.mark.parametrize("edits,word", [
     ({"nozzle": {"xyz": [2.9, -0.3, -0.95]}, "agent": "CO2", "flow_l_s": 20}, "aim"),
     ({"nozzle": P5, "agent": "Xe", "flow_l_s": 20}, "agent"),
-    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 7}, "flow must be one of"),
+    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 200}, "0.5 to 100"),
+    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 0.1}, "flow"),
+    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "start_s": 500}, "start"),
     ({"nozzle": {"spot": "P9"}, "agent": "CO2", "flow_l_s": 20}, "P9"),
-    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "start_s": 30}, "timing"),
-    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "duration_s": 30}, "timing"),
+    ({"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "duration_s": 30}, "duration"),
     ({"nozzle": {"spot": "P5", "aim": "up"}, "agent": "CO2", "flow_l_s": 20}, "aim"),
     ({"agent": "CO2", "flow_l_s": 20}, "nozzle"),
     ({"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "mode": "foam"}, "mode"),
     ({"nozzle": {"xyz": [1, 2], "aim": "+x"}, "agent": "CO2", "flow_l_s": 20}, "xyz"),
-    ({"nozzle": P5, "flow_l_s": 20}, "agent"),
 ])
 def test_refused(client, edits, word):
     j = validate(client, edits)
@@ -196,3 +198,29 @@ def test_run_tool_propose_setup_runs(client):
     m = json.loads(text)
     assert m["cards"][1]["accepted"] is False and "reason" in m["cards"][1]
     assert m["cards"][0]["library"] == "exists"
+
+
+def test_schema_inputs_numeric_flow_new_agents_start(client):
+    """Inputs come from conditions.json agent_inputs: any flow in bounds, the agent catalog, the discharge start."""
+    j = validate(client, {"nozzle": P5, "agent": "Ar", "flow_l_s": 12.5, "start_s": 10})
+    assert j["accepted"] is True
+    assert j["setup"]["flow_l_s"] == 12.5 and j["setup"]["start_s"] == 10 and j["setup"]["agent"] == "Ar"
+    assert j["agent_info"]["psi_backed"] is False and j["agent_info"]["crew_toxic"] is False
+    assert j["card_library"] == "new FDS run"
+    d = validate(client, {"nozzle": P5, "flow_l_s": 20})            # agent defaults to CO2, start to 30 s
+    assert d["accepted"] is True and d["setup"]["agent"] == "CO2" and d["setup"]["start_s"] == 30
+    assert d["agent_info"]["psi_backed"] is True and d["agent_info"]["crew_toxic"] is True
+    other = validate(client, {"nozzle": P5, "agent": "CO2", "flow_l_s": 20, "start_s": 60})
+    assert other["library"]["kind"] == "nearest" and any("start" in x for x in other["library"]["differences"])
+
+
+def test_inputs_endpoint_and_tool_schema_from_conditions(client):
+    from rag import goal_a
+    j = client.get("/api/sim/inputs").json()
+    keys = [i["key"] for i in j["inputs"]]
+    assert {"mode", "nozzle.spot", "nozzle.xyz", "nozzle.aim", "agent", "flow_l_s", "start_s"} <= set(keys)
+    assert {"CO2", "N2", "He", "Ar"} <= set(j["agents"])
+    t = goal_a.propose_tool()["input_schema"]["properties"]["cards"]["items"]["properties"]["edits"]["properties"]
+    flow = next(i for i in j["inputs"] if i["key"] == "flow_l_s")
+    assert t["flow_l_s"]["minimum"] == flow["min"] and t["flow_l_s"]["maximum"] == flow["max"]
+    assert set(t["agent"]["enum"]) == set(j["agents"])

@@ -252,6 +252,11 @@
     "value": 25,
     "tag": "ESTIMATED",
     "source": "agent leaves at cabin temperature; expansion cooling of a CO2 bottle not modelled"
+   },
+   "start_after_ignition_s": {
+    "value": 30,
+    "tag": "ESTIMATED",
+    "source": "Goal A default: 30 s after ignition (FDS t = 60 s, the burst runs' start), once the flame is steady; discharging at the instant of ignition gives odd results"
    }
   },
   "nozzle_cell_m": {
@@ -289,7 +294,14 @@
      "tag": "CONFIRMED",
      "source": "standard atomic weights"
     },
-    "flex": "PSI-69 table, 1 atm: heptane still burned at X_O2 0.17 with 20 % CO2 (Dext/D0 0.97, at the limit); methanol at 0.14 with 36 % CO2 (0.87)"
+    "flex": "PSI-69 table, 1 atm: heptane still burned at X_O2 0.17 with 20 % CO2 (Dext/D0 0.97, at the limit); methanol at 0.14 with 36 % CO2 (0.87)",
+    "label": "carbon dioxide",
+    "crew_toxic": true,
+    "crew_note": "not physiologically inert: raises breathing rate and is toxic above a few percent (FLEX EIRD p12-13); the ISS portable extinguisher agent",
+    "psi": {
+     "flex": "PSI-69",
+     "source": "FLEX (PSI-69) NASA PSI experimental table, data_preprocessed/psi-69_preprocess.csv"
+    }
    },
    "N2": {
     "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='NITROGEN', VOLUME_FRACTION(1)=1. /",
@@ -298,7 +310,14 @@
      "tag": "CONFIRMED",
      "source": "standard atomic weights"
     },
-    "flex": "PSI-69 table, 1 atm, N2-only balance: heptane burned down to X_O2 0.13 (Dext/D0 0.98), methanol to 0.12 (0.73)"
+    "flex": "PSI-69 table, 1 atm, N2-only balance: heptane burned down to X_O2 0.13 (Dext/D0 0.98), methanol to 0.12 (0.73)",
+    "label": "nitrogen",
+    "crew_toxic": false,
+    "crew_note": "inert; harms only by displacing O2 (watch crew min O2)",
+    "psi": {
+     "flex": "PSI-69",
+     "source": "FLEX (PSI-69) NASA PSI experimental table, data_preprocessed/psi-69_preprocess.csv"
+    }
    },
    "He": {
     "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='HELIUM', VOLUME_FRACTION(1)=1. /",
@@ -307,7 +326,42 @@
      "tag": "CONFIRMED",
      "source": "standard atomic weights"
     },
-    "flex": "PSI-69 table, 1 atm: heptane still burned well at X_O2 0.16 with 25 % He (Dext/D0 0.46); methanol at 0.13 with 40 % He (0.99, at the limit)"
+    "flex": "PSI-69 table, 1 atm: heptane still burned well at X_O2 0.16 with 25 % He (Dext/D0 0.46); methanol at 0.13 with 40 % He (0.99, at the limit)",
+    "label": "helium",
+    "crew_toxic": false,
+    "crew_note": "inert; harms only by displacing O2; very light, so it carries the most moles per kg",
+    "psi": {
+     "flex": "PSI-69",
+     "source": "FLEX (PSI-69) NASA PSI experimental table, data_preprocessed/psi-69_preprocess.csv"
+    }
+   },
+   "Ar": {
+    "label": "argon",
+    "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='ARGON', VOLUME_FRACTION(1)=1. /",
+    "molar_mass_g_mol": {
+     "value": 39.948,
+     "tag": "CONFIRMED",
+     "source": "standard atomic weights"
+    },
+    "crew_toxic": false,
+    "crew_note": "inert; harms only by displacing O2 (an inergen component)",
+    "psi": null,
+    "psi_note": "no PSI test used argon as the diluent: the agent must say its effect is not backed by PSI data",
+    "fds_species": "ARGON (FDS predefined species table, FDS User Guide)"
+   },
+   "SF6": {
+    "label": "sulfur hexafluoride",
+    "fds_spec": "&SPEC ID='AGENT', SPEC_ID(1)='SULFUR HEXAFLUORIDE', VOLUME_FRACTION(1)=1. /",
+    "molar_mass_g_mol": {
+     "value": 146.06,
+     "tag": "CONFIRMED",
+     "source": "standard atomic weights"
+    },
+    "crew_toxic": true,
+    "crew_note": "inert as a gas, but decomposes in flame into toxic HF and sulfur fluorides; dense, pools in a cabin",
+    "psi": null,
+    "psi_note": "no PSI test used SF6: not backed by PSI data",
+    "fds_species": "SULFUR HEXAFLUORIDE (FDS predefined species table, FDS User Guide); check the name on the first run"
    }
   },
   "positions": {
@@ -405,7 +459,8 @@
   "crew_quantities": [
    "VOLUME FRACTION:AGENT",
    "VOLUME FRACTION:CARBON DIOXIDE"
-  ]
+  ],
+  "flow_l_s": null
  },
  "sweeps": {
   "note": "Expanded into scenarios by simulation/scenarios.py (ext_<position>_<agent>_<flow>[_<variant>]). Stage 2 positions and the stage 3 base are provisional: replace them with the stage-1 winners, then rerun 'inputs'.",
@@ -478,5 +533,109 @@
   "tag": "ESTIMATED",
   "source": "coarse screening grid: ~32k cells, 2 MPI ranks per scenario so all 5 run at once on 10 cores. dx = 0.1 m (~260k cells) takes ~6 s wall per simulated second; keep it for a confirmation run",
   "dt_plot3d_s": 20
+ },
+ "agent_inputs": {
+  "note": "Goal A: every input the agent (and the Mir panel) may set for one run. The single source of truth for rag/goal_a.py validation, the propose_setup_runs tool schema and the panel controls; make_inputs.goal_a_conditions applies them. Discharge is continuous from the start time to fire_source/t_end of the extinguisher sweep (no duration, unlimited supply).",
+  "inputs": [
+   {
+    "key": "mode",
+    "label": "response mode",
+    "type": "enum",
+    "enum": [
+     "discharge",
+     "none",
+     "fan_off",
+     "hatch_closed"
+    ],
+    "default": "discharge",
+    "about": {
+     "discharge": "nozzle discharges, fan on, hatch open",
+     "none": "no discharge: the baseline every KPI is measured against",
+     "fan_off": "discharge with the cabin fan off",
+     "hatch_closed": "discharge with the core hatch closed (the fan stops with it: its duct runs through the hatchway)"
+    },
+    "applies": "boundaries.cabin_fan.volume_flow_m3_s (0 for fan_off / hatch_closed); a core-hatch obstruction for hatch_closed"
+   },
+   {
+    "key": "nozzle.spot",
+    "label": "nozzle preset",
+    "type": "enum",
+    "enum_from": "extinguisher.positions",
+    "applies": "extinguisher.position",
+    "required_unless": "nozzle.xyz",
+    "only_when": "mode != none"
+   },
+   {
+    "key": "nozzle.xyz",
+    "label": "nozzle position",
+    "type": "vec3",
+    "unit": "m",
+    "frame": "x along Kvant-1 from the core hatch (x = 0) toward Soyuz, y left looking aft, z up",
+    "min": [
+     -4.2,
+     -2.2,
+     -2.2
+    ],
+    "max": [
+     9.2,
+     2.2,
+     2.2
+    ],
+    "check": "open cabin air on the voxel grid (inputs/fds_grid.npz), snapped to the nearest open cell within 0.5 m",
+    "applies": "extinguisher.explicit_nozzle",
+    "only_when": "mode != none"
+   },
+   {
+    "key": "nozzle.aim",
+    "label": "nozzle aim",
+    "type": "enum",
+    "enum": [
+     "+x",
+     "-x",
+     "+y",
+     "-y",
+     "+z",
+     "-z"
+    ],
+    "default_from": "extinguisher.positions.<spot>.dir",
+    "note": "FDS vents face an axis",
+    "only_when": "mode != none"
+   },
+   {
+    "key": "agent",
+    "label": "agent",
+    "type": "enum",
+    "enum_from": "extinguisher.agents",
+    "default": "CO2",
+    "applies": "extinguisher.agent",
+    "only_when": "mode != none",
+    "psi": "FLEX (PSI-69) covers CO2, N2 and He only; agents with psi null have no PSI backing"
+   },
+   {
+    "key": "flow_l_s",
+    "label": "flow",
+    "type": "number",
+    "unit": "L/s",
+    "min": 0.5,
+    "max": 100,
+    "default": 20,
+    "applies": "extinguisher.flow_l_s",
+    "only_when": "mode != none",
+    "note": "volume flow at 25 C, 1 atm through one 0.1 m nozzle cell (exit speed = flow / 0.01 m2); the cabin fan is 100 L/s",
+    "psi": "BASS-II: flames quench below ~3 cm/s and blow off near ~47 cm/s AT the flame (compare with the run's jet speed at the flame)"
+   },
+   {
+    "key": "start_s",
+    "label": "discharge start",
+    "type": "number",
+    "unit": "s after ignition",
+    "min": 0,
+    "max": 240,
+    "default": 30,
+    "applies": "extinguisher.discharge.start_after_ignition_s",
+    "only_when": "mode != none",
+    "note": "continuous from this time to the end of the run (t_end_s); ignition is at fire_source.timing.fan_spinup_s"
+   }
+  ]
  }
 }
