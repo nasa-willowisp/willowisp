@@ -84,12 +84,13 @@ const ctx = {{ location: loc,
   getComputedStyle: () => ({{ getPropertyValue: () => '' }}) }};
 ctx.globalThis = ctx; ctx.window = ctx; vm.createContext(ctx);
 const run = (f) => vm.runInContext(fs.readFileSync({json.dumps(str(STATIC))} + '/' + f, 'utf8'), ctx);
-['sim_state.js', 'sim_library.js', 'sim_jobs.js'].forEach(run);
+['sim_state.js', 'sim_library.js', 'sim_jobs.js', 'sim_tabs.js'].forEach(run);
 Object.assign(ctx.SimJobs, {{
   mountForm: () => ({{ render() {{}}, reset() {{}}, name: () => '', setName() {{}}, input: {{ parentNode: el(), focus() {{}} }} }}),
   mountList: () => ({{ render() {{}}, tick() {{}} }}),
 }});
-ctx.SimShell = {{ mount: () => ({{ centre: el(), list: el(), runBtn: el(), setStatus() {{}}, setView(v) {{ views.push(v); }}, refreshContext() {{}}, setMock() {{}} }}) }};
+ctx.SimShell = {{ mount: () => ({{ root: el(), centre: el(), list: el(), runBtn: el(), setStatus() {{}}, setView(v) {{ views.push(v); }}, refreshContext() {{}}, setMock() {{}} }}) }};
+ctx.SimLayout = {{ mountShell() {{}}, attachSetup() {{}}, attachWorkbench() {{}} }};
 ctx.SimViewer = {{ mount: () => ({{ on() {{}}, highlight() {{}}, setScenario() {{}}, setTime() {{}} }}) }};
 ctx.SimConfig = {{ mount() {{}} }};
 ctx.SimRunCard = {{ notSimulated() {{}} }};

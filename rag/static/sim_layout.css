@@ -1,0 +1,92 @@
+/* Main sim screen: run tabs (sim_tabs.js) and draggable dividers (sim_layout.js). Tokens from ww.css / mir.css.
+   Load after mir.css, sim_config.css and sim_workbench.css: these rules override their fixed sizes. */
+
+/* ---- frame: a tab row between the top bar and the centre (left column and chat span both rows) */
+.sim-shell.st-shell { grid-template-rows: 48px 30px minmax(0, 1fr);
+  grid-template-columns: var(--sim-left) minmax(0, 1fr) min(var(--sim-chat), calc(100vw - var(--sim-left) - 420px)); }
+.st-shell > .sim-top { grid-row: 1; }
+.st-shell > .sim-left { grid-row: 2 / 4; grid-column: 1; }
+.st-shell > .st-bar { grid-row: 2; grid-column: 2; }
+.st-shell > .sim-centre { grid-row: 3; grid-column: 2; }
+.st-shell > .sim-chat { grid-row: 2 / 4; grid-column: 3; }
+.st-shell > .st-g-chat { grid-row: 2 / 4; grid-column: 3; }
+
+/* ---- tab strip */
+.st-bar { align-self: end; margin-bottom: calc(-1 * var(--sim-gap) + 4px); height: 30px; min-width: 0; display: flex; align-items: flex-end; gap: 2px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; border-bottom: 1px solid var(--line); }
+.st-tab { flex: none; position: relative; display: flex; align-items: center; gap: 6px; height: 28px; max-width: 240px; padding: 0 6px 0 11px; box-sizing: border-box;
+  border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; background: transparent; color: var(--muted);
+  font: 500 12px/1 var(--mono); white-space: nowrap; cursor: pointer; user-select: none; transition: background-color .12s, color .12s; }
+.st-tab:hover { background: var(--sunk); color: var(--ink-2); }
+.st-tab.on { background: var(--panel); color: var(--ink); border-color: var(--line); margin-bottom: -1px; height: 29px; }
+.st-tab.on::before { content: ""; position: absolute; left: -1px; right: -1px; top: -1px; height: 2px; border-radius: 7px 7px 0 0; background: var(--accent); }
+.st-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.st-tab.st-main { padding-right: 11px; }
+.st-tab .st-nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.st-tab.preview .st-nm { font-style: italic; }
+.st-tab .st-dt { color: var(--faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.st-tab .st-mk { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-tab .st-mk:empty { display: none; }
+.st-tab.done .st-mk { color: var(--ok); }
+.st-tab.solving .st-mk { color: var(--accent); }
+.st-tab.missing .st-mk { color: var(--warn); }
+.st-x { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font: 15px/1 var(--sans); cursor: pointer;
+  visibility: hidden; }
+.st-tab:hover .st-x, .st-tab.on .st-x, .st-tab:focus-visible .st-x { visibility: visible; }
+.st-x:hover { background: var(--soft); color: var(--ink); }
+
+/* ---- dividers: they sit in the gaps between panes; a line shows on hover and while dragging */
+.st-gutter { position: relative; z-index: 6; touch-action: none; box-sizing: border-box; }
+.st-gutter.x { cursor: col-resize; }
+.st-gutter.y { cursor: row-resize; }
+.st-gutter::after { content: ""; position: absolute; background: var(--accent); opacity: 0; transition: opacity .12s .08s; border-radius: 2px; }
+.st-gutter.x::after { top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1.5px; }
+.st-gutter.y::after { left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px; }
+.st-gutter:hover::after, .st-gutter.drag::after, .st-gutter:focus-visible::after { opacity: .85; }
+.st-gutter:focus-visible { outline: none; }
+.st-dragging, .st-dragging * { user-select: none !important; }
+.st-dragging.st-drag-x, .st-dragging.st-drag-x * { cursor: col-resize !important; }
+.st-dragging.st-drag-y, .st-dragging.st-drag-y * { cursor: row-resize !important; }
+.st-dragging iframe { pointer-events: none; }   /* the 3D viewers are iframes: keep the pointer on the divider */
+
+/* centre | chat: in the column gap to the left of the chat */
+.st-g-chat { justify-self: start; width: var(--sim-gap); margin-left: calc(-1 * var(--sim-gap)); }
+
+/* setup view: the configuration bar takes a height when the user sets one; the divider is in the row gap above it */
+.sim-shell .sim-centre[data-view="setup"] { grid-template-rows: minmax(0, 1fr) var(--cfg-h, auto); }
+.sim-shell .sim-centre[data-view="setup"] > .cfg-bar { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.st-g-cfg { display: none; }
+.sim-shell .sim-centre[data-view="setup"] > .st-g-cfg { display: block; grid-row: 2; grid-column: 1; align-self: start;
+  height: var(--sim-gap); margin-top: calc(-1 * var(--sim-gap)); }
+/* the divider is placed explicitly, so place its neighbours too (auto-placement would skip its cell) */
+.sim-shell .sim-centre[data-view="setup"] > .sim-stage { grid-row: 1; grid-column: 1; }
+.sim-shell .sim-centre[data-view="setup"] > .cfg-bar { grid-row: 2; grid-column: 1; }
+
+/* result workbench: 3D | field map columns and the top row / charts split follow the saved sizes */
+.sim-shell .sw-top { flex-grow: var(--sw-tg, 2.3); min-height: 200px; }
+.sim-shell .sw-charts { flex-grow: var(--sw-cg, 1); min-height: 100px; }
+.st-g-rows { flex: none; height: 8px; margin: -8px 0; }
+.st-g-wb { display: none; }
+@container (min-width: 641px) {   /* side by side only: a narrow centre stacks them (sim_workbench.css) */
+  .sim-shell .sw-top { grid-template-columns: minmax(0, var(--sw-a, 3fr)) minmax(0, var(--sw-b, 7fr)); }
+  .sim-shell .sw-top > .sw-3d { grid-row: 1; grid-column: 1; }
+  .sim-shell .sw-top > .sw-fields { grid-row: 1; grid-column: 2; }
+  .sim-shell .sw-top > .st-g-wb { display: block; grid-row: 1; grid-column: 2; justify-self: start; width: 8px; margin-left: -8px; }
+}
+
+/* narrow screens: the panes stack and the page scrolls, so there is nothing to drag */
+@media (max-width: 960px) {
+  .sim-shell.st-shell { grid-template-rows: 44px auto auto auto; grid-template-columns: var(--sim-left) minmax(0, 1fr); }
+  .st-shell > .sim-left { grid-row: 2 / 4; }
+  .st-shell > .sim-chat { grid-row: 4; grid-column: 1 / -1; }
+  .st-gutter { display: none !important; }
+  .sim-shell .sim-centre[data-view="setup"] { grid-template-rows: minmax(0, 1fr) auto; }
+}
+@media (max-width: 640px) {
+  .sim-shell.st-shell { grid-template-rows: 44px auto auto auto auto; grid-template-columns: minmax(0, 1fr); }
+  .st-shell > .sim-left { grid-row: 2; grid-column: 1; }
+  .st-shell > .st-bar { grid-row: 3; grid-column: 1; }
+  .st-shell > .sim-centre { grid-row: 4; grid-column: 1; }
+  .st-shell > .sim-chat { grid-row: 5; }
+}
+@container (max-width: 640px) { .st-g-rows { display: none; } }

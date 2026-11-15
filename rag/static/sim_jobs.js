@@ -22,7 +22,8 @@
 //   loadSolve(runId)      Promise<solve doc | null> (GET /mir/solve/<id>.json; null when the bundle has none)
 //   knobs()               ids of the factors the form offers now (more than one level in the library)
 //   mountForm(host, o)    name field + the knobs the library's factors offer + fixed values (left column)
-//   mountList(host, o)    the left list: pinned Main, the jobs, the saved sweeps
+//   mountList(host, o)    the left list: pinned Main, the jobs, the saved sweeps. o = {active, onOpen, onMain, onRemove,
+//                         onPin?}: a double click calls onPin(job) when given (Main's kept tab), else renames; F2 renames
 //   monitor(host, o)      the solver monitor view: .setData(run, solve), .draw(f, label), .play(onEnd), .stop(), .destroy()
 (function () {
   "use strict";
@@ -260,7 +261,12 @@
         if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault(); o.onOpen(get(j.id));
       });
-      a.addEventListener("dblclick", (e) => { e.preventDefault(); editing = j.id; render(); });
+      // double click: o.onPin (open as a kept tab, VS Code style) when the page has tabs, else rename; F2 renames
+      a.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        if (typeof o.onPin === "function") o.onPin(get(j.id)); else { editing = j.id; render(); }
+      });
+      a.addEventListener("keydown", (e) => { if (e.key === "F2") { e.preventDefault(); editing = j.id; render(); } });
       el.querySelector(".sj-ren").onclick = () => { editing = j.id; render(); };
       el.querySelector(".sj-del").onclick = () => o.onRemove(get(j.id));
       return el;
