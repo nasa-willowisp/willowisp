@@ -5,6 +5,7 @@
 //   v.highlight("P4" | null); v.setPosition({u, v, w, aim}); v.setScenario(id | null); v.setQuantity("temp"|"smoke"|"both");
 //   v.setJet({agent, flow} | null);   // the jet arrow at the nozzle: length by flow, colour by agent (null: the default arrow)
 //   v.setCoreHatch("open" | "closed" | null);   // the core-module hatch: outline, filled disc, or not drawn
+//   v.setAnnot({fan, start_s, soyuz});   // the agent view's labels: fan on/off, discharge start (s), Soyuz descent hatch "open"|"closed"
 //   v.setTime(t);   // seconds; the 3D view shows the nearest snapshot, kept for the next run; does not call on("time")
 //   v.has3d(id); v.status;   // "checking" | "missing" | "loading" | "ready"
 //   const off = v.on("ready" | "loaded" | "pick" | "missing" | "time", fn); v.destroy();
@@ -24,7 +25,7 @@
   function mount(host, opts) {
     opts = opts || {};
     const subs = {}; EVENTS.forEach(k => { subs[k] = []; });
-    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, jet: undefined, hatch: undefined };
+    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined, jet: undefined, hatch: undefined, annot: undefined };
     let ready = null, frame = null, alive = true, status = "checking";
     if (opts.scenario !== undefined && opts.scenario !== null) want.scenario = String(opts.scenario);
     if (opts.q) want.q = opts.q;
@@ -62,6 +63,7 @@
       if (want.jet === undefined || !ready) return;
       send(want.jet ? { type: "mir:setJet", agent: want.jet.agent, flow: want.jet.flow } : { type: "mir:setJet", agent: null });
     }
+    function sendAnnot() { if (want.annot && ready) send(Object.assign({ type: "mir:setAnnot" }, want.annot)); }
     function sendHatch() { if (want.hatch !== undefined && ready) send({ type: "mir:setCoreHatch", state: want.hatch }); }
     function sendTime() { if (typeof want.time === "number" && ready) send({ type: "mir:setTime", t: want.time }); }
     function sendQ() { if (want.q && ready) send({ type: "mir:setQuantity", q: want.q }); }
@@ -76,7 +78,7 @@
           positions: Array.isArray(d.positions) ? d.positions.filter(s => typeof s === "string") : [],
         };
         status = "ready";
-        sendExt(); sendJet(); sendHatch(); sendQ(); sendScenario(); sendTime();
+        sendExt(); sendJet(); sendHatch(); sendAnnot(); sendQ(); sendScenario(); sendTime();
         emit("ready", { scenarios: ready.scenarios.slice(), positions: ready.positions.slice() });
       } else if (d.type === "mir:time") {
         if (typeof d.t === "number" && isFinite(d.t)) { want.time = d.t; emit("time", d.t); }
@@ -142,6 +144,14 @@
       setJet(j) {
         want.jet = j && typeof j.agent === "string" && typeof j.flow === "number" && isFinite(j.flow) ? { agent: j.agent, flow: j.flow } : null;
         sendJet();
+      },
+      setAnnot(o) {
+        if (!o || typeof o !== "object") return;
+        const a = {};
+        if (typeof o.fan === "boolean") a.fan = o.fan;
+        if (o.start_s === null || (typeof o.start_s === "number" && isFinite(o.start_s))) a.start_s = o.start_s;
+        if (o.soyuz === "open" || o.soyuz === "closed") a.soyuz = o.soyuz;
+        want.annot = a; sendAnnot();
       },
       setCoreHatch(state) { want.hatch = state === "open" || state === "closed" ? state : null; sendHatch(); },
       setQuantity(q) { if (q === "temp" || q === "smoke" || q === "both") { want.q = q; sendQ(); } },

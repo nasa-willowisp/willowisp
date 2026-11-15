@@ -74,6 +74,8 @@
     // the jet arrow follows the agent and flow on the bar; the core hatch shows once a Goal A card has set it
     if (viewer.setJet) viewer.setJet(!s.run && x ? { agent: x.agent, flow: x.flow_l_s } : null);
     if (viewer.setCoreHatch) viewer.setCoreHatch(!s.run && window.MirGoalA ? window.MirGoalA.hatch() : null);
+    // the agent view's labels: fan, discharge start and the Soyuz descent hatch of the setup on the bar
+    if (viewer.setAnnot) viewer.setAnnot({ fan: s.devices.fan_on !== false, start_s: x && typeof x.start_s === "number" ? x.start_s : null, soyuz: s.devices.dm_hatch === "closed" ? "closed" : "open" });
     if (s.run) {
       viewer.highlight(null); viewer.setScenario(null);          // the workbench has its own 3D view
     } else {
