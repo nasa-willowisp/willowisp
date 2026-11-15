@@ -1,0 +1,133 @@
+// Viewer bridge: mounts the Kvant-1 3D viewer (/mir/viewer/?embed=1) in an element and wraps its
+// postMessage API. No dependency on other sim modules. Contract: simulation/mir/library/README.md §5.
+//
+//   const v = SimViewer.mount(host, {scenario, q});   // host sets the size
+//   v.highlight("P4" | null); v.setPosition({u, v, w, aim}); v.setScenario(id | null); v.setQuantity("temp"|"smoke"|"both");
+//   v.has3d(id); v.status;   // "checking" | "missing" | "loading" | "ready"
+//   const off = v.on("ready" | "loaded" | "pick" | "missing", fn); v.destroy();
+(function () {
+  "use strict";
+  const ID_RE = /^[A-Za-z0-9_.+-]{1,128}$/;
+  const EVENTS = ["ready", "loaded", "pick", "missing"];
+  const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick" };
+
+  function el(tag, css, text) {
+    const e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text) e.textContent = text;
+    return e;
+  }
+
+  function mount(host, opts) {
+    opts = opts || {};
+    const subs = {}; EVENTS.forEach(k => { subs[k] = []; });
+    const want = { scenario: undefined, ext: undefined, q: undefined };
+    let ready = null, frame = null, alive = true, status = "checking";
+    if (opts.scenario !== undefined && opts.scenario !== null) want.scenario = String(opts.scenario);
+    if (opts.q) want.q = opts.q;
+
+    const box = el("div", "position:relative;width:100%;height:100%;min-height:inherit;background:var(--bg,#0b0c10);overflow:hidden");
+    const note = el("div", "position:absolute;left:12px;top:12px;z-index:2;font:500 12px/1.4 var(--mono,ui-monospace,monospace);" +
+      "color:var(--muted,#868a96);background:color-mix(in srgb,var(--bg,#0b0c10) 85%,transparent);padding:4px 8px;border-radius:4px;pointer-events:none");
+    note.hidden = true;
+    box.appendChild(note);
+    host.replaceChildren(box);
+
+    function emit(kind, data) {
+      subs[kind].slice().forEach(fn => { try { fn(data); } catch (e) { setTimeout(() => { throw e; }); } });
+    }
+    function send(msg) {
+      if (!frame || !frame.contentWindow) return;
+      try { frame.contentWindow.postMessage(msg, location.origin); } catch (e) { /* frame gone */ }
+    }
+    function setNote(text) { note.textContent = text || ""; note.hidden = !text; }
+    function sendScenario() {
+      if (want.scenario === undefined || !ready) return;
+      const id = want.scenario;
+      if (id !== null && ready.scenarios.indexOf(id) < 0) { send({ type: "mir:setScenario", id: null }); setNote("No 3D result"); return; }
+      setNote("");
+      send({ type: "mir:setScenario", id });
+    }
+    function sendExt() {
+      if (want.ext === undefined || !ready) return;
+      if (want.ext && typeof want.ext === "object") send(Object.assign({ type: "mir:setPosition" }, want.ext));
+      else send({ type: "mir:highlight", position: want.ext });
+    }
+    function sendQ() { if (want.q && ready) send({ type: "mir:setQuantity", q: want.q }); }
+
+    function onMessage(e) {
+      if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
+      const d = e.data;
+      if (!d || typeof d !== "object" || !Object.prototype.hasOwnProperty.call(IN, d.type)) return;
+      if (d.type === "mir:ready") {
+        ready = {
+          scenarios: Array.isArray(d.scenarios) ? d.scenarios.filter(s => typeof s === "string") : [],
+          positions: Array.isArray(d.positions) ? d.positions.filter(s => typeof s === "string") : [],
+        };
+        status = "ready";
+        sendExt(); sendQ(); sendScenario();
+        emit("ready", { scenarios: ready.scenarios.slice(), positions: ready.positions.slice() });
+      } else if (d.type === "mir:loaded") {
+        if (d.error) setNote("No 3D result");
+        emit("loaded", { id: d.id, frames: d.frames, error: d.error });
+      } else if (d.type === "mir:pick") {
+        if (d.position !== undefined) { want.ext = d.position; emit("pick", d.position); }
+      }
+    }
+
+    function showMissing() {
+      if (!alive) return;
+      status = "missing";
+      box.appendChild(el("div", "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;" +
+        "color:var(--muted,#868a96);font:500 13px/1.4 var(--sans,system-ui,sans-serif)", "3D view not available"));
+      emit("missing");
+    }
+    function showViewer() {
+      if (!alive) return;
+      status = "loading";
+      const p = new URLSearchParams({ embed: "1" });
+      if (typeof want.scenario === "string" && ID_RE.test(want.scenario)) p.set("scenario", want.scenario);
+      if (want.q) p.set("q", want.q);
+      frame = el("iframe", "position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--bg,#0b0c10)");
+      frame.title = "Kvant-1 3D view";
+      frame.src = "/mir/viewer/?" + p.toString();
+      box.insertBefore(frame, note);
+    }
+
+    window.addEventListener("message", onMessage);
+    fetch("/api/sim/viewer", { headers: { Accept: "application/json" } })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (j && j.built) showViewer(); else showMissing(); })
+      .catch(showMissing);
+
+    return {
+      get status() { return status; },
+      setScenario(id) {
+        if (id !== null && (typeof id !== "string" || !ID_RE.test(id))) id = null;
+        want.scenario = id; sendScenario();
+        if (id === null) setNote("");
+      },
+      highlight(position) { want.ext = typeof position === "string" ? position : null; sendExt(); },
+      setPosition(p) {
+        if (!p || ![p.u, p.v, p.w].every(x => typeof x === "number" && isFinite(x))) return;
+        want.ext = { u: p.u, v: p.v, w: p.w, aim: p.aim || "auto" }; sendExt();
+      },
+      setQuantity(q) { if (q === "temp" || q === "smoke" || q === "both") { want.q = q; sendQ(); } },
+      has3d(id) { return !!ready && ready.scenarios.indexOf(id) >= 0; },
+      on(kind, fn) {
+        if (!subs[kind] || typeof fn !== "function") return () => {};
+        subs[kind].push(fn);
+        return () => { subs[kind] = subs[kind].filter(f => f !== fn); };
+      },
+      destroy() {
+        alive = false;
+        window.removeEventListener("message", onMessage);
+        EVENTS.forEach(k => { subs[k] = []; });
+        if (box.parentNode) box.parentNode.removeChild(box);
+        frame = null;
+      },
+    };
+  }
+
+  window.SimViewer = { mount };
+})();
