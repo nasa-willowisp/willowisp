@@ -194,3 +194,9 @@ def test_prompts_ask_for_mounted_heads():
     assert "never hovering" in P._final_system({"geometry": {"candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y"}})
     assert "never hovering" in SC._system({"geometry": {"candle_xyz": [2.8, 1.1, -0.7], "jet_axis": "-y"}}, [])
     assert "mount_label" in (STATIC / "mir_goal_a.js").read_text()
+
+
+def test_the_mount_is_the_surface_behind_the_head():
+    index, _ = sim_routes.load_index()
+    p = SC.place(index, 0.0, 1.5, 0.0, "+z")   # on the floor equipment, aimed up
+    assert p["aim"] == "+z" and p["mount"] == "-z"
