@@ -4,10 +4,9 @@
 <title>MirSweep demo</title>
 <link rel="stylesheet" href="/static/ww.css"><link rel="stylesheet" href="/static/mir.css">
 </head><body>
-<div class="mir-wrap"><div class="panel"><div class="panel-b" id="mount"></div></div></div>
+<button class="mir-btn" id="go">Recommended sweep</button>
+<script src="/static/sim_state.js"></script><script src="/static/sim_library.js"></script>
 <script src="/static/mir_sweep.js"></script>
 <script>
-MirSweep.mountRecommended(document.getElementById("mount"), {
-  getState: () => ({ question: "Where should the nozzle go?", devices: { fan_on: true, ext: { position: "P2", agent: "CO2", flow_l_s: 20 } } }),
-});
+document.getElementById("go").onclick = () => MirSweep.openRecommended({ question: "Where should the nozzle go?", devices: { fan_on: true, ext: { position: "P2", agent: "CO2", flow_l_s: 20 } } });
 </script></body></html>

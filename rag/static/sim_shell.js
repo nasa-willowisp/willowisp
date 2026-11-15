@@ -7,7 +7,7 @@
 //   sh.runBtn      #runBtn          sh.status   #runStatus (setStatus(text, "ok"|"warn"|""))
 //   sh.mode()      "current" | "recommended" ("recommended" exists only when window.MirSweep is loaded)
 //   sh.setView(v)  sets the centre's data-view
-//   sh.renderSaved({main: bool, run: id|null, sweep: id|null})   redraws the left list
+//   sh.renderSaved({main: bool, run: id|null, sweep: encoded f|null})   SWEEPn entries come from SimState.sweeps()   redraws the left list
 //   sh.refreshContext()   redraws the chat's context chip (its text comes from opts.getContextLabel)
 //   sh.setMock(bool)   Synthetic data badge
 //   sh.qa          MirQA handle ({ask}) or null
@@ -15,7 +15,7 @@
 // Options. onMain() / onOpen(entry): called on a plain click of the pinned ⌂ Main entry / an EXPn
 // entry; return true when the page handled it without a reload (the click's default is prevented).
 // Without a handler the entry is an ordinary link carrying the setup in ?s=, so it works from any sim page.
-// onRun(): the Run button. extra(): more list entries [{label, href, on, mark}] (DoE adds SWEEPn).
+// onRun(): the Run button in "current setup" mode ("recommended" opens MirSweep.openRecommended). extra(): more list entries [{label, href, on, mark}].
 // getSettings(): what the chat sends with a question (see mir_qa.js). mock: show the badge at once.
 // getContextLabel(): text of the context chip, which MirQA draws above the chat input (mir_qa.js).
 // exploreHref(a): the "Explore data" target of an answer; default is the Lab (mir_qa.js). DoE passes its own.
@@ -60,7 +60,11 @@
         <label><input type="radio" name="simMode" value="recommended"> recommended</label>`;
       m.onchange = (e) => { mode = e.target.value; };
     }
-    runBtn.addEventListener("click", () => { if (typeof opts.onRun === "function") opts.onRun(); });
+    // "recommended" opens the sweep popup over this page; "current setup" is the page's own Run
+    runBtn.addEventListener("click", () => {
+      if (mode === "recommended" && window.MirSweep) { window.MirSweep.openRecommended(SimState.get()); return; }
+      if (typeof opts.onRun === "function") opts.onRun();
+    });
 
     // ---- Present (same key and storage as ww.js)
     const presentBtn = shell.querySelector(".present-btn");
@@ -98,6 +102,9 @@
       SimState.saved().forEach((e) => {
         list.appendChild(entry(SimState.url(MAIN, Object.assign({}, s, { run: e.run.id })), `EXP${e.n}  ${posText(e)}`, "✓",
           last.run === e.run.id, () => (typeof opts.onOpen === "function" ? opts.onOpen(e) : false)));
+      });
+      SimState.sweeps().forEach((w) => {
+        list.appendChild(entry(SimState.sweepUrl(w.f, s), `SWEEP${w.n} · ${w.runs}`, "✓", last.sweep === w.f));
       });
       (typeof opts.extra === "function" ? opts.extra() : []).forEach((x) => list.appendChild(entry(x.href, x.label, x.mark, !!x.on)));
     }

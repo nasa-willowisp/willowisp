@@ -13,6 +13,9 @@
 //   url(path, state?)     path + "?s=..." carrying the state (default: the current one)
 //   saved()               EXP tabs of this browser session: [{n, run: {id, label}, devices}]
 //   remember(run, devices) add a saved run (or return the entry already saved for run.id)
+//   sweeps()              SWEEPn entries of this browser session: [{n, f (encoded factors), runs}]
+//   rememberSweep(factors, runs)  add a sweep (or return the entry already saved for those factors)
+//   sweepUrl(f, state?)   /mir/doe?f=<encoded or object factors>&s=<state with run null>
 //   KNOBS, FIXED          device knobs on Main and the values fixed for every run (SA-4)
 //   extAt(position)       the ext object for a position with the fixed agent/flow; null for none
 //   toQuery(state)        the run library factor query, every factor pinned
@@ -131,6 +134,33 @@
     return entry;
   }
 
+  // ---------------------------------------------------------------- saved sweeps (SWEEPn entries)
+  const SWEEP_KEY = "sim-sweeps";
+  let sweepMem = [];
+  function sweeps() {
+    try {
+      const v = JSON.parse(sessionStorage.getItem(SWEEP_KEY) || "[]");
+      if (Array.isArray(v)) return v;
+    } catch (e) { /* storage blocked: this page's memory */ }
+    return clone(sweepMem);
+  }
+  function rememberSweep(factors, runs) {
+    const f = typeof factors === "string" ? factors : encodeFactors(factors);
+    const list = sweeps();
+    const hit = list.find((e) => e && e.f === f);
+    if (hit) return hit;
+    const n = list.reduce((m, e) => Math.max(m, (e && e.n) || 0), 0) + 1;
+    const entry = { n, f, runs: Number(runs) || 0 };
+    list.push(entry);
+    sweepMem = list;
+    try { sessionStorage.setItem(SWEEP_KEY, JSON.stringify(list)); } catch (e) { /* memory only */ }
+    return entry;
+  }
+  function sweepUrl(factors, s) {
+    const f = typeof factors === "string" ? factors : encodeFactors(factors);
+    return "/mir/doe?f=" + f + "&s=" + encode(packed(Object.assign({}, s || state, { run: null })));
+  }
+
   // ---------------------------------------------------------------- base64url JSON
   function encode(obj) {
     return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -200,7 +230,7 @@
   let state = fromUrl();
 
   window.SimState = {
-    KNOBS, FIXED, get, set, on, url, saved, remember, extAt, toQuery, encode, decode, encodeFactors, decodeFactors,
+    KNOBS, FIXED, get, set, on, url, saved, remember, sweeps, rememberSweep, sweepUrl, extAt, toQuery, encode, decode, encodeFactors, decodeFactors,
     esc, FACTOR_NAME, levelText, OUTCOME, outcomeColor,
   };
 })();

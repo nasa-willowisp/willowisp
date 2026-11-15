@@ -35,7 +35,8 @@ def test_dashboard_route_serves_the_page():
     r = c.get("/mir/dashboard")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
     assert '<script src="/static/mir_dashboard.js"></script>' in r.text
-    assert '<script src="/static/rail.js" defer></script>' in r.text
+    assert "rail.js" not in r.text and '<header class="top"' not in r.text   # sim frame top bar, no site rail
+    assert 'id="db-back"' in r.text and "Sim + Dashboard" not in r.text
     assert '/static/ww.css' in r.text and '/static/mir.css' in r.text
     js = c.get("/static/mir_dashboard.js")
     assert js.status_code == 200 and "/graph/data/" in js.text
@@ -110,19 +111,54 @@ def test_best_runs_are_done_extinguisher_runs_best_first():
 
 
 @need_node
-def test_every_run_shows_flex_and_saffire_and_only_jet_spots_show_bass():
-    got = _node(f"""{json.dumps(ROWS)}.filter(r => r.params.ext).map(r => {{
-        const h = D.runHtml(r, 0, {{flex, bass, saffire}}, '?f=F');
-        return [r.id, h.includes('/lab?d=psi-26#'), h.includes('/tower/PSI-69') && h.includes('/lab?d=psi-69#C04H101_20110817'),
-                h.includes('/lab?d=saffire#I-S1')]; }})""")
-    assert got == [["a", False, True, True], ["b", True, True, True], ["c", True, True, True],
-                   ["d", False, True, True], ["e", True, True, True]]
+def test_one_block_per_dataset_best_runs_are_model_rows_in_flex():
+    h = _node(f"D.blocksHtml(D.bestRuns({json.dumps(ROWS)}, 3), {{flex, bass, saffire}}, '')")
+    assert h.count('class="panel db-block"') == 3          # FLEX, BASS, Saffire: each once
+    assert h.count("/lab?d=psi-26#") == 18 and h.count("/lab?d=saffire#I-S1") == 1
+    assert h.count('class="run"') == 3                      # the three best runs, on top of the FLEX table
+    assert h.index("P4 (model)") < h.index("P3 (model)") < h.index("P1 (model)") < h.index("C04H101_20110817")
+    assert "/tower/PSI-69" in h and "/lab?d=psi-69#C04H101_20110817" in h
 
 
 @need_node
-def test_run_without_evidence_files_says_so():
-    h = _node(f"D.runHtml({json.dumps(ROWS[2])}, 0, {{}}, '')")
+@pytest.mark.parametrize("d,keep,drop", [
+    ("psi-69", "/tower/PSI-69", ["/lab?d=psi-26#", "/lab?d=saffire#"]),
+    ("psi-26", "/lab?d=psi-26#", ["/tower/PSI-69", "/lab?d=saffire#"]),
+    ("saffire", "/lab?d=saffire#", ["/tower/PSI-69", "/lab?d=psi-26#"]),
+])
+def test_d_shows_only_that_dataset(d, keep, drop):
+    h = _node(f"D.blocksHtml(D.bestRuns({json.dumps(ROWS)}, 3), {{flex, bass, saffire}}, '{d}')")
+    assert h.count('class="panel db-block"') == 1 and keep in h
+    assert not any(x in h for x in drop)
+
+
+@need_node
+def test_no_d_or_unknown_d_shows_all_three():
+    for d in ("", "psi-99"):
+        h = _node(f"D.blocksHtml([], {{flex, bass, saffire}}, '{d}')")
+        assert h.count('class="panel db-block"') == 3
+
+
+@need_node
+def test_block_without_evidence_files_says_so():
+    h = _node(f"D.blocksHtml(D.bestRuns({json.dumps(ROWS)}, 1), {{}}, '')")
     assert "FLEX data not available" in h and "BASS data not available" in h and "Saffire data not available" in h
+
+
+@need_node
+def test_no_per_run_tiles():
+    h = _node(f"D.blocksHtml(D.bestRuns({json.dumps(ROWS)}, 3), {{flex, bass, saffire}}, '')")
+    for gone in ("Knock-down", "Flame O", "mir-kv", "Sweep results"):
+        assert gone not in h
+
+
+@need_node
+def test_flex_limit_is_the_agent_value_of_the_lowest_o2_test():
+    got = _node("[D.flexLimit('CO2', flex), D.flexLimit('N2', flex), D.flexLimit('He', flex), D.flexLimit('CO2', null)]")
+    tests = _node("D.flexTests('CO2', flex)")
+    low = min((t for t in tests if t["o2"] is not None and t["agent"] is not None), key=lambda t: t["o2"])
+    assert got[0] == low["agent"]
+    assert got[1] is None and got[3] is None
 
 
 @need_node
@@ -155,9 +191,9 @@ def test_saffire_fan_tests_exist_in_lab_data():
 
 
 @need_node
-def test_links_keep_the_sweep():
-    got = _node("[D.doeHref('?q=fire&f=eyJ4IjpbMV19&s=SET&sel=b'), D.doeHref('?q=fire&f=eyJ4IjpbMV19&s=SET&sel=b', 'c'), "
+def test_links_keep_the_sweep_setup_and_selection_only():
+    got = _node("[D.doeHref('?f=eyJ4IjpbMV19&s=SET&sel=b&d=psi-69&q=old&env=moon'), D.doeHref('?f=F&s=SET&sel=b', 'c'), "
                 "D.TOWER.flex, D.towerFor('PSI-26')]")
-    assert got[0] == "/mir/doe?q=fire&f=eyJ4IjpbMV19&s=SET&sel=b"
-    assert got[1] == "/mir/doe?q=fire&f=eyJ4IjpbMV19&s=SET&sel=c"
+    assert got[0] == "/mir/doe?f=eyJ4IjpbMV19&s=SET&sel=b"
+    assert got[1] == "/mir/doe?f=F&s=SET&sel=c"
     assert got[2] == "/tower/PSI-69" and got[3] is None
