@@ -322,7 +322,7 @@ def short_summary(text: str, words: int = 32) -> str:
     """Two short lines at most: one paragraph (no bullets or line breaks), two sentences, about `words` words."""
     flat = re.sub(r"^\s*(?:[-*+]|\d+\.)\s+", "", str(text or ""), flags=re.M)   # list markers
     flat = re.sub(r"\s+", " ", flat).strip()
-    parts = re.split(r"(?<=[.!?])\s+", flat)
+    parts = re.split(r"(?<=[.!?])\s+|(?<=[.!?]\*\*)\s+|(?<=[.!?]==)\s+", flat)   # a sentence may end inside **bold** or ==mark==
     out = " ".join(parts[:2])
     w = out.split()
     return out if len(w) <= words + 5 else " ".join(w[:words]).rstrip(",;:") + "…"
