@@ -20,7 +20,7 @@ Data
   Lookups (nearest, sweep) come from simulation/mir/library/library.py, loaded by file path.
 
 Routes
-  GET  /api/sim/library            the whole index.json
+  GET  /api/sim/library            the whole index.json, each run with "fields" URLs as /api/sim/run/{id} gives them
   GET  /api/sim/run/{id}           one run including "series" (404 if unknown); with "fields"
                                    {"meta","data","series"} (URLs under /mir/fields/) when <dir>/fields/
                                    holds meta.json and <id>.bin (the same for the run of POST /api/sim/run)
@@ -360,6 +360,8 @@ def mir_fields(name: str):
 @router.get("/api/sim/library")
 def sim_library():
     index, mock = load_index()
+    if not mock and isinstance(index.get("runs"), list):   # same per-run additions as /api/sim/run/{id}
+        index = {**index, "runs": [_with_fields(r) for r in index["runs"]]}
     return SimJSON(index, headers=_mock_headers(mock))
 
 

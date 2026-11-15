@@ -1183,7 +1183,15 @@ def test_run_json_has_fields_only_when_data_exists(fields_bundle):
     r = fields_bundle.get("/api/sim/run/ext_P3_CO2_q20").json()
     assert r["fields"] == {"meta": "/mir/fields/meta.json", "data": "/mir/fields/ext_P3_CO2_q20.bin"}
     assert "fields" not in fields_bundle.get("/api/sim/run/moon_base").json()
-    assert "fields" not in fields_bundle.get("/api/sim/library").json()["runs"][0]
+
+
+def test_library_runs_carry_the_same_fields_as_the_run_route(fields_bundle):
+    runs = fields_bundle.get("/api/sim/library").json()["runs"]
+    for run in runs:
+        assert run.get("fields") == fields_bundle.get(f"/api/sim/run/{run['id']}").json().get("fields")
+    by_id = {r["id"]: r for r in runs}
+    assert by_id["baseline"]["fields"]["series"] == "/mir/fields/baseline.series.json"
+    assert "fields" not in by_id["moon_base"]
 
 
 def test_run_json_no_fields_without_meta(fields_bundle):
@@ -1197,9 +1205,13 @@ def test_exact_run_has_fields(fields_bundle):
     d = r.json()
     assert r.status_code == 200 and d["status"] == "done"
     assert d["run"]["fields"]["data"] == "/mir/fields/ext_P3_CO2_q20.bin"
-    assert "fields" not in fields_bundle.get("/api/sim/library").json()["runs"][2]
+    assert fields_bundle.get("/api/sim/library").json()["runs"][2]["fields"]["data"] == "/mir/fields/ext_P3_CO2_q20.bin"
 
 
 def test_fields_are_not_added_to_a_mock_run(empty_env):
     rid = empty_env.get("/api/sim/library").json()["runs"][0]["id"]
     assert "fields" not in empty_env.get(f"/api/sim/run/{rid}").json()
+
+
+def test_library_does_not_add_fields_to_a_mock_run(empty_env):
+    assert all("fields" not in r for r in empty_env.get("/api/sim/library").json()["runs"])
