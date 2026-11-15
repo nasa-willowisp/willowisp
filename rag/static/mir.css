@@ -61,6 +61,9 @@ body:has(> .sim-shell) .mir-table td { border-bottom-color: var(--soft); }
 body:has(> .sim-shell) .mir-table tbody tr:hover td { background: var(--bg); }
 body:has(> .sim-shell) .mir-table tr.sel td, body:has(> .sim-shell) .mir-table tr.sel:hover td { background: var(--ember-soft); }
 body:has(> .sim-shell) .mir-table tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--ember); }
+/* result workbench (sim_workbench.css): the 3D pane on the scene colour, chart wells without a nested border */
+body:has(> .sim-shell) .sw-3d { background: var(--viewer-bg, var(--bg)); }
+body:has(> .sim-shell) .sw-chart { border-color: transparent; }
 
 .mir-wrap { max-width: 1360px; margin: 0 auto; padding: 18px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
 .mir-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
