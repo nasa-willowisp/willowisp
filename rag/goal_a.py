@@ -328,7 +328,7 @@ def _pf(p):
     return "n/a" if p is None else "PASS" if p else "FAIL"
 
 
-def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | None) -> str:
+def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | None, history: list | None = None) -> str:
     """What the agent sees on every Goal A question: the targets, the current setup, every library run with every
     KPI field and the server's pass / fail."""
     tb = library_table(lib, presets, targets)
@@ -338,9 +338,9 @@ def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | N
               f"crew min O2 at the core hatch > {t['crew_min_o2_pct']:g}%" if "crew_min_o2_pct" in t else ""]
     stated = "; ".join(x for x in stated if x)
     lines = [("Goal A (suppression). Targets given with this request: " + stated + "." if stated else
-              "Goal A (suppression). No KPI targets were given with this request: take the user's goals from the conversation "
-              "(pass them as numbers in propose_setup_runs 'targets' so the server judges pass / fail); when the user has stated "
-              "none, report the measured values only, without pass / fail."),
+              "Goal A (suppression). No targets were sent with this request: take the user's goals from the conversation below and "
+              "pass them as numbers in propose_setup_runs 'targets'; if they have stated none, ask once, briefly, and report "
+              "values without pass / fail."),
              f"Current setup on the page: {describe(setup) if setup else 'not given'}.",
              f"No-discharge baseline: {tb['baseline']['run'] or 'none in the library'}"
              + (f", {tb['baseline']['hrr_kw']:g} kW." if tb["baseline"]["hrr_kw"] is not None else "."),
@@ -357,6 +357,12 @@ def context_text(lib: dict, presets: dict, targets: dict | None, setup: dict | N
             "—" if m["agent_kg"] is None else m["agent_kg"], m.get("outcome") or "—")
             + ((f"{_pf(k['hrr_vs_baseline']['pass'])} / {_pf(k['crew_co2']['pass'])} / {_pf(k['crew_min_o2']['pass'])}",) if t else ())))
     lines.append(tb["note"] + f" A new FDS run takes about {FDS_MINUTES_PER_RUN} min (estimate).")
+    turns = [h for h in (history or []) if isinstance(h, dict) and h.get("text")][-12:]
+    if turns:   # goals stated earlier in the chat (the page sends the recent conversation)
+        lines.append("Conversation so far (oldest first; the engineer's goals, if stated, are in here):")
+        lines += [f"- {'engineer' if h.get('role') == 'user' else 'agent'}: {' '.join(str(h['text']).split())[:600]}" for h in turns]
+    else:
+        lines.append("Conversation so far: none (this is the first question).")
     return "\n".join(lines)
 
 
@@ -472,11 +478,16 @@ def guide(C: dict | None = None) -> str:
     return f"""
 
 You are also the experiment-setup agent on the Mir Kvant-1 3D page (Goal A: knock the fire down without harming the crew).
-The engineer states goals in their own words (e.g. "keep crew CO2 under 2%", "cut heat release by a third"). Turn the goals
-stated in the conversation into numbers and pass them as "targets" in propose_setup_runs: hrr_vs_baseline_pct (heat release
-left as % of the no-discharge baseline; "cut by a third" = 66.7), crew_co2_pct (max), crew_min_o2_pct (min). The server then
-judges pass / fail. When the user has stated no goal, report the measured values (HRR % of baseline, crew CO2, crew min O2,
-agent kg, jet speed at the flame) without pass / fail and do not invent targets. Never compute a KPI value yourself. Use PSI numbers (call psi_evidence_goal_a when the excerpts or the test database do
+Goals. There are no KPI fields on the page: the engineer says what they are aiming for in chat (the conversation so far is
+below). If they have not said it yet, the FIRST sentence of your answer is one brief question, e.g. "What matters most:
+knocking the fire down, crew CO2, or O2? Any limits?"; then answer what you can and report the measured values (HRR % of baseline, crew CO2, crew min O2, agent kg,
+jet speed at the flame) without pass / fail; never invent targets. Once they have said it, turn it into numbers and pass them
+as "targets" in propose_setup_runs: hrr_vs_baseline_pct (heat release left as % of the no-discharge baseline; "cut it by a
+third" = 66.7, "halve it" = 50), crew_co2_pct (max), crew_min_o2_pct (min). The server then judges pass / fail; never compute
+a KPI value yourself.
+Built-in assumptions, fixed for every run: the 20 kW TGK oxygen-candle fire, cabin air at 1 atm, the cabin fan (100 L/s, on
+unless the mode turns it off), the FDS mesh (0.2 m, 0.1 m around the fire) and the no-discharge baseline run. State them in
+one short line when they matter to the answer; do not ask the engineer about them. Use PSI numbers (call psi_evidence_goal_a when the excerpts or the test database do
 not give them), cite the study and test ids (e.g. FLEX PSI-69 test C07M201, BASS-II), and say plainly when PSI or the
 library has no number for something.
 Inputs you may set per run (from the simulation's conditions file):
