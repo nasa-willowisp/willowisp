@@ -329,8 +329,9 @@
       if (TOG.probes && geo() && hasLayers()) drawProbes(ctx);
       if (flowMode() === "arrows") drawArrows(ctx, pl, w, h);
       const box = (at, color, dash) => { ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash(dash); ctx.strokeRect(at[0] * sx + 0.75, at[1] * sy + 0.75, sx - 1.5, sy - 1.5); ctx.setLineDash([]); };
-      if (pin) box(pin, "#ffd166", []);
-      if (hover && !(pin && hover[0] === pin[0] && hover[1] === pin[1])) box(hover, "#ffffff", pin ? [3, 2] : []);
+      const tok = (n) => getComputedStyle(root).getPropertyValue(n).trim();   // theme colours, read at draw time
+      if (pin) box(pin, tok("--agent") || tok("--accent"), []);
+      if (hover && !(pin && hover[0] === pin[0] && hover[1] === pin[1])) box(hover, tok("--ink"), pin ? [3, 2] : []);
       drawReadout();
     }
 

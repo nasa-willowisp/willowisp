@@ -6,6 +6,8 @@
 .sim-centre[data-view="run"] > .sim-stage { display: none; }   /* the setup 3D view: the workbench brings its own */
 
 .sw-host { container-type: inline-size; }
+/* chart series palette (probes, energy budget): mid tones that read on a light or a dark panel */
+.sw { --sw-s1: #7a8b99; --sw-s2: #2f6fdd; --sw-s3: #14a38b; --sw-s4: #e0632d; --sw-s5: #8f5bd0; --sw-s6: #c99a00; --sw-s7: #d4457f; --sw-s8: #2a9fd0; }
 .sw { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 
 /* run card header, compact: badges and title on one line, one strip of tiles */
@@ -56,7 +58,7 @@
 .sw-key i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--accent); vertical-align: middle; margin-right: 5px; }
 .sw-key i.ctrl { border-top: 2px dashed var(--muted); }
 .sw-key i.oth { border-top: 1px solid var(--muted); opacity: .4; }
-.sw-key i.band { height: 8px; border: 0; background: var(--agent-soft, #10283a); outline: 1px solid var(--agent-line, #1f4a66); }
+.sw-key i.band { height: 8px; border: 0; background: var(--agent-soft); outline: 1px solid var(--agent-line); }
 .sw-key .sw-hint { margin-left: auto; font-size: 10.5px; }
 .sw-sech { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin-bottom: 4px; }
 .sw-sech h4 { margin: 0; font: 600 10.5px/1.4 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }

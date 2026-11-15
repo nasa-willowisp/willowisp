@@ -17,9 +17,9 @@
   "use strict";
 
   const PROBES = ["core_ro", "core_hatch", "module_center", "flame_base", "opposite_wall", "soyuz_hatch", "soyuz_om", "soyuz_dm"];
-  const PROBE_COL = ["#8f9aa6", "#3987e5", "#19b394", "#ff8a4c", "#a66bdc", "#e0b020", "#e0568c", "#4dbbe0"];
+  const PROBE_COL = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `var(--sw-s${i})`);   // series palette: tokens in sim_workbench.css
   const QTY = [["temperature", "Temperature"], ["visibility", "Visibility"], ["oxygen", "O₂"], ["o2_jet", "Candle O₂"], ["carbon_monoxide", "CO"], ["agent", "CO₂ agent"]];
-  const BUDGET = [["HRR", "#ff8a4c"], ["Q_RADI", "#e0b020"], ["Q_CONV", "#3987e5"], ["Q_COND", "#19b394"], ["Q_TOTAL", "#8f9aa6"]];
+  const BUDGET = [["HRR", "var(--sw-s4)"], ["Q_RADI", "var(--sw-s6)"], ["Q_CONV", "var(--sw-s2)"], ["Q_COND", "var(--sw-s3)"], ["Q_TOTAL", "var(--sw-s1)"]];
   const ACCENT = "var(--accent)", CTRL = "var(--muted)";
   const words = (n) => n.replace(/_/g, " ");
   const cap = (n) => n.charAt(0) + n.slice(1).toLowerCase();
