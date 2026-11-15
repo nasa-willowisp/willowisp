@@ -1,0 +1,90 @@
+"""Tests for /mir/flyin: the station fly-in page, or a redirect to Main when it is not configured.
+
+    .venv/bin/python -m pytest rag/test_flyin_route.py -q
+"""
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from rag import sim_routes  # noqa: E402
+
+PAGE = "<!doctype html><title>flyin</title>"
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    """No fly-in anywhere: no setting, default path absent, bundle without flyin.html."""
+    monkeypatch.delenv("WILLOWISP_FLYIN", raising=False)
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))
+    monkeypatch.setattr(sim_routes, "DEFAULT_FLYIN", tmp_path / "no_default" / "flyin.html")
+    return tmp_path, monkeypatch
+
+
+def _client():
+    return TestClient(sim_routes.make_app())
+
+
+def test_setting_serves_page(env):
+    tmp, mp = env
+    f = tmp / "outside_git" / "mir_fire_flyin.html"
+    f.parent.mkdir()
+    f.write_text(PAGE)
+    mp.setenv("WILLOWISP_FLYIN", str(f))
+    r = _client().get("/mir/flyin?next=/mir/main", follow_redirects=False)
+    assert r.status_code == 200 and "flyin" in r.text
+    assert r.headers["content-type"].startswith("text/html")
+    assert r.headers["cache-control"] == "no-cache"
+
+
+def test_default_path_serves_page(env):
+    tmp, mp = env
+    sim_routes.DEFAULT_FLYIN.parent.mkdir()
+    sim_routes.DEFAULT_FLYIN.write_text(PAGE)
+    r = _client().get("/mir/flyin", follow_redirects=False)
+    assert r.status_code == 200 and "flyin" in r.text
+
+
+def test_bundle_copy_serves_page(env):
+    tmp, mp = env
+    (tmp / "no_bundle").mkdir()
+    (tmp / "no_bundle" / "flyin.html").write_text(PAGE)
+    r = _client().get("/mir/flyin", follow_redirects=False)
+    assert r.status_code == 200 and "flyin" in r.text
+
+
+def test_no_file_redirects_to_main(env):
+    r = _client().get("/mir/flyin", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main"
+
+
+def test_setting_to_missing_file_redirects_to_main(env):
+    tmp, mp = env
+    sim_routes.DEFAULT_FLYIN.parent.mkdir()
+    sim_routes.DEFAULT_FLYIN.write_text(PAGE)   # ignored: the setting wins
+    mp.setenv("WILLOWISP_FLYIN", str(tmp / "missing.html"))
+    r = _client().get("/mir/flyin?next=/mir/main", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main"
+
+
+def test_no_file_keeps_settings_in_next(env):
+    r = _client().get("/mir/flyin", params={"next": "/mir/main?s=eyJhIjoxfQ"}, follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main?s=eyJhIjoxfQ"
+
+
+@pytest.mark.parametrize("nxt", ["https://evil.example/", "//evil.example/x", "/\\evil.example",
+                                 "/\t/evil.example", "javascript:alert(1)", "mir/main", ""])
+def test_no_file_rejects_offsite_next(env, nxt):
+    r = _client().get("/mir/flyin", params={"next": nxt}, follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/mir/main"
+
+
+def test_start_tile_goes_to_flyin():
+    html = (ROOT / "rag" / "static" / "index.html").read_text()
+    assert 'class="tile" href="/mir/flyin?next=/mir/main"' in html
+    assert 'href="/simulation"' not in html

@@ -329,15 +329,7 @@ def test_traversal_blocked(bundle, path):
     assert "SECRET" not in r.text and '"secret"' not in r.text
 
 
-def test_flyin(bundle):
-    r = bundle.get("/mir/flyin?next=/mir/main")
-    assert r.status_code == 200 and "flyin" in r.text
-    assert r.headers["cache-control"] == "no-cache"
-
-
-def test_flyin_missing(empty_env):
-    r = empty_env.get("/mir/flyin")
-    assert r.status_code == 404 and "fly-in" in r.text
+# /mir/flyin is covered by rag/test_flyin_route.py.
 
 
 def test_main_redirect_and_page(bundle, tmp_path, monkeypatch):
