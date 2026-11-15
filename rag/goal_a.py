@@ -376,6 +376,10 @@ def validate(edits: dict, lib: dict, presets: dict, targets: dict | None = None,
            "card_library": "exists" if m["kind"] == "exact" else "new FDS run",
            "fds_minutes": None if m["kind"] == "exact" else FDS_MINUTES_PER_RUN,
            "apply": page_patch(setup, presets, nearest_spot, name)}
+    nz = setup.get("nozzle")
+    if nz:   # the nozzle as a point, so a page with another preset table (/mir/main) can place it by coordinates
+        out["nozzle_xyz"] = list(nz["xyz"]) if nz.get("xyz") else list(presets[nz["spot"]]["p"])
+        out["nozzle_aim"] = nz["aim"]
     if geo and nearest_spot:
         out["geometry"] = {**geo, "nearest_spot": nearest_spot(geo["xyz"])}
     if m["kind"] == "exact":

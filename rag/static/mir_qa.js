@@ -9,6 +9,9 @@
      exploreHref(a)     the "Explore data" target for an answer a = {text, sources, studies, lab}; default a.lab, the
                         Lab on the answer's main study (needs window.WW_DATASETS from /graph/datasets.js, else /lab)
      storageKey         sessionStorage key of the thread (default "mir-qa-thread"), so Main, 4a and DoE share it
+     extraBody()        optional: fields merged into the /api/ask body at every ask (Main's Goal A context: {goal})
+     renderCards(t, cards)  optional: draws the answer's proposed runs (the "setup_runs" event) into the turn element t;
+                        also called for a saved turn that had cards
    Each ask appends a turn (question bubble, answer with citation links, folded sources, Explore data). Citation
    numbers link to the cited PDF page or PSI table. Fires document event "mir:question" {detail:{question}}. */
 (function () {
@@ -226,6 +229,7 @@
       drawAnswer(t, rec.text || "", sources);
       if (rec.error) drawError(t, rec.error, rec.q);
       if (rec.text && rec.href) drawLink(t, rec.href);
+      if (opts.renderCards && Array.isArray(rec.cards) && rec.cards.length) { try { opts.renderCards(t, rec.cards); } catch (e) { console.error(e); } }
     }
 
     function ask(question) {
@@ -242,14 +246,14 @@
       statusEl.textContent = "Thinking…"; statusEl.hidden = false;
       thread.scrollTop += t.getBoundingClientRect().top - thread.getBoundingClientRect().top - 8;   // the new turn at the top, page not scrolled
 
-      var text = "", sources = [], studies = [], paintQueued = false;
+      var text = "", sources = [], studies = [], cards = [], paintQueued = false;
       function paint() { paintQueued = false; if (live()) drawAnswer(t, text, sources); }
       function dropStatus() { if (statusEl.parentNode) statusEl.remove(); }
       function setSources(list) { sources = Array.isArray(list) ? list : []; drawSources(t, sources); if (text) paint(); }
       var errors = [];
       function fail(msg) { dropStatus(); errors.push(msg); drawError(t, msg, question); }
       function save(href) {
-        saved.push({ q: question, text: text, sources: sources, error: errors.join(" "), href: href || "" });
+        saved.push({ q: question, text: text, sources: sources, error: errors.join(" "), href: href || "", cards: cards });
         store();
       }
       var on = {
@@ -264,12 +268,22 @@
         chart: function (d) {
           if (live() && d && d.type === "answer_path") studies = (d.studies || []).map(function (u) { return u && u.id; }).filter(Boolean);
         },
+        setup_runs: function (d) {
+          if (!live() || !opts.renderCards) return;
+          cards = Array.isArray(d) ? d : [];
+          dropStatus();
+          try { opts.renderCards(t, cards); } catch (e) { console.error(e); }
+        },
         error: function (d) { if (live()) fail(typeof d === "string" ? d : "The answer failed."); }
       };
 
       var signal = ctrl ? ctrl.signal : undefined;
       client()
-        .then(function (A) { return A.stream({ question: A.withContext(question, settings()), include_tests: true }, on, { signal: signal }); })
+        .then(function (A) {
+          var body = { question: A.withContext(question, settings()), include_tests: true };
+          if (opts.extraBody) { try { Object.assign(body, opts.extraBody() || {}); } catch (e) { console.error(e); } }
+          return A.stream(body, on, { signal: signal });
+        })
         .then(function () {
           if (!live()) return;
           dropStatus();

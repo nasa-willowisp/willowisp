@@ -30,6 +30,9 @@
       const s = SimState.get(), j = openJob(), d = j ? j.devices : s.devices, ext = d.ext;
       return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
     },
+    // Goal A (mir_goal_a.js): every question carries the setup as Goal A context; the answer's proposed runs show as cards
+    extraBody: window.MirGoalA ? () => window.MirGoalA.extraBody() : undefined,
+    renderCards: window.MirGoalA ? (t, cards) => window.MirGoalA.renderCards(t, cards) : undefined,
   });
   const centre = sh.centre;
   // VS Code-style frame: run tabs above the centre (sim_tabs.js) and draggable dividers (sim_layout.js); both are
@@ -63,6 +66,7 @@
     const s = SimState.get();
     if (s.run) { syncViewer(); return; }                       // a run is open: the picked tag snaps back
     if (pos !== null && !SimLibrary.positions().some((p) => p.id === pos)) { syncViewer(); return; }
+    if (window.MirGoalA) window.MirGoalA.clearPoint();          // a preset picked by hand replaces an applied card's point
     SimState.set({ devices: Object.assign({}, s.devices, { ext: SimState.extAt(pos, s.devices.ext) }) });
   });
   // 3D and Fields follow each other's time; setTime on either side does not echo back.
@@ -73,7 +77,9 @@
       viewer.highlight(null); viewer.setScenario(null);          // the workbench has its own 3D view
     } else {
       viewer.setScenario(null);
-      viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
+      const pt = window.MirGoalA && s.devices.ext ? window.MirGoalA.point() : null;   // an applied Goal A card off every preset
+      if (pt) viewer.setPosition(Object.assign({}, pt.uvw, { aim: pt.aim }));
+      else viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
     }
   }
 
@@ -199,6 +205,10 @@
     [...tabsEl.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === tab)));
     if (!j) {
       setRun(null); clearResult(); solveHost.hidden = true; sh.setView("setup"); syncViewer();
+    } else if (j.dummy && window.MirGoalA) {                    // a Goal A setting the library lacks: the dummy FDS job
+      tabsEl.hidden = true;
+      setRun(null); clearResult(); solveHost.hidden = false; sh.setView("solve");
+      window.MirGoalA.renderDummy(solveHost, j, SimJobs.progress(j.id));
     } else if (j.status === "done" && tab === "result") {
       solveHost.hidden = true; setRun(j.run); showRun(j, my);
     } else {
@@ -276,8 +286,13 @@
     if (SimJobs.nameTaken(name)) { sh.setStatus(name + " is taken", "warn"); form.input.focus(); return; }
     sh.runBtn.disabled = true;
     try {
-      const r = await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
-      const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok ? "queued" : "missing" });
+      const pt = window.MirGoalA ? window.MirGoalA.point() : null;
+      const r = pt ? { status: "missing" } : await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
+      // a setting the library lacks (or an applied card's free nozzle point) runs as a dummy FDS job: progress, no solver
+      const dummy = !ok && !!window.MirGoalA;
+      const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok || dummy ? "queued" : "missing" });
+      if (dummy) SimJobs.patch(j.id, { dummy: true, goalA: lastCard && lastCard.devices === JSON.stringify(s.devices)
+        ? { point: pt, describe: lastCard.card.describe, kpi: lastCard.card.kpi } : { point: pt } });
       form.reset();
       saveView(); tabs.pin(j.id);                     // a new run opens as a kept tab
       active = j.id; tab = "solve"; render();
@@ -288,12 +303,26 @@
     }
   }
 
+  // ---- Goal A cards (mir_goal_a.js): "Apply in 3D" sets the devices, names the run and shows Main's 3D view
+  let lastCard = null, applying = false;
+  if (window.MirGoalA) {
+    window.MirGoalA.onApply((card, devices) => {
+      if (active) { saveView(); tabs.activate(null); goTab(null); }
+      applying = true;
+      try { SimState.set({ devices }); } finally { applying = false; }
+      lastCard = { card, devices: JSON.stringify(SimState.get().devices) };
+      form.setName(String(card.name || "").slice(0, 40));
+      syncViewer(); renderContext();
+    });
+  }
+
   // ---- reactions
   SimJobs.on(() => {
     tabs.prune();                                    // a job removed elsewhere (another browser tab) closes its tab
     const j = openJob();
     if (active && !j) { active = tabs.active(); render(); return; }
     jobList.render(); tabBar.render();
+    if (j && j.dummy && window.MirGoalA) { if (j.status === "done") render(); return; }
     if (!j || !mon || !live) return;
     paintMon(j);
     if (j.status === "done") {
@@ -303,10 +332,13 @@
   });
   SimJobs.onTick((id, f) => {
     jobList.tick(id, f); tabBar.tick(id, Math.round(f * 100) + "%");
+    const dj = active === id && window.MirGoalA ? openJob() : null;
+    if (dj && dj.dummy) window.MirGoalA.renderDummy(solveHost, dj, f);
     if (mon && live && active === id) mon.draw(f, "Solving " + Math.round(f * 100) + "%");
   });
   SimState.on((s, old) => {
     if (JSON.stringify(s.devices) !== JSON.stringify(old.devices)) {
+      if (!applying && window.MirGoalA && JSON.stringify(s.devices.ext) !== JSON.stringify(old.devices.ext)) window.MirGoalA.clearPoint();
       form.render(); renderStatus();
       if (!s.run) syncViewer();
     }
