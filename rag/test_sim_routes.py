@@ -1057,7 +1057,7 @@ class _Stub(types.ModuleType):
 
 
 @pytest.fixture
-def main_app(monkeypatch):
+def main_app(monkeypatch, tmp_path):
     """The real rag.server app (its route table, page helper and /static), with only the
     RAG-stack packages stubbed. The lifespan (retriever, Claude client, data/) is never entered,
     because the TestClient is not used as a context manager. Modules imported here and the
@@ -1066,6 +1066,7 @@ def main_app(monkeypatch):
 
     for name in _RAG_ONLY_MODULES:
         monkeypatch.setitem(sys.modules, name, _Stub(name))
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(tmp_path / "no_bundle"))   # a real data/sim must not leak in
     before = set(sys.modules)
     env = dict(os.environ)
     try:
