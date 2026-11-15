@@ -554,6 +554,26 @@ def test_sweep_only_none_level_ignores_extinguisher_factors(rec):
     assert [row["id"] for row in d["rows"]] == ["ext360_control"] and d["missing_count"] == 0
 
 
+@need_lib
+def test_sweep_none_level_keeps_fan_off_run_with_no_control(tmp_path, monkeypatch):
+    """The control run stands in for "none" only within its own combination of the other factors:
+    with fan on/off varied, the fan-off fire run (no control run with the fan off) is kept."""
+    b = tmp_path / "fb"
+    b.mkdir()
+    index = dict(V41_INDEX, runs=V41_INDEX["runs"] + [
+        _run("fan_off", "scenario", fan_on=False),
+        _run("ext360_P1_fan_off", "extinguisher", fan_on=False, ext=_ext("P1", "CO2", 20))])
+    (b / "index.json").write_text(json.dumps(index))
+    monkeypatch.setenv("WILLOWISP_SIM_DIR", str(b))
+    c = TestClient(sim_routes.make_app())
+    factors = dict({k: [v] for k, v in PINNED.items()}, fan_on=[True, False], ext_position=["none", "P1"])
+    r = c.post("/api/sim/sweep", json={"factors": factors})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert [row["id"] for row in d["rows"]] == ["ext360_control", "fan_off", "ext360_P1", "ext360_P1_fan_off"]
+    assert d["missing_count"] == 0
+
+
 class _Block:
     def __init__(self, inp, type="tool_use", name="propose_sweep"):
         self.type, self.name, self.input = type, name, inp
