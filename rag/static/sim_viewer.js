@@ -3,13 +3,14 @@
 //
 //   const v = SimViewer.mount(host, {scenario, q});   // host sets the size
 //   v.highlight("P4" | null); v.setPosition({u, v, w, aim}); v.setScenario(id | null); v.setQuantity("temp"|"smoke"|"both");
+//   v.setTime(t);   // seconds; the 3D view shows the nearest snapshot, kept for the next run; does not call on("time")
 //   v.has3d(id); v.status;   // "checking" | "missing" | "loading" | "ready"
-//   const off = v.on("ready" | "loaded" | "pick" | "missing", fn); v.destroy();
+//   const off = v.on("ready" | "loaded" | "pick" | "missing" | "time", fn); v.destroy();
 (function () {
   "use strict";
   const ID_RE = /^[A-Za-z0-9_.+-]{1,128}$/;   // the wanted scenario is sent on ready, not put in the URL
-  const EVENTS = ["ready", "loaded", "pick", "missing"];
-  const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick" };
+  const EVENTS = ["ready", "loaded", "pick", "missing", "time"];
+  const IN = { "mir:ready": "ready", "mir:loaded": "loaded", "mir:pick": "pick", "mir:time": "time" };
 
   function el(tag, css, text) {
     const e = document.createElement(tag);
@@ -21,7 +22,7 @@
   function mount(host, opts) {
     opts = opts || {};
     const subs = {}; EVENTS.forEach(k => { subs[k] = []; });
-    const want = { scenario: undefined, ext: undefined, q: undefined };
+    const want = { scenario: undefined, ext: undefined, q: undefined, time: undefined };
     let ready = null, frame = null, alive = true, status = "checking";
     if (opts.scenario !== undefined && opts.scenario !== null) want.scenario = String(opts.scenario);
     if (opts.q) want.q = opts.q;
@@ -54,6 +55,7 @@
       if (want.ext && typeof want.ext === "object") send(Object.assign({ type: "mir:setPosition" }, want.ext));
       else send({ type: "mir:highlight", position: want.ext });
     }
+    function sendTime() { if (typeof want.time === "number" && ready) send({ type: "mir:setTime", t: want.time }); }
     function sendQ() { if (want.q && ready) send({ type: "mir:setQuantity", q: want.q }); }
 
     function onMessage(e) {
@@ -66,9 +68,12 @@
           positions: Array.isArray(d.positions) ? d.positions.filter(s => typeof s === "string") : [],
         };
         status = "ready";
-        sendExt(); sendQ(); sendScenario();
+        sendExt(); sendQ(); sendScenario(); sendTime();
         emit("ready", { scenarios: ready.scenarios.slice(), positions: ready.positions.slice() });
+      } else if (d.type === "mir:time") {
+        if (typeof d.t === "number" && isFinite(d.t)) { want.time = d.t; emit("time", d.t); }
       } else if (d.type === "mir:loaded") {
+        sendTime();   // the viewer restarts a different run at 0; the time on screen elsewhere wins
         if (d.error) setNote("No 3D result");
         emit("loaded", { id: d.id, frames: d.frames, error: d.error });
       } else if (d.type === "mir:pick") {
@@ -117,6 +122,7 @@
         want.ext = { u: p.u, v: p.v, w: p.w, aim: p.aim || "auto" }; sendExt();
       },
       setQuantity(q) { if (q === "temp" || q === "smoke" || q === "both") { want.q = q; sendQ(); } },
+      setTime(t) { if (typeof t !== "number" || !isFinite(t)) return; want.time = t; sendTime(); },
       has3d(id) { return !!ready && ready.scenarios.indexOf(id) >= 0; },
       on(kind, fn) {
         if (!subs[kind] || typeof fn !== "function") return () => {};

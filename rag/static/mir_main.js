@@ -16,6 +16,7 @@
   let active = null;         // id of the job open in the centre; null = Main (setup)
   let tab = "result";        // "result" | "solve": which view of a done job
   let mon = null, live = false;   // the solver monitor on screen; live = it follows a job that is not done yet
+  let clock = null;          // run time (s) shared by the 3D playback and the Fields slider; null until one moves
 
   // ---- frame and centre
   const sh = SimShell.mount(document.body, {
@@ -57,6 +58,8 @@
     if (pos !== null && !SimLibrary.positions().some((p) => p.id === pos)) { syncViewer(); return; }
     SimState.set({ devices: { fan_on: s.devices.fan_on, ext: SimState.extAt(pos) } });
   });
+  // 3D and Fields follow each other's time; setTime on either side does not echo back.
+  viewer.on("time", (t) => { clock = t; if (fields) fields.setTime(t); });
   function syncViewer() {
     const s = SimState.get();
     if (s.run) {
@@ -85,7 +88,8 @@
     [...vtoggle.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === stage)));
     viewerEl.hidden = stage === "fields"; fieldsHost.hidden = stage !== "fields";
     if (stage === "fields" && has) {
-      if (fields) fields.setRun(run); else fields = SimFields.mount(fieldsHost, { run });
+      if (fields) fields.setRun(run);
+      else { fields = SimFields.mount(fieldsHost, { run, time: clock }); fields.onTime((t) => { clock = t; viewer.setTime(t); }); }
     } else if (fields) { fields.destroy(); fields = null; }
   }
   [...vtoggle.children].forEach((b) => { b.onclick = () => { stage = b.dataset.v; renderStage(viewing && viewing.run); }; });

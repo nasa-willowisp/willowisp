@@ -919,6 +919,14 @@ async function loadIndex() {
   }
   post({ type: 'mir:ready', scenarios: FLOW_IDS.slice(), positions: Object.keys((PAR.extinguisher || {}).presets || {}) });
 }
+// time asked for by the parent: kept until a run is loaded, then shown (the nearest snapshot; never echoed back)
+let wantT = null;
+function applyTime() {
+  if (wantT === null || !FLOW.data) return;
+  const fr = FLOW.data.H.frames; let best = 0;
+  fr.forEach((f, i) => { if (Math.abs(f.t - wantT) < Math.abs(fr[best].t - wantT)) best = i; });
+  showFrame(best);
+}
 function applyScenario(id) {
   if (id && FLOW_IDS.includes(id)) { fsc.value = id; loadScenario(id); } else clearFlow();
 }
@@ -969,6 +977,7 @@ async function loadScenario(name) {
   fsl.max = H.frames.length - 1;
   initTracers();
   showFrame(Math.min(FLOW.frame, H.frames.length - 1));
+  applyTime();
   showFlow(true);
   fmsg.textContent = `${H.frames.length} snapshots, every ${H.frames[1] ? Math.round(H.frames[1].t - H.frames[0].t) : 0} s. Ignition at 30 s.`;
   post({ type: 'mir:loaded', id: name, frames: H.frames.length });
@@ -976,7 +985,9 @@ async function loadScenario(name) {
 
 /* ---------- postMessage API (embed=1 only; parent page <-> this viewer in an iframe) ----------
    parent -> viewer: mir:setScenario {id|null} | mir:highlight {position|null} | mir:setPosition {u, v, w, aim?} | mir:setQuantity {q}
+                     | mir:setTime {t} (seconds; shows the nearest snapshot, held until a run is loaded; no mir:time comes back)
    viewer -> parent: mir:ready {scenarios, positions} | mir:loaded {id, frames, error?} | mir:pick {position}
+                     | mir:time {t} (seconds of the snapshot on screen, while playing or when the slider is moved by hand)
    Both ways only with the viewer's own origin; incoming only from window.parent, a known type and valid fields. */
 function post(msg) { if (EMBED && FRAMED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} }
 const AIMS = ['auto', 'jet', '+x', '-x', '+y', '-y', '+z', '-z'];
@@ -1002,6 +1013,7 @@ const ON_MSG = {
     const id = X.match(); if (id) X.preset(id);
   },
   'mir:setQuantity': d => { if (typeof d.q === 'string') setQuantity(d.q); },
+  'mir:setTime': d => { if (typeof d.t === 'number' && isFinite(d.t)) { wantT = d.t; applyTime(); } },
 };
 if (EMBED) window.addEventListener('message', e => {
   if (e.source !== window.parent || e.origin !== location.origin) return;
@@ -1025,9 +1037,10 @@ function isoGeometry(fi, ii) {
   g.computeVertexNormals();
   return (FLOW.cache[key] = g);
 }
-function showFrame(fi) {
+function showFrame(fi, emitTime) {
   if (!FLOW.data) return;
   const { H } = FLOW.data; FLOW.frame = fi; fsl.value = fi;
+  if (emitTime) { wantT = H.frames[fi].t; post({ type: 'mir:time', t: wantT }); }
   document.getElementById('ftime').textContent = `t = ${H.frames[fi].t.toFixed(0)} s`;
   H.isos.forEach((iso, ii) => {
     const st = ISO_STYLE[iso.name]; let m = FLOW.meshes[iso.name];
@@ -1099,11 +1112,11 @@ function flowTick(now) {
   // whole run in about 20 s whatever the snapshot count (30 frames: 700 ms each; 120 frames: ~170 ms)
   const frameMs = FLOW.data ? Math.max(120, Math.min(700, 20000 / FLOW.data.H.frames.length)) : 700;
   if (FLOW.playing && FLOW.data && now - FLOW.last > frameMs) {
-    FLOW.last = now; showFrame((FLOW.frame + 1) % FLOW.data.H.frames.length);
+    FLOW.last = now; showFrame((FLOW.frame + 1) % FLOW.data.H.frames.length, true);
   }
 }
 requestAnimationFrame(flowTick);
-fsl.addEventListener('input', () => showFrame(+fsl.value));
+fsl.addEventListener('input', () => showFrame(+fsl.value, true));
 fplay.addEventListener('click', e => { FLOW.playing = !FLOW.playing; e.target.textContent = FLOW.playing ? 'Pause' : 'Play'; });
 loadIndex();
 </script>
