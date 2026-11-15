@@ -28,6 +28,7 @@ Shared demo workspace (data/sim/store.json; one workspace for everyone, so judge
   POST /api/sim/runs/<id>/cancel
   POST /api/sim/history               {q, inv}   a question asked on Start / Ask
   POST /api/sim/conversation          {role, text, context}
+  DELETE /api/sim/conversation        New chat: empties the conversation only (runs and history stay)
   POST /api/sim/recommend             {setup} -> {goal, rows, source}   the LLM's sweep, or a default from the library
   POST /api/sim/place                 {setup, question?} -> {candidates: [{id, xyz, aim, label, why, in_air, nearest_spot, ...}], note, source}
                                       explicit nozzle coordinates from the LLM, checked against the voxel grid (simulation/inputs/fds_grid.npz)
@@ -470,6 +471,17 @@ def api_conversation(req: Message):
         data["conversation"].append({**req.model_dump(), "at": _now()})
         _save(data)
     return {"ok": True}
+
+
+@router.delete("/api/sim/conversation")
+def api_clear_conversation():
+    """New chat: empty the shared conversation only; runs and question history stay."""
+    with _lock:
+        data = _load()
+        n = len(data.get("conversation") or [])
+        data["conversation"] = []
+        _save(data)
+    return {"cleared": n}
 
 
 @router.post("/api/sim/reset")
