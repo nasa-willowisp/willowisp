@@ -32,8 +32,10 @@ Shared demo workspace (data/sim/store.json; one workspace for everyone, so judge
   POST /api/sim/place                 {setup, question?} -> {candidates: [{id, xyz, aim, label, why, in_air, nearest_spot, ...}], note, source}
                                       explicit nozzle coordinates from the LLM, checked against the voxel grid (simulation/inputs/fds_grid.npz)
   GET  /api/sim/coordinates           every saved run's nozzle coordinate, for the simulation team
+  GET  /api/sim/flex                  FLEX (PSI-69) droplet tests on the axes the simulation shares: O2 fraction vs diluent added beyond air
   POST /api/sim/reset                 team-only (this machine): back to the seeded demo workspace
 """
+import functools
 import json
 import math
 import re
@@ -119,6 +121,7 @@ def _metrics(s: dict) -> dict:
         outcome = "not out"
     return {
         "agent_at_jet": e.get("flame_base_max_agent"),
+        "flame_base_min_o2": e.get("flame_base_min_o2"),
         "crew_co2": e.get("core_hatch_max_co2"),
         "crew_min_o2": e.get("core_hatch_min_o2"),
         "soyuz_ok": s.get("soyuz_hatch_vis_below_3m_s") is None,
@@ -716,3 +719,61 @@ def api_coordinates():
                      "xyz": (nz or {}).get("xyz") or p.get("p"), "aim": (nz or {}).get("aim") or p.get("dir"), "preset": s["spot"],
                      "explicit": bool(nz), "label": (nz or {}).get("label") or p.get("label")})
     return {"frame": FRAME, "runs": rows}
+
+
+# ---------------------------------------------------------------- model next to measurement: FLEX (PSI-69) on the simulation's axes
+
+FLEX_CSV = config.ROOT / "data_preprocessed" / "psi-69_preprocess.csv"
+
+
+def _num(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+@functools.lru_cache(maxsize=1)
+def flex_points() -> dict:
+    """Each FLEX table test as (O2 fraction, diluent added beyond air) with what the flame did.
+    Added diluent = the test's CO2 or He fraction, or for N2-only tests the N2 beyond what air at that O2 would carry
+    (N2 - 0.79 * O2 / 0.21): the same meaning as the simulation's AGENT fraction at the flame base."""
+    import csv
+    pts = []
+    if not FLEX_CSV.is_file():
+        return {"points": pts, "source": "data_preprocessed/psi-69_preprocess.csv is missing"}
+    for r in csv.DictReader(open(FLEX_CSV, encoding="utf-8-sig")):
+        if r.get("in_table") != "yes":
+            continue
+        o2 = _num(r.get("X_O2_mixture")) or _num(r.get("O initial ambient composition; mole fraction"))
+        n2 = _num(r.get("X_N2_mixture")) or _num(r.get("N initial ambient composition; mole fraction")) or 0
+        co2 = _num(r.get("X_CO2_mixture")) or _num(r.get("CO initial ambient composition; mole fraction")) or 0
+        he = _num(r.get("X_He_mixture")) or _num(r.get("He initial ambient composition; mole fraction")) or 0
+        p_atm = _num(r.get("p_atm"))
+        if o2 is None or p_atm is None:
+            continue
+        agent = "CO2" if co2 > 0.005 else "He" if he > 0.005 else "N2"
+        added = co2 if agent == "CO2" else he if agent == "He" else max(0.0, n2 - 0.79 * o2 / 0.21)
+        d0, de = _num(r.get("Droplet initial diameter; mm")), _num(r.get("Visible flame extinction diameter; mm"))
+        ratio = de / d0 if d0 and de else None
+        end = (r.get("end_mode") or "").lower()
+        if "completion" in end:
+            what = "burned out"                     # the droplet burned to completion
+        elif ratio is not None and ratio >= 0.8:
+            what = "died at once"                   # extinguished almost at ignition: at or past the limit
+        elif ratio is not None:
+            what = "burned, then went out"          # radiative / diffusive extinction after a burn
+        else:
+            what = "burned out" if "disrupt" in end else "unknown"
+        if what == "unknown":
+            continue
+        pts.append({"test": r.get("FLEX Identifier") or r.get("test_id"), "fuel": r.get("fuel") or "", "p_atm": round(p_atm, 2), "o2": round(o2, 3),
+                    "agent": agent, "added": round(added, 3), "dext_d0": round(ratio, 2) if ratio is not None else None, "what": what})
+    return {"points": pts, "source": "FLEX (PSI-69) experimental table, data_preprocessed/psi-69_preprocess.csv · droplet flames in microgravity, 0.5-3 atm",
+            "axes": {"x": "diluent added beyond air (mole fraction)", "y": "O2 mole fraction"},
+            "note": "FLEX measured droplet flames, not a jet fire at Kvant-1 scale: context, not validation."}
+
+
+@router.get("/api/sim/flex")
+def api_flex():
+    return flex_points()

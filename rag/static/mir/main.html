@@ -81,7 +81,7 @@
     <section class="pane hid" id="pane-plot">
       <div class="pane-h">2D plot
         <div class="plot-ctl" style="margin-left:auto">
-          <label>X <select class="sel" id="plot-x"><option value="time">time</option></select></label>
+          <label>X <select class="sel" id="plot-x"><option value="time">time</option><option value="flex">vs FLEX tests (O₂ · diluent)</option></select></label>
           <label>Y <select class="sel" id="plot-y"></select></label>
           <span class="series-add"><button class="sbtn" id="add-series" type="button">+ series</button><div class="series-menu hid" id="series-menu"></div></span>
           <label class="chk"><input type="checkbox" id="sub-ctl"> subtract control</label>
@@ -105,6 +105,12 @@
           <div class="pane spot-pane"><div class="pane-h">Spot map<div class="meta" id="map-meta"></div></div><div class="pane-b"><div class="scene" id="map-scene"></div><div class="scene-msg" id="map-msg"></div></div></div>
           <div class="pane"><div class="pane-h">Compare two runs<div class="meta" id="cmp-meta">click a spot on the left</div></div><div class="pane-b"><div class="compare" id="compare"></div></div></div>
         </div>
+        <div class="pane" style="flex:none;height:380px"><div class="pane-h">Simulation next to measurement · flame-side gas against the FLEX droplet tests
+            <div class="plot-ctl" style="margin-left:auto"><label>agent <select class="sel" id="flex-agent"><option value="all">all</option><option value="CO2">CO₂</option><option value="N2">N₂</option><option value="He">He</option></select></label>
+              <label>fuel <select class="sel" id="flex-fuel"><option value="all">both</option><option value="Heptane">heptane</option><option value="Methanol">methanol</option></select></label>
+              <label>p <select class="sel" id="flex-p"><option value="1">1 atm</option><option value="all">all</option></select></label></div></div>
+          <div class="pane-b"><svg class="plot-svg" id="flex-svg"></svg></div>
+          <div class="pane-f"><div class="legend" id="flex-legend"></div><span id="flex-note" style="margin-left:auto"></span></div></div>
         <div class="pane" style="flex:none;max-height:300px"><div class="pane-h">Runs<div class="meta">click a row to open it as a single run</div></div><div class="tbl-wrap"><table class="runs" id="sweep-table"></table></div></div>
       </div></div>
     </section>

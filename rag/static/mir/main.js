@@ -20,7 +20,7 @@
 
   const S = { lib: null, store: null, setup: { spot: "P2", agent: "CO2", flow: 20, fan: true, fire: 20, discharge: "standard", nozzle: null }, cands: [], candSrc: "", candNote: "",
     view: { kind: "main", id: null }, scene: null, res: null, map: null, loading: {}, series: [], plot: { y: 0 }, swMode: "charts", sweepMetric: "agent_at_jet",
-    cmpPick: null, lastBest: {}, busy: false };
+    cmpPick: null, lastBest: {}, busy: false, flex: null, plotX: "time" };
 
   // ---------------------------------------------------------------- library helpers (mirror of rag/sim_routes.py)
   const distance = (a, b) => {
@@ -151,7 +151,7 @@
     g.addEventListener("pointermove", (e) => { if (!g.classList.contains("on")) return; const w = Math.max(140, Math.min(320, w0 + e.clientX - x0)); document.documentElement.style.setProperty("--left-w", w + "px"); refit(); });
     const up = () => { if (!g.classList.contains("on")) return; g.classList.remove("on"); try { localStorage.setItem("mir-left-w", String(Math.round($("#left").getBoundingClientRect().width))); } catch {} };
     g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up); })();
-  const refit = () => { for (const s of [S.scene, S.res, S.map]) if (s) s.refresh(); drawPlot(); drawScatter(); };
+  const refit = () => { for (const s of [S.scene, S.res, S.map]) if (s) s.refresh(); drawPlot(); drawScatter(); drawSweepFlex(); };
 
   // ---------------------------------------------------------------- devices (one state with the 3D view)
   const LV = { spot: ["P1", "P2", "P3", "P4", "P5", "P6"], agent: ["CO2", "N2", "He"], flow: [2, 6, 20, 60] };
@@ -272,8 +272,12 @@
   $("#plot-y").onchange = (e) => { S.plot.y = +e.target.value; drawPlot(); };
   $("#sub-ctl").onchange = drawPlot;
   const controlRun = () => S.lib.runs.find((r) => r.id === "ext_control") || S.lib.runs.find((r) => !r.setup.spot && r.setup.fan && r.setup.fire === 20);
+  $("#plot-x").onchange = (e) => { S.plotX = e.target.value; drawPlot(); };
   function drawPlot() {
     const svg = $("#plot"); if ($("#pane-plot").classList.contains("hid")) return;
+    if (S.plotX === "flex") { const runs = S.series.map((s) => runOf(s.run)).filter(Boolean), ag = runs[0] && runs[0].setup.agent;
+      const all = (S.store.runs || []).filter((r) => r.kind === "run" && r.status === "done");
+      drawFlex(svg, $("#plot-legend"), $("#plot-note"), { agent: ag || "all", fuel: "all", p: "1", runs: all, highlight: runs.map((r) => r.id) }); return; }
     const W = svg.clientWidth || 500, H = svg.clientHeight || 220, L = 52, R = 14, T = 26, B = 28; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = "";
     const [q, probe, label, metric] = PLOT_Y[S.plot.y], sub = $("#sub-ctl").checked, ctl = controlRun();
     const legend = $("#plot-legend"); legend.innerHTML = "";
@@ -310,6 +314,54 @@
     $("#plot-note").textContent = `${METRICS.find((m) => m[0] === metric)?.[2] || ""} · summary values from the library · time series are not on this server yet` + (sub ? " · control subtracted" : "");
   }
 
+  // ---------------------------------------------------------------- model next to measurement: simulation runs on FLEX's axes
+  // x = diluent added beyond air (the simulation's AGENT fraction at the flame base, FLEX's CO2 / He / extra N2), y = O2 fraction.
+  const flexData = async () => { if (S.flex) return S.flex; try { S.flex = await api("GET", "/api/sim/flex"); } catch { S.flex = { points: [], source: "FLEX data unavailable" }; } return S.flex; };
+  const simPoint = (r) => { const lr = r && libRun(r.library_run), m = lr && lr.metrics; if (!m || m.agent_at_jet == null) return null;
+    // flame-base O2 at discharge: the library summary keeps the flame-base minimum O2 only inside the extinguisher block
+    const lib = S.lib.runs.find((x) => x.id === lr.id); return { x: m.agent_at_jet, y: m.flame_base_min_o2 ?? lib.metrics.flame_base_min_o2 ?? null, r, lr, m }; };
+  async function drawFlex(svg, legendEl, noteEl, opts) {
+    const F = await flexData(); if (!svg.isConnected) return;
+    const W = svg.clientWidth || 600, H = svg.clientHeight || 260, L = 50, R = 16, T = 18, B = 34; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = ""; legendEl.innerHTML = "";
+    const agent = opts.agent || "all", fuel = opts.fuel || "all", pAll = opts.p === "all";
+    const pts = F.points.filter((p) => (agent === "all" || p.agent === agent) && (fuel === "all" || p.fuel === fuel) && (pAll || Math.abs(p.p_atm - 1) < .13));
+    const sims = (opts.runs || []).map(simPoint).filter((p) => p && p.y != null);
+    const xs = pts.map((p) => p.added).concat(sims.map((p) => p.x), [0.45]), ys = pts.map((p) => p.o2).concat(sims.map((p) => p.y), [0.21]);
+    const x1 = Math.min(1, Math.max(...xs) * 1.08), y1 = Math.min(1, Math.max(...ys) * 1.1), y0 = 0;
+    const X = (v) => L + v / x1 * (W - L - R), Y = (v) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+    const add = (h) => svg.insertAdjacentHTML("beforeend", h);
+    add(`<line class="axis" x1="${L}" y1="${T}" x2="${L}" y2="${H - B}"/><line class="axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`);
+    for (let k = 0; k <= 4; k++) { const v = y0 + (y1 - y0) * k / 4; add(`<line class="grid" x1="${L}" y1="${Y(v)}" x2="${W - R}" y2="${Y(v)}"/><text x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${v.toFixed(2)}</text>`); const u = x1 * k / 4; add(`<text x="${X(u)}" y="${H - 16}" text-anchor="middle">${u.toFixed(2)}</text>`); }
+    add(`<text x="${W - R}" y="${H - 3}" text-anchor="end">diluent added beyond air (mole fraction) →</text><text x="${L + 4}" y="${T - 5}">O₂ mole fraction ↑</text>`);
+    add(`<line class="disc" x1="${L}" y1="${Y(0.21)}" x2="${W - R}" y2="${Y(0.21)}"/><text x="${W - R - 4}" y="${Y(0.21) - 4}" text-anchor="end">cabin air, 21 % O₂</text>`);
+    const cls = (a) => a === "CO2" ? "co2" : a === "He" ? "he" : "n2";
+    const mark = (p) => { const c = cls(p.agent), x = X(p.added), y = Y(p.o2), t = `<title>FLEX ${esc(p.test)} · ${esc(p.fuel)} · ${p.p_atm} atm · O₂ ${p.o2} · ${p.agent} added ${p.added} · ${p.what}${p.dext_d0 != null ? ` · Dext/D0 ${p.dext_d0}` : ""}</title>`;
+      if (p.what === "died at once") return `<circle class="fx ${c}" cx="${x}" cy="${y}" r="4" fill="currentColor" stroke="currentColor">${t}</circle>`;
+      if (p.what === "burned, then went out") return `<circle class="fx ${c}" cx="${x}" cy="${y}" r="4" fill="none" stroke="currentColor">${t}</circle>`;
+      return `<circle class="fx ${c}" cx="${x}" cy="${y}" r="3.5" fill="none" stroke="currentColor" stroke-dasharray="2 2">${t}</circle>`; };
+    pts.forEach((p) => add(mark(p)));
+    const lim = flexLimit(agent, fuel);
+    if (lim) add(`<line class="disc" x1="${X(lim.added)}" y1="${T}" x2="${X(lim.added)}" y2="${H - B}"/><text x="${X(lim.added) + 4}" y="${T + 10}" style="fill:var(--accent)">FLEX: first flame that died at once · ${lim.agent} ${lim.added.toFixed(2)} (${esc(lim.fuel)})</text>`);
+    sims.forEach((p) => { const hi = opts.highlight && opts.highlight.includes(p.r.id), x = X(p.x), y = Y(p.y), s = hi ? 7 : 5.5;
+      add(`<rect class="sim${hi ? " hi" : ""}" x="${x - s}" y="${y - s}" width="${2 * s}" height="${2 * s}" transform="rotate(45 ${x} ${y})" fill="${/^out/.test(p.m.outcome) ? "var(--ok)" : "var(--panel)"}" style="cursor:pointer"><title>${esc(p.r.name)} · ${esc(describe(p.r.setup, true))} · flame base: O₂ min ${fmt3(p.y)}, agent peak ${fmt3(p.x)} · ${esc(p.m.outcome)}</title></rect><text class="simlab" x="${x + s + 3}" y="${y + 4}">${esc(p.r.setup.spot || p.r.name)}</text>`); });
+    $$("rect.sim", svg).forEach((el, i) => { el.onclick = () => openRun(sims[i].r.id); });
+    const counts = { "died at once": 0, "burned, then went out": 0, "burned out": 0 }; pts.forEach((p) => { if (p.what in counts) counts[p.what]++; });
+    legendEl.innerHTML = `<span class="c1"><span class="sw f"></span>CO₂</span><span class="c2"><span class="sw f"></span>N₂</span><span class="c3"><span class="sw f"></span>He</span><span>·</span>
+      <span><span class="sw f"></span>flame died at once (${counts["died at once"]})</span><span><span class="sw h"></span>burned, then went out (${counts["burned, then went out"]})</span><span><span class="sw d"></span>burned out (${counts["burned out"]})</span>
+      <span>·</span><span><span class="sw dia"></span>simulation run: flame-base O₂ min and agent peak at discharge, filled green when out</span>`;
+    const stage1 = sims.some((p) => /stage 1/.test(p.lr.stage || ""));
+    noteEl.textContent = `${pts.length} FLEX tests${sims.length ? ` · ${sims.length} simulation runs` : " · no simulation run has a flame-base value yet"} · ${F.note || ""}` +
+      (stage1 ? " · stage-1 probe sat inside the fuel jet (jet_core), so its O₂ is fuel-side; the post-fix library reads the flame base where air meets the jet" : "");
+  }
+  // the lowest added-diluent fraction at which a FLEX flame died at once, at 1 atm, for the chosen agent and fuel
+  function flexLimit(agent, fuel) { if (!S.flex) return null; const ag = agent === "all" ? "CO2" : agent;
+    const c = S.flex.points.filter((p) => p.agent === ag && (fuel === "all" || p.fuel === fuel) && Math.abs(p.p_atm - 1) < .13 && p.what === "died at once").sort((a, b) => a.added - b.added)[0];
+    return c ? { agent: ag === "CO2" ? "CO₂" : ag === "N2" ? "N₂" : "He", added: c.added, fuel: c.fuel } : null; }
+  const flexOpts = () => ({ agent: $("#flex-agent").value, fuel: $("#flex-fuel").value, p: $("#flex-p").value });
+  const drawSweepFlex = () => { if (!S.sweepRows || $("#pane-sweep").classList.contains("hid")) return; const sw = runOf(S.view.id); const all = (S.store.runs || []).filter((r) => r.kind === "run" && r.status === "done");
+    drawFlex($("#flex-svg"), $("#flex-legend"), $("#flex-note"), { ...flexOpts(), runs: all, highlight: children(sw).map((k) => k.id) }); };
+  ["#flex-agent", "#flex-fuel", "#flex-p"].forEach((id) => { $(id).onchange = drawSweepFlex; });
+
   // ---------------------------------------------------------------- 4b-2: sweep results in the centre
   async function openSweep(id) {
     const sw = runOf(id); if (!sw) return;
@@ -337,6 +389,8 @@
       (ctl ? `<tr class="row ctl" data-id="${ctl.id}"><td>control</td><td>—</td><td>—</td><td class="num">—</td><td>no discharge</td>${td(fmt3(metricsOf(ctl).peak_hrr), 1)}<td class="num">—</td><td class="num">—</td>${td(fmt3(metricsOf(ctl).crew_co2), 1)}${td(fmt3(metricsOf(ctl).crew_min_o2), 1)}<td>${metricsOf(ctl).soyuz_ok ? "✓" : "✕"}</td><td>pinned reference</td></tr>` : "") + "</tbody>";
     $$("#sweep-table tr.row").forEach((tr) => { tr.onclick = () => openRun(tr.dataset.id); });
     S.sweepRows = { rows, ctl, best, metric }; drawScatter(); drawKnobs(kids.filter((k) => k.status === "done"));
+    const agents = new Set(done.map((k) => k.setup.agent).filter(Boolean)); if (agents.size === 1) $("#flex-agent").value = [...agents][0];
+    drawSweepFlex();
     if (S.swMode === "3d") await drawSpotMap();
   }
   function drawScatter() {
@@ -352,7 +406,7 @@
     add(`<rect x="${L}" y="${T}" width="${(W - L - R) * .3}" height="${(H - T - B) * .3}" fill="var(--ok)" opacity=".1"/><text x="${L + 4}" y="${T + (H - T - B) * .3 - 4}" fill="var(--ok)" style="fill:var(--ok)">${metric[3] > 0 ? "better" : "worse"}</text>`);
     add(`<line class="axis" x1="${L}" y1="${T}" x2="${L}" y2="${H - B}"/><line class="axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`);
     for (let k = 0; k <= 3; k++) { const v = y0 + (y1 - y0) * k / 3; add(`<text x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${fmt3(v)}</text>`); const u = x1 * k / 3; add(`<text x="${X(u)}" y="${H - 10}" text-anchor="middle">${fmt3(u)}</text>`); }
-    if (S.sweepMetric === "agent_at_jet") add(`<line x1="${L}" y1="${Y(0.2)}" x2="${W - R}" y2="${Y(0.2)}" stroke="var(--accent)" stroke-dasharray="5 4"/><text x="${W - R}" y="${Y(0.2) - 4}" text-anchor="end" style="fill:var(--accent)">context: FLEX CO₂ limit, PSI-69 (20 % with heptane)</text>`);
+    if (S.sweepMetric === "agent_at_jet") { const lim = flexLimit("CO2", "all"), v = lim ? lim.added : 0.2; if (v <= y1) add(`<line x1="${L}" y1="${Y(v)}" x2="${W - R}" y2="${Y(v)}" stroke="var(--accent)" stroke-dasharray="5 4"/><text x="${W - R}" y="${Y(v) - 4}" text-anchor="end" style="fill:var(--accent)">context: FLEX, first CO₂ flame that died at once · ${v.toFixed(2)}${lim ? " (" + esc(lim.fuel) + ")" : ""}</text>`); }
     if (ctl) { const cm = metricsOf(ctl); add(`<circle cx="${X(cm.crew_co2 || 0)}" cy="${Y(y0)}" r="4.5" fill="var(--panel)" stroke="var(--muted)" stroke-width="1.5"/><text x="${X(cm.crew_co2 || 0) + 7}" y="${Y(y0) - 4}">ctl</text>`); }
     pts.forEach((p) => { const b = p.k === best; add(`<circle cx="${X(p.m.crew_co2)}" cy="${Y(p.m[S.sweepMetric])}" r="${b ? 6 : 4.5}" fill="${b ? "var(--accent)" : "#58b4e6"}" style="cursor:pointer"><title>${esc(p.k.name)}</title></circle><text x="${X(p.m.crew_co2) + 8}" y="${Y(p.m[S.sweepMetric]) + 4}" style="fill:${b ? "var(--accent)" : "var(--ink-2)"}">${esc(p.k.setup.spot)}</text>`); });
     $$("circle", svg).forEach((c, i) => { if (ctl && i === 0) return; const p = pts[ctl ? i - 1 : i]; if (p) c.onclick = () => openRun(p.k.id); });
@@ -514,7 +568,7 @@
     const q = new URLSearchParams(location.search), runId = q.get("run"), first = q.get("q");
     if (runId && runOf(runId)) { const r = runOf(runId); r.kind === "sweep" ? openSweep(runId) : openRun(runId); } else showMain();
     if (first) { history.replaceState(null, "", location.pathname + (runId ? `?run=${runId}` : "")); ask(first); }
-    window.addEventListener("resize", () => { drawPlot(); drawScatter(); });
+    window.addEventListener("resize", () => { drawPlot(); drawScatter(); drawSweepFlex(); });
   }
   init();
 })();
