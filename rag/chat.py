@@ -528,7 +528,7 @@ def stream_with_tools(client: anthropic.Anthropic, con, question: str, hits: lis
     """search(query, accession or None) -> [Hit]: when given, the model can search the documents again
     (search_documents). Yields ("more_sources", all hits so far) after each search that found something new.
 
-    goal: the Mir page's Goal A context, {"ctx": rag.sim_routes.goal_a_ctx(...), "text": rag.goal_a.context_text(...)}.
+    goal: the Mir page's Goal A context, {"ctx": rag.mir_routes.goal_a_ctx(...), "text": rag.goal_a.context_text(...)}.
     It adds propose_setup_runs and psi_evidence_goal_a (rag.goal_a) and the setup guide. con may be None then (no test
     database on this machine): the database tools are left out and the loop still runs."""
     hits = list(hits)

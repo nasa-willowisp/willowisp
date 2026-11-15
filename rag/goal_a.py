@@ -16,8 +16,8 @@ For "none" the nozzle, agent and flow are empty. "fan_off" and "hatch_closed" st
 condition changes. Closing the core hatch also stops the intermodule fan (its duct runs through the hatchway).
 
 KPI pass / fail is computed here from the run metrics and the user's targets, never by the model.
-Pure functions over a library dict ({"runs": [...]} as rag.sim_routes.library() returns); the HTTP routes are in
-rag/sim_routes.py, the /api/ask wiring in rag/chat.py and rag/server.py.
+Pure functions over a library dict ({"runs": [...]} as rag.mir_routes.library() returns); the HTTP routes are in
+rag/mir_routes.py, the /api/ask wiring in rag/chat.py and rag/server.py.
 """
 import functools
 import json
@@ -83,7 +83,7 @@ def normalise(edits: dict, presets: dict, check_point=None, C: dict | None = Non
     """Card edits -> (normalised setup, geometry check or None). Raises Refused with the reason.
 
     Levels, bounds and enums come from conditions.json (scenarios.normalise_inputs); the open-air check of an explicit
-    xyz is done here with check_point(xyz) (rag.sim_routes, the voxel grid)."""
+    xyz is done here with check_point(xyz) (rag.mir_routes, the voxel grid)."""
     if not isinstance(edits, dict):
         raise Refused("edits must be an object")
     e = dict(edits)

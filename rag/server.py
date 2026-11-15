@@ -45,7 +45,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, sim_routes, testdb
+from . import config, mir_routes, testdb
 from .answer import stream_answer
 from .chat import stream_with_tools
 from .retrieve import Retriever
@@ -248,16 +248,21 @@ def _page(name: str) -> Response:
     return Response(_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8",
                     headers={"Cache-Control": "no-cache"})
 
+
+# The Mir pages the demo walks through (/mir Main with the Goal A agent, /mir/flyin, /api/mir/*: rag/mir_routes.py) register
+# first, so they win the two paths the simulation team's router also defines; its library, viewer and pages (/api/sim/*,
+# /mir/main, /mir/doe, /mir/dashboard, /mir/viewer/) come next.
+mir_routes.state = state
+mir_routes.allow_live = _allow_live
+mir_routes.client_ip = _client_ip
+app.include_router(mir_routes.router)
+from .sim_routes import mount as mount_sim  # noqa: E402  Mir simulation library, viewer and pages (/api/sim, /mir/main)
+mount_sim(app, page=_page)
+
+
 @app.get("/")
 def index():
     return _page("index.html")
-
-
-# the simulation side: /mir, /mir/flyin, /api/sim/* (rag/sim_routes.py)
-sim_routes.state = state
-sim_routes.allow_live = _allow_live
-sim_routes.client_ip = _client_ip
-app.include_router(sim_routes.router)
 
 
 @app.get("/api/investigations")
@@ -343,7 +348,7 @@ def _live_events(req, inv):
     try:
         if req.goal:   # Goal A on the Mir page: the tool loop runs with or without the test database
             from . import goal_a
-            ctx = sim_routes.goal_a_ctx(req.goal.targets)
+            ctx = mir_routes.goal_a_ctx(req.goal.targets)
             page = goal_a.run_setup({"setup": req.goal.setup, "timing": goal_a.TIMING}, ctx["presets"]) if req.goal.setup else None
             goal = {"ctx": ctx, "text": goal_a.context_text(ctx["lib"], ctx["presets"], req.goal.targets, page)}
             def search(query, acc):

@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from rag import sim_jobs, sim_routes
+from rag import sim_jobs, mir_routes
 
 BASE = {"id": "baseline", "stage": "extinguisher case", "timing": "none",
         "setup": {"spot": None, "agent": None, "flow": None, "fan": True, "fire": 20},
@@ -51,8 +51,8 @@ print("STOP: FDS completed successfully")
 @pytest.fixture()
 def env(monkeypatch, tmp_path):
     monkeypatch.setattr(sim_jobs, "JOBS", tmp_path / "jobs")
-    monkeypatch.setattr(sim_routes, "SIMDATA", tmp_path / "simdata")   # no data/sim/index.json: the built library
-    monkeypatch.setattr(sim_routes, "_built_library", lambda: {"source": "fixture", "runs": [BASE, GA]})
+    monkeypatch.setattr(mir_routes, "SIMDATA", tmp_path / "simdata")   # no data/sim/index.json: the built library
+    monkeypatch.setattr(mir_routes, "_built_library", lambda: {"source": "fixture", "runs": [BASE, GA]})
     monkeypatch.setenv("WILLOWISP_NO_MPI", "1")
     monkeypatch.setenv("WILLOWISP_POLL_S", "0.05")
     monkeypatch.delenv("FDS", raising=False)
@@ -60,7 +60,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(sim_jobs.glob, "glob", lambda *a, **k: [])
     monkeypatch.setattr(sim_jobs, "_started", {"jobs_dir": None})
     app = FastAPI()
-    app.include_router(sim_routes.router)
+    app.include_router(mir_routes.router)
     return TestClient(app)
 
 
@@ -75,7 +75,7 @@ def fake_fds(monkeypatch, tmp_path, sleep="0.4"):
 def wait(client, jid, states, timeout=30):
     t0 = time.time()
     while time.time() - t0 < timeout:
-        j = client.get(f"/api/sim/jobs/{jid}").json()
+        j = client.get(f"/api/mir/jobs/{jid}").json()
         if j["status"] in states:
             return j
         time.sleep(0.05)
@@ -83,36 +83,36 @@ def wait(client, jid, states, timeout=30):
 
 
 def test_exact_match_is_reused_without_fds(env):
-    r = env.post("/api/sim/jobs", json={"edits": {"nozzle": {"spot": "P5"}, "agent": "CO2", "flow_l_s": 20}})
+    r = env.post("/api/mir/jobs", json={"edits": {"nozzle": {"spot": "P5"}, "agent": "CO2", "flow_l_s": 20}})
     assert r.status_code == 200
     j = r.json()
     assert (j["status"], j["reused"], j["library_run"], j["progress"]) == ("done", True, "ga_P5_CO2_q20", 1.0)
     assert not (sim_jobs.JOBS / j["id"] / "case.fds").exists()
-    assert env.get(f"/api/sim/jobs/{j['id']}").json()["reused"] is True
+    assert env.get(f"/api/mir/jobs/{j['id']}").json()["reused"] is True
 
 
 def test_no_fds_blocks_and_writes_the_case(env):
-    j = env.post("/api/sim/jobs", json={"edits": NEW}).json()
+    j = env.post("/api/mir/jobs", json={"edits": NEW}).json()
     j = wait(env, j["id"], ("blocked",))
     assert j["message"].startswith("FDS is not installed on this server: install FDS 6.x or set FDS=/path/to/fds; the case is written at ")
     case = sim_jobs.JOBS / j["id"] / "case.fds"
     assert j["message"].endswith(str(case))
     assert "&MESH" in case.read_text()
-    lst = env.get("/api/sim/jobs").json()
+    lst = env.get("/api/mir/jobs").json()
     assert lst["fds_available"] is False and lst["fds"] is None and lst["jobs"][0]["id"] == j["id"]
 
 
 def test_fake_fds_end_to_end(env, monkeypatch, tmp_path):
     fake_fds(monkeypatch, tmp_path)
-    assert env.get("/api/sim/jobs").json()["fds_available"] is True
-    j = env.post("/api/sim/jobs", json={"edits": NEW, "name": "mid-air"}).json()
+    assert env.get("/api/mir/jobs").json()["fds_available"] is True
+    j = env.post("/api/mir/jobs", json={"edits": NEW, "name": "mid-air"}).json()
     assert j["status"] in ("queued", "running") and j["name"] == "mid-air"
-    again = env.post("/api/sim/jobs", json={"edits": NEW}).json()   # same setup while active: the same job
+    again = env.post("/api/mir/jobs", json={"edits": NEW}).json()   # same setup while active: the same job
     assert again["id"] == j["id"]
     seen = set()
     t0 = time.time()
     while time.time() - t0 < 30:
-        cur = env.get(f"/api/sim/jobs/{j['id']}").json()
+        cur = env.get(f"/api/mir/jobs/{j['id']}").json()
         seen.add(cur["status"])
         if cur["status"] in ("done", "failed"):
             break
@@ -126,28 +126,28 @@ def test_fake_fds_end_to_end(env, monkeypatch, tmp_path):
     assert m["hrr_after"] < 10 and m["agent_kg"] > 0
     res = json.loads((sim_jobs.JOBS / j["id"] / "result.json").read_text())
     assert res["id"] == f"job_{j['id']}" and res["timing"] == "continuous" and res["stage"] == "Goal A run (FDS)"
-    runs = {r["id"]: r for r in env.get("/api/sim/library").json()["runs"]}
+    runs = {r["id"]: r for r in env.get("/api/mir/library").json()["runs"]}
     assert res["id"] in runs and runs[res["id"]]["metrics"]["peak_hrr"] == 20.0
-    j2 = env.post("/api/sim/jobs", json={"edits": NEW}).json()
+    j2 = env.post("/api/mir/jobs", json={"edits": NEW}).json()
     assert j2["reused"] is True and j2["library_run"] == res["id"] and j2["status"] == "done"
 
 
 def test_cancel_running_and_queued(env, monkeypatch, tmp_path):
     fake_fds(monkeypatch, tmp_path, sleep="60")
-    a = env.post("/api/sim/jobs", json={"edits": NEW}).json()
-    b = env.post("/api/sim/jobs", json={"edits": {**NEW, "agent": "N2"}}).json()   # waits behind a (one worker)
+    a = env.post("/api/mir/jobs", json={"edits": NEW}).json()
+    b = env.post("/api/mir/jobs", json={"edits": {**NEW, "agent": "N2"}}).json()   # waits behind a (one worker)
     wait(env, a["id"], ("running",))
-    assert env.get(f"/api/sim/jobs/{b['id']}").json()["status"] == "queued"
-    assert env.post(f"/api/sim/jobs/{b['id']}/cancel").json()["status"] == "cancelled"
-    assert env.post(f"/api/sim/jobs/{a['id']}/cancel").json()["status"] == "cancelled"
+    assert env.get(f"/api/mir/jobs/{b['id']}").json()["status"] == "queued"
+    assert env.post(f"/api/mir/jobs/{b['id']}/cancel").json()["status"] == "cancelled"
+    assert env.post(f"/api/mir/jobs/{a['id']}/cancel").json()["status"] == "cancelled"
     time.sleep(0.5)
-    assert env.get(f"/api/sim/jobs/{a['id']}").json()["status"] == "cancelled"
-    assert env.get(f"/api/sim/jobs/{b['id']}").json()["status"] == "cancelled"
-    assert env.post("/api/sim/jobs/nope/cancel").status_code == 404
+    assert env.get(f"/api/mir/jobs/{a['id']}").json()["status"] == "cancelled"
+    assert env.get(f"/api/mir/jobs/{b['id']}").json()["status"] == "cancelled"
+    assert env.post("/api/mir/jobs/nope/cancel").status_code == 404
 
 
 def test_refused_edits_are_400(env):
-    r = env.post("/api/sim/jobs", json={"edits": {"nozzle": {"xyz": [50, 50, 50]}, "agent": "CO2", "flow_l_s": 20}})
+    r = env.post("/api/mir/jobs", json={"edits": {"nozzle": {"xyz": [50, 50, 50]}, "agent": "CO2", "flow_l_s": 20}})
     assert r.status_code == 400 and r.json()["detail"]
-    r = env.post("/api/sim/jobs", json={"edits": {"nozzle": {"spot": "P5"}, "agent": "water", "flow_l_s": 20}})
+    r = env.post("/api/mir/jobs", json={"edits": {"nozzle": {"spot": "P5"}, "agent": "water", "flow_l_s": 20}})
     assert r.status_code == 400

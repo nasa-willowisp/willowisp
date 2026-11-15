@@ -345,7 +345,7 @@ def flex():
 def flex_added(t, n2):
     """Suppressant added beyond normal air, in %: the CO2 or helium share, or for N2-only gas the nitrogen beyond
     what air at that oxygen would carry (N2 - 79/21 * O2). Same meaning as the Mir simulation's agent fraction
-    (rag/sim_routes.py flex_points), so the two can be read on one axis. None for other mixtures."""
+    (rag/mir_routes.py flex_points), so the two can be read on one axis. None for other mixtures."""
     if t["base"] == "N2+CO2":
         return t["co2"]
     if t["base"] == "N2+He":

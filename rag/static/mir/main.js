@@ -1,6 +1,6 @@
 // Mir Main. One page, three columns that never move. The centre shows the setup (3D view + devices), or a run's
 // result (run card, 3D result, 2D plot), or a sweep's results. Runs, history and the conversation live on the server
-// (/api/sim/*), in one shared demo workspace.
+// (/api/mir/*), in one shared demo workspace.
 //
 // Series contract (data/sim/<library run>/series.json, read by the 2D plot when it exists):
 //   { "t": [s...], "ignition_s": 30, "discharge_s": 60, "probes": { "core_hatch": { "co2": [...], "o2": [...], "temp": [...], "vis": [...], "agent": [...] }, ... } }
@@ -25,7 +25,7 @@
     view: { kind: "main", id: null }, scene: null, res: null, map: null, loading: {}, series: [], plot: { y: 0 }, swMode: "charts", sweepMetric: "agent_at_jet",
     cmpPick: null, lastBest: {}, busy: false, flex: null, plotX: "time" };
 
-  // ---------------------------------------------------------------- library helpers (mirror of rag/sim_routes.py)
+  // ---------------------------------------------------------------- library helpers (mirror of rag/mir_routes.py)
   const distance = (a, b) => {
     let d = 0;
     if ((a.spot || null) !== (b.spot || null)) d += 10;
@@ -69,12 +69,12 @@
   // ---------------------------------------------------------------- the left column
   const api = async (method, url, body) => { const r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`); return r.json(); };
-  const reload = async () => { S.store = await api("GET", "/api/sim/store"); renderRuns(); renderRail(); };
+  const reload = async () => { S.store = await api("GET", "/api/mir/store"); renderRuns(); renderRail(); };
   // FDS jobs: poll while any is queued or running; a finished one joins the library (and the KPI table)
   async function pollJobs() {
-    try { const r = await api("GET", "/api/sim/jobs"); const before = Object.values(S.jobs).filter((j) => j.status === "done").length; S.fds = { available: r.fds_available, hint: r.fds_hint };
+    try { const r = await api("GET", "/api/mir/jobs"); const before = Object.values(S.jobs).filter((j) => j.status === "done").length; S.fds = { available: r.fds_available, hint: r.fds_hint };
       for (const j of r.jobs) S.jobs[j.id] = j;
-      if (Object.values(S.jobs).filter((j) => j.status === "done").length !== before) { S.lib = await api("GET", "/api/sim/library"); loadKpi(); }
+      if (Object.values(S.jobs).filter((j) => j.status === "done").length !== before) { S.lib = await api("GET", "/api/mir/library"); loadKpi(); }
       renderRuns(); renderRail(); } catch { /* keep the last state */ }
     const active = Object.values(S.jobs).some((j) => j.status === "queued" || j.status === "running");
     setTimeout(pollJobs, active ? 3000 : 20000); }
@@ -113,9 +113,9 @@
     return el;
   }
   const menuFor = (r) => {
-    const items = [["Rename", async () => { const n = prompt("New name", r.name); if (n && n.trim() && n.trim() !== r.name) { try { await api("PATCH", `/api/sim/runs/${r.id}`, { name: n.trim() }); await reload(); if (S.view.id === r.id) openCurrent(); } catch (e) { toast(e.message); } } }]];
-    if (r.status === "queued" || r.status === "running") items.push(["Cancel", async () => { try { await api("POST", `/api/sim/runs/${r.id}/cancel`); await reload(); } catch (e) { toast(e.message); } }]);
-    items.push(["Delete", async () => { if (!confirm(`Delete ${r.name}${r.kind === "sweep" ? " and its runs" : ""}?`)) return; try { await api("DELETE", `/api/sim/runs/${r.id}`); if (S.view.id === r.id || (r.children || []).includes(S.view.id)) showMain(); await reload(); } catch (e) { toast(e.message); } }, "danger"]);
+    const items = [["Rename", async () => { const n = prompt("New name", r.name); if (n && n.trim() && n.trim() !== r.name) { try { await api("PATCH", `/api/mir/runs/${r.id}`, { name: n.trim() }); await reload(); if (S.view.id === r.id) openCurrent(); } catch (e) { toast(e.message); } } }]];
+    if (r.status === "queued" || r.status === "running") items.push(["Cancel", async () => { try { await api("POST", `/api/mir/runs/${r.id}/cancel`); await reload(); } catch (e) { toast(e.message); } }]);
+    items.push(["Delete", async () => { if (!confirm(`Delete ${r.name}${r.kind === "sweep" ? " and its runs" : ""}?`)) return; try { await api("DELETE", `/api/mir/runs/${r.id}`); if (S.view.id === r.id || (r.children || []).includes(S.view.id)) showMain(); await reload(); } catch (e) { toast(e.message); } }, "danger"]);
     return items;
   };
   function renderRail() { const d = $("#rail-dots"); d.innerHTML = ""; for (const r of (S.store.runs || []).filter((r) => !r.sweep && r.kind === "run")) { const i = document.createElement("i"); if (r.status !== "done" || S.loading[r.id]) i.className = "going"; i.title = r.name; d.append(i); } }
@@ -130,9 +130,9 @@
     $("#run-btn").disabled = true;
     try {
       // the library is a cache: an exact match is reused, anything else becomes an FDS job (rag/sim_jobs.py)
-      const job = await api("POST", "/api/sim/jobs", { edits: setupEdits(S.setup), name, targets: S.targets });
+      const job = await api("POST", "/api/mir/jobs", { edits: setupEdits(S.setup), name, targets: S.targets });
       S.jobs[job.id] = job; if (job.status !== "done") toast(job.status === "blocked" ? `${name}: case written, but FDS is not installed on this server` : `${name}: FDS run queued (about ${job.fds_minutes || 6} min)`);
-      const res = await api("POST", "/api/sim/runs", { name, kind: "run", setup, job: job.id });
+      const res = await api("POST", "/api/mir/runs", { name, kind: "run", setup, job: job.id });
       const r = res.made[0]; $("#run-name").value = ""; syncRunButton();
       await settle(r, job.status !== "done");   // a queued FDS run is not finished: the run list shows its progress
     } catch (e) { toast(e.message); } finally { $("#run-btn").disabled = false; syncRunButton(); }
@@ -143,8 +143,8 @@
     const lr = libRun(r.library_run);
     const tick = (p) => { if (S.loading[r.id]) { S.loading[r.id].progress = p; renderRuns(); } };
     try {
-      tick(.4); if (lr && lr.has_series) await fetch(`/api/sim/library/${lr.id}/series`, { method: "HEAD" }); tick(.75);
-      if (lr && lr.has_flow) await fetch(`/api/sim/library/${lr.id}/flow`, { method: "HEAD" }); tick(1);
+      tick(.4); if (lr && lr.has_series) await fetch(`/api/mir/library/${lr.id}/series`, { method: "HEAD" }); tick(.75);
+      if (lr && lr.has_flow) await fetch(`/api/mir/library/${lr.id}/flow`, { method: "HEAD" }); tick(1);
     } catch { /* the panes say what is missing when the run opens */ }
     await new Promise((res) => setTimeout(res, 350));
     delete S.loading[r.id]; renderRuns(); renderRail();
@@ -179,7 +179,7 @@
   const refit = () => { for (const s of [S.scene, S.res, S.map]) if (s) s.refresh(); drawPlot(); drawScatter(); drawSweepFlex(); };
 
   // ---------------------------------------------------------------- devices (one state with the 3D view)
-  // the controls come from conditions.json agent_inputs (GET /api/sim/inputs); LV is the fallback before it loads
+  // the controls come from conditions.json agent_inputs (GET /api/mir/inputs); LV is the fallback before it loads
   const LV = { spot: ["P1", "P2", "P3", "P4", "P5", "P6"], agent: ["CO2", "N2", "He"], flow: [2, 6, 20, 60] };
   const inp = (k) => S.inputs && S.inputs.inputs.find((i) => i.key === k);
   const numIn = (key, val, onSet) => { const i = inp(key) || {}, w = document.createElement("span"); w.className = "num";
@@ -239,7 +239,7 @@
     if (S.view.kind !== "main") showMain();
     try {
       const setup = { ...S.setup, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20, spot: S.setup.spot || "P2" };
-      const r = await api("POST", "/api/sim/place", { setup, question: question || lastQuestion || null });
+      const r = await api("POST", "/api/mir/place", { setup, question: question || lastQuestion || null });
       S.cands = r.candidates; S.candSrc = r.source; S.candNote = r.note || "";
       if (S.scene) S.scene.setCandidates(S.cands.map((c) => ({ id: c.id, xyz: c.xyz, aim: c.aim, ok: c.in_air !== false })));
       renderDevices();
@@ -279,7 +279,7 @@
     $("#res-msg").textContent = ""; $("#tslider").max = 0; $("#tlabel").textContent = "–"; $("#play").disabled = true;
     if (lr && lr.has_flow) {
       $("#res-msg").textContent = `Loading ${r.name} results…`;
-      try { const info = await S.res.loadFlow(`/api/sim/library/${lr.id}/flow`); S.frames = info.frames; $("#tslider").max = info.frames.length - 1; $("#play").disabled = false; showT(0); $("#res-msg").textContent = "play or scrub; the surfaces follow the time"; }
+      try { const info = await S.res.loadFlow(`/api/mir/library/${lr.id}/flow`); S.frames = info.frames; $("#tslider").max = info.frames.length - 1; $("#play").disabled = false; showT(0); $("#res-msg").textContent = "play or scrub; the surfaces follow the time"; }
       catch (e) { $("#res-msg").textContent = `Could not load the 3D result: ${e.message}`; }
     } else $("#res-msg").textContent = lr ? `3D surfaces for ${lr.id} are not on this server yet · the scene shows the setup` : "Results for this run are not on this server yet";
     $("#res-src").textContent = lr ? lr.id : "";
@@ -297,7 +297,7 @@
   // ---------------------------------------------------------------- 2D plot: time series when the library has them, else the summary values of the compared runs
   const seriesCache = {};
   async function loadSeries() { for (const s of S.series) { const r = runOf(s.run), lr = r && libRun(r.library_run); if (!lr || !lr.has_series || seriesCache[lr.id] !== undefined) continue;
-    try { seriesCache[lr.id] = await (await fetch(`/api/sim/library/${lr.id}/series`)).json(); } catch { seriesCache[lr.id] = null; } } }
+    try { seriesCache[lr.id] = await (await fetch(`/api/mir/library/${lr.id}/series`)).json(); } catch { seriesCache[lr.id] = null; } } }
   function renderSeriesMenu() {
     const y = $("#plot-y"); y.innerHTML = PLOT_Y.map((p, i) => `<option value="${i}"${i === S.plot.y ? " selected" : ""}>${esc(p[2])}</option>`).join("");
     const mn = $("#series-menu"); mn.innerHTML = "";
@@ -353,7 +353,7 @@
 
   // ---------------------------------------------------------------- model next to measurement: simulation runs on FLEX's axes
   // x = diluent added beyond air (the simulation's AGENT fraction at the flame base, FLEX's CO2 / He / extra N2), y = O2 fraction.
-  const flexData = async () => { if (S.flex) return S.flex; try { S.flex = await api("GET", "/api/sim/flex"); } catch { S.flex = { points: [], source: "FLEX data unavailable" }; } return S.flex; };
+  const flexData = async () => { if (S.flex) return S.flex; try { S.flex = await api("GET", "/api/mir/flex"); } catch { S.flex = { points: [], source: "FLEX data unavailable" }; } return S.flex; };
   const simPoint = (r) => { const lr = r && libRun(r.library_run), m = lr && lr.metrics; if (!m || m.agent_at_jet == null) return null;
     // flame-base O2 at discharge: the library summary keeps the flame-base minimum O2 only inside the extinguisher block
     const lib = S.lib.runs.find((x) => x.id === lr.id); return { x: m.agent_at_jet, y: m.flame_base_min_o2 ?? lib.metrics.flame_base_min_o2 ?? null, r, lr, m }; };
@@ -485,7 +485,7 @@
     sweepName = name; editing = false; dirty = false; $("#sweep-edit").textContent = "✎ Edit"; $("#sweep-edit").setAttribute("aria-pressed", "false"); $("#add-row").disabled = true;
     $("#sweep-goal").innerHTML = `<span class="status"><span class="spin"></span>Thinking…</span>`; $("#sweep-rows").innerHTML = ""; $("#sweep-src").textContent = "library levels only"; $("#sweep-count").textContent = "";
     dlg.showModal();
-    try { const rec = await api("POST", "/api/sim/recommend", { setup: { ...S.setup, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }, question: lastQuestion || null });
+    try { const rec = await api("POST", "/api/mir/recommend", { setup: { ...S.setup, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }, question: lastQuestion || null });
       sweepRows = rec.rows.map((r, i) => ({ ...r, on: true })); $("#sweep-goal").innerHTML = `Goal: ${esc(rec.goal)}<small>${esc(rec.source)} · fan and fire as set unless a row says otherwise</small>`; $("#sweep-src").textContent = rec.source.split(" · ")[0]; }
     catch (e) { $("#sweep-goal").innerHTML = `<span class="error">Could not get a recommendation: ${esc(e.message)}</span>`; sweepRows = []; }
     renderSweepRows();
@@ -509,7 +509,7 @@
   dlg.addEventListener("cancel", (e) => { if (dirty) { e.preventDefault(); closeSweep(); } });
   dlg.addEventListener("click", (e) => { if (e.target === dlg) closeSweep(); });
   $("#sweep-run").onclick = async () => { const rows = selected().map((r) => { const { on, ...s } = r; return s; }); if (!rows.length) return; $("#sweep-run").disabled = true;
-    try { const res = await api("POST", "/api/sim/runs", { name: sweepName, kind: "sweep", goal: $("#sweep-goal").textContent.replace(/^Goal:\s*/, "").split("\n")[0].slice(0, 300), rows }); dirty = false; dlg.close(); $("#run-name").value = ""; syncRunButton();
+    try { const res = await api("POST", "/api/mir/runs", { name: sweepName, kind: "sweep", goal: $("#sweep-goal").textContent.replace(/^Goal:\s*/, "").split("\n")[0].slice(0, 300), rows }); dirty = false; dlg.close(); $("#run-name").value = ""; syncRunButton();
       const sw = res.made.find((m) => m.kind === "sweep"); await settle(sw); }
     catch (e) { toast(e.message); $("#sweep-run").disabled = false; } };
 
@@ -552,10 +552,10 @@
     $$("input", bar).forEach((i) => { i.onchange = () => { const v = parseFloat(i.value); if (isFinite(v) && v >= 0) S.targets[i.dataset.k] = v; try { localStorage.setItem("mir-kpi", JSON.stringify(S.targets)); } catch {} loadKpi(); }; });
     renderKres();
   }
-  async function loadKpi() { try { S.kpiTable = await api("POST", "/api/sim/kpi", { targets: S.targets }); } catch { S.kpiTable = null; } checkSetup(); }
+  async function loadKpi() { try { S.kpiTable = await api("POST", "/api/mir/kpi", { targets: S.targets }); } catch { S.kpiTable = null; } checkSetup(); }
   let checkSeq = 0;
   async function checkSetup() { if (!S.lib) return; const seq = ++checkSeq;
-    try { const c = await api("POST", "/api/sim/validate", { edits: setupEdits(S.setup), targets: S.targets }); if (seq === checkSeq) { S.check = c; renderKres(); } } catch { /* the bar keeps the last check */ } }
+    try { const c = await api("POST", "/api/mir/validate", { edits: setupEdits(S.setup), targets: S.targets }); if (seq === checkSeq) { S.check = c; renderKres(); } } catch { /* the bar keeps the last check */ } }
   function renderKres() {
     const box = $("#kres"); if (!box) return;
     if (S.view.kind === "run") { const r = runOf(S.view.id), lr = r && runLib(r), k = lr && kpiOfRun(lr.id);
@@ -603,7 +603,7 @@
   async function ask(question) {
     if (!question || S.busy) return; S.busy = true; $("#chat-send").disabled = true; $("#chat-q").value = ""; autosize(); lastQuestion = question;
     const ctx = context(); $(".chat-empty")?.remove(); addMsg("user", question, ctx);
-    api("POST", "/api/sim/conversation", { role: "user", text: question, context: ctx }).catch(() => {});
+    api("POST", "/api/mir/conversation", { role: "user", text: question, context: ctx }).catch(() => {});
     const el = addMsg("assistant", `<div class="alab">A<span class="m" data-meta>searching…</span></div><div class="status"><span class="spin"></span>Thinking…</div>`);
     const body = $(".status", el), meta = $("[data-meta]", el); let text = "", sources = [], pending = false, charts = 0, cards = [];
     const paint = () => { pending = false; let b = $(".body", el); if (!b) { body.remove(); b = document.createElement("div"); b.className = "body"; el.insertBefore(b, $(".cards", el)); } b.innerHTML = renderMd(text); $("#msgs").scrollTop = 1e9; };
@@ -628,7 +628,7 @@
       meta.textContent = `${cited.length}/${sources.length} sources cited${charts ? ` · ${charts} chart${charts > 1 ? "s" : ""} (open the Ask page to see them)` : ""}`;
       wireCites(el, sources);
       if (cards.length) el.append($(".cards", el));   // cards after the sources row
-      api("POST", "/api/sim/conversation", { role: "assistant", text: text || "(proposed runs)", context: ctx, cards }).catch(() => {});
+      api("POST", "/api/mir/conversation", { role: "assistant", text: text || "(proposed runs)", context: ctx, cards }).catch(() => {});
       S.store.conversation = [...(S.store.conversation || []), { role: "user", text: question, context: ctx }, { role: "assistant", text, context: ctx, sources, cards }];
     } catch (e) { body.remove(); el.insertAdjacentHTML("beforeend", `<div class="error">Request failed: ${esc(e.message)} <button class="sbtn" type="button" data-retry>Retry</button></div>`); $("[data-retry]", el).onclick = () => { el.remove(); ask(question); }; }
     finally { S.busy = false; $("#chat-send").disabled = false; $("#chat-q").focus(); }
@@ -650,7 +650,7 @@
 
   // ---------------------------------------------------------------- init
   async function init() {
-    try { [S.lib, S.store, S.inputs] = await Promise.all([api("GET", "/api/sim/library"), api("GET", "/api/sim/store"), api("GET", "/api/sim/inputs").catch(() => null)]);
+    try { [S.lib, S.store, S.inputs] = await Promise.all([api("GET", "/api/mir/library"), api("GET", "/api/mir/store"), api("GET", "/api/mir/inputs").catch(() => null)]);
       if (S.inputs && S.setup.start_s == null) S.setup.start_s = (inp("start_s") || {}).default ?? 30; }
     catch (e) { $("#dev").innerHTML = `<div class="empty-note">Could not load the run library: ${esc(e.message)}</div>`; return; }
     renderKpiBar(); renderDevices(); syncRunButton(); renderRuns(); renderRail(); renderConversation(); syncContext(); renderSeriesMenu(); loadKpi(); pollJobs();

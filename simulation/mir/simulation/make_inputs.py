@@ -331,7 +331,7 @@ def write_fds(path, scenario, C, V, P):
     if E.get("goal_a"):
         fb = next(p for p in E["probes"] if p["id"] == "flame_base")
         L.append("&DEVC ID='flame_base_velocity', QUANTITY='VELOCITY', XYZ=%.2f,%.2f,%.2f /  jet speed at the flame, m/s" % tuple(fb["xyz"]))
-    for s in C["outputs"]["slices"]:
+    for s in (C["outputs"]["slices"] if C["outputs"].get("write_slices", True) else []):
         for qty in ("TEMPERATURE", "VISIBILITY", "VELOCITY"):
             L.append(f"&SLCF PB{s['axis'].upper()}={s['at']}, QUANTITY='{qty}'"
                      + (", VECTOR=.TRUE." if qty == "VELOCITY" else "") + " /")

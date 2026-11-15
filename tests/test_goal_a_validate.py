@@ -1,10 +1,10 @@
-"""HTTP tests for the Goal A validation endpoints (POST /api/sim/validate, /api/sim/kpi) and the propose_setup_runs tool.
+"""HTTP tests for the Goal A validation endpoints (POST /api/mir/validate, /api/mir/kpi) and the propose_setup_runs tool.
 A fixture run library stands in for the real one; the geometry grid and scene.json presets are the real ones."""
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from rag import goal_a, sim_routes
+from rag import goal_a, mir_routes
 
 BASE = {"id": "baseline", "stage": "extinguisher case", "timing": "none",
         "setup": {"spot": None, "agent": None, "flow": None, "fan": True, "fire": 20},
@@ -23,14 +23,14 @@ LIB = {"source": "fixture", "runs": [BASE, GA, BURST, FANOFF], "levels": {}, "no
 
 @pytest.fixture()
 def client(monkeypatch):
-    monkeypatch.setattr(sim_routes, "library", lambda: LIB)
+    monkeypatch.setattr(mir_routes, "library", lambda: LIB)
     app = FastAPI()
-    app.include_router(sim_routes.router)
+    app.include_router(mir_routes.router)
     return TestClient(app)
 
 
 def validate(client, edits, **kw):
-    r = client.post("/api/sim/validate", json={"edits": edits, **kw})
+    r = client.post("/api/mir/validate", json={"edits": edits, **kw})
     assert r.status_code == 200
     return r.json()
 
@@ -73,7 +73,7 @@ def test_xyz_in_air(client):
     g = j["geometry"]
     assert g["checked"] and g["in_air"] and "snapped_from" not in g
     assert g["xyz"] == [2.9, -0.3, -0.95]
-    assert g["nearest_spot"][0] in sim_routes._presets()
+    assert g["nearest_spot"][0] in mir_routes._presets()
     assert j["setup"]["nozzle"] == {"spot": None, "xyz": [2.9, -0.3, -0.95], "aim": "+y"}
     assert j["card_library"] == "new FDS run" and j["fds_minutes"]
     assert j["apply"]["nozzle"]["xyz"] == [2.9, -0.3, -0.95]
@@ -153,7 +153,7 @@ def test_custom_targets(client):
 
 
 def test_kpi_endpoint(client):
-    j = client.post("/api/sim/kpi", json={}).json()
+    j = client.post("/api/mir/kpi", json={}).json()
     assert j["baseline"] == {"run": "baseline", "hrr_kw": 20.0}
     assert j["targets"] == goal_a.DEFAULT_TARGETS
     rows = {r["id"]: r for r in j["runs"]}
@@ -164,7 +164,7 @@ def test_kpi_endpoint(client):
     assert rows["ga_P5_CO2_q20"]["kpi"]["all_pass"] is True
     assert rows["baseline"]["kpi"]["hrr_vs_baseline"]["pass"] is False
     assert rows["old_P4_CO2_q20"]["timing"].startswith("burst")
-    j2 = client.post("/api/sim/kpi", json={"targets": {"knockdown_pct": 40}}).json()
+    j2 = client.post("/api/mir/kpi", json={"targets": {"knockdown_pct": 40}}).json()
     assert j2["targets"]["knockdown_pct"] == 40.0
     assert {r["id"]: r for r in j2["runs"]}["ga_P5_CO2_q20"]["kpi"]["hrr_vs_baseline"]["pass"] is False
 
@@ -184,7 +184,7 @@ def test_recorded_cards_accepted(client, edits):
 
 
 def test_run_tool_propose_setup_runs(client):
-    ctx = sim_routes.goal_a_ctx(None, lib=LIB)
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
     cards = [{"name": "P5 CO2", "why": "w", "edits": {"nozzle": P5, "agent": "CO2", "flow_l_s": 20}},
              {"name": "bad", "why": "w", "edits": {"nozzle": P5, "agent": "Xe", "flow_l_s": 20}},
              {"name": "base", "why": "w", "edits": {"mode": "none"}}]
@@ -216,7 +216,7 @@ def test_schema_inputs_numeric_flow_new_agents_start(client):
 
 def test_inputs_endpoint_and_tool_schema_from_conditions(client):
     from rag import goal_a
-    j = client.get("/api/sim/inputs").json()
+    j = client.get("/api/mir/inputs").json()
     keys = [i["key"] for i in j["inputs"]]
     assert {"mode", "nozzle.spot", "nozzle.xyz", "nozzle.aim", "agent", "flow_l_s", "start_s"} <= set(keys)
     assert {"CO2", "N2", "He", "Ar"} <= set(j["agents"])

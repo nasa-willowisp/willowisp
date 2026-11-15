@@ -68,6 +68,9 @@ p { margin: 0 0 10px; }
 .flowbox select, .flowbox input[type=range] { width: 100%; }
 .flowbox select { font: 12px var(--f-body); background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 3px; }
 .flowbox .row { margin-top: 0; align-items: center; }
+.playbar { display: flex; align-items: center; gap: 8px; }
+.playbar input[type=range] { flex: 1; min-width: 0; width: auto; }
+.playbar .num { min-width: 5.5em; text-align: right; }
 .legend { position: absolute; left: 12px; bottom: max(12px, env(safe-area-inset-bottom, 0px)); font: 11.5px var(--f-mono); color: var(--muted);
   background: color-mix(in srgb, var(--panel) 85%, transparent); border-radius: 4px; padding: 6px 8px; }
 .btn { font: 500 12px var(--f-body); border: 1px solid var(--rule); background: var(--panel); color: var(--ink); border-radius: 4px; padding: 4px 8px; cursor: pointer; }
@@ -108,6 +111,53 @@ p { margin: 0 0 10px; }
   aside { grid-row: 2; border-right: 0; border-top: 1px solid var(--rule); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   .hud { max-width: 190px; font-size: 12px; }
 }
+.ptag { position: absolute; z-index: 1; pointer-events: auto; cursor: pointer; font: 500 11px var(--f-mono); color: var(--ink);
+  background: color-mix(in srgb, var(--panel) 80%, transparent); border: 1px solid var(--rule); padding: 0 5px; border-radius: 3px; line-height: 16px;
+  white-space: nowrap; transform: translate(-50%, -130%); }
+.ptag[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.ptag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* HUD controls in the style of the sim screens' field map (rag/static/sim_fields.js): a quantity select, pill chips that
+   are dark when on (Cutaway, Labels), an icon button for Reset view, and ▶ / ❚❚ for play */
+.qsel { font: 400 12px var(--f-body); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
+.chip { font: 500 11px/1.5 var(--f-mono); padding: 1px 7px; border: 1px solid var(--rule); border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); }
+.chip:hover { border-color: var(--muted); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.iconbtn { width: 24px; height: 21px; padding: 0; display: inline-grid; place-items: center; border: 1px solid var(--rule); border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); font: 14px/1 var(--f-body); cursor: pointer; }
+.iconbtn:hover, .qsel:hover { border-color: var(--muted); }
+.chip:focus-visible, .iconbtn:focus-visible, .qsel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hud .row.ctl { gap: 3px; align-items: center; justify-content: flex-end; }
+.playbtn { min-width: 34px; font: 12px/1 var(--f-body); }
+/* embed=1: the site's dark colours, 3D view only (side panel collapsed by CSS: the extinguisher model needs its DOM) */
+html.embed:root { --bg: #0b0c10; --canvas: #0b0c10; --panel: #111319; --rule: #20232c; --ink: #eceef2; --muted: #868a96; --accent: #ff9a4d; color-scheme: dark; }
+/* embed with a light bg= (the sim screens): dark ink on light panels, the plan's light palette */
+html.embed.light:root { --panel: #ffffff; --rule: #c9d2d8; --ink: #18222b; --muted: #5a6873; --accent: #c8501e; color-scheme: light; }
+html.embed.light .hud { background: none; border: 0; padding: 0; }   /* the buttons alone, no box around them */
+html.embed .wrap { grid-template-columns: 1fr; grid-template-rows: 100%; height: 100%; }
+html.embed main { grid-row: 1; height: 100%; }
+html.embed aside, html.embed .sidetoggle, html.embed #toggles, html.embed #fsc, html.embed #ftog, html.embed #fmsg,
+html.embed .flowbox .fh, html.embed #hint, html.embed #detail-credit br, html.embed #flowbox[hidden] { display: none !important; }
+html.embed .hud { z-index: 2; }
+/* embed: Play, slider and time sit along the bottom edge of the 3D pane (ui-contract), the HUD keeps the quantity select, Cutaway, Labels, Reset view */
+html.embed .playbar { position: absolute; z-index: 2; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: max(12px, env(safe-area-inset-bottom, 0px)); padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent); }
+html.embed .playbar[hidden] { display: none !important; }
+html.embed .flowbox { border-top: 0; margin: 0 0 8px; padding-top: 0; }
+html.embed .legend { display: none; }
+html.embed .legend:has(#detail-credit:not([hidden])) { display: block; }
+/* embed: the quantity select and the Cutaway / Labels / Reset view controls in one row at the top left, like the field map's
+   bar beside the 3D pane on the sim screens */
+html.embed .hud { left: max(12px, env(safe-area-inset-left, 0px)); right: auto; max-width: calc(100% - 24px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+html.embed .hud .flowbox { margin: 0; }
+html.embed .hud .row.ctl { margin-top: 0; justify-content: flex-start; }
+/* embed: the CC-BY credit is a plain centred line along the bottom, just above the play bar when one shows */
+html.embed .legend { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 2;
+  text-align: center; background: none; border: 0; padding: 0; pointer-events: none; }
+html.embed .legend a { pointer-events: auto; }
+html.embed main:has(.playbar:not([hidden])) .legend { bottom: calc(max(12px, env(safe-area-inset-bottom, 0px)) + 46px); }
 </style>
 
 <div class="wrap">
@@ -135,17 +185,21 @@ p { margin: 0 0 10px; }
       <div class="flowbox" id="flowbox">
         <div class="fh">3D results</div>
         <select id="fsc" aria-label="Scenario for 3D results"></select>
-        <div class="row"><button class="btn" id="fplay" type="button">Play</button><span class="num" id="ftime">–</span></div>
-        <input type="range" id="fslider" min="0" max="0" value="0" aria-label="Time">
+        <div class="playbar" id="playbar">
+          <button class="btn playbtn" id="fplay" type="button" aria-label="Play" title="Play">&#9654;</button>
+          <input type="range" id="fslider" min="0" max="0" value="0" aria-label="Time">
+          <span class="num" id="ftime">–</span>
+        </div>
         <div class="toggles" id="ftog"></div>
         <div class="src" id="fmsg"></div>
       </div>
-      <div class="row">
-        <button class="btn" id="cut" type="button">Cutaway: on</button>
-        <button class="btn" id="home" type="button">Reset view</button>
+      <div class="row ctl">
+        <button class="chip" id="cut" type="button" aria-pressed="true" title="Cut away the near half of the hulls">Cutaway</button>
+        <button class="chip" id="lbl" type="button" aria-pressed="true" title="Show or hide the text labels and nozzle tags (L)">Labels</button>
+        <button class="iconbtn" id="home" type="button" aria-label="Reset view" title="Reset view">&#10226;</button>
       </div>
     </div>
-    <div class="legend">drag to orbit · scroll to zoom · 1 grid = 1 m<span id="detail-credit" hidden><br>Soyuz descent-module detail (display only): <a href="https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4" target="_blank" rel="noopener">Ulysse Cambier, Sketchfab</a>, CC-BY 4.0</span></div>
+    <div class="legend"><span id="hint">drag to orbit · scroll to zoom · 1 grid = 1 m</span><span id="detail-credit" hidden><br>Soyuz descent-module detail (display only): <a href="https://sketchfab.com/3d-models/interior-of-a-soyuz-capsule-descent-module-63255122c44442a4ae614df56d53dce4" target="_blank" rel="noopener">Ulysse Cambier, Sketchfab</a>, CC-BY 4.0</span></div>
   </main>
 </div>
 
@@ -162,6 +216,19 @@ const SCENE = JSON.parse(document.getElementById('scene-data').textContent);
 const PAR = JSON.parse(document.getElementById('param-data').textContent);
 const CON = JSON.parse(document.getElementById('cond-data').textContent);
 const REP = JSON.parse(document.getElementById('report-data').textContent);
+// URL params (embed=1, scenario=<id>, q=temp|smoke|both) and whether we sit in a frame
+const URLP = new URLSearchParams(location.search);
+const EMBED = URLP.get('embed') === '1';
+const FRAMED = window.parent !== window;
+const ID_RE = /^[A-Za-z0-9_.+-]{1,128}$/;
+if (EMBED) { document.documentElement.classList.add('embed'); document.documentElement.dataset.theme = 'dark'; }
+// bg=<hex> (embed only): the 3D pane's background, default the site dark; a light one switches labels and HUD to dark ink
+const BG = EMBED && /^#?([0-9a-f]{6})$/i.exec(URLP.get('bg') || '');
+if (BG) {
+  const rs = document.documentElement.style, [r, g, b] = [0, 2, 4].map(i => parseInt(BG[1].slice(i, i + 2), 16));
+  rs.setProperty('--bg', '#' + BG[1]); rs.setProperty('--canvas', '#' + BG[1]);
+  if (0.2126 * r + 0.7152 * g + 0.0722 * b > 150) { document.documentElement.classList.add('light'); document.documentElement.dataset.theme = 'light'; }
+}
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const tag = t => `<span class="tag ${t}">${t[0]}${t.slice(1,3).toLowerCase()}</span>`;
@@ -489,7 +556,7 @@ function label(text, pos, cls) {
 label('TGK candle', jetO.clone(), bc);
 // extinguisher preset positions (display markers)
 const extMarks = new THREE.Group(); scene.add(extMarks);
-const extSph = {};
+const extSph = {}, extTag = {}, extHits = [];
 if (PAR.extinguisher && PAR.extinguisher.presets) {
   const actId = CON.extinguisher && CON.extinguisher.position;
   const C = [mm(P.tgk_x.value), sgn * mm(P.eq_side_d.value - P.tgk_box_out.value), mm(P.tgk_z.value)];
@@ -505,7 +572,14 @@ if (PAR.extinguisher && PAR.extinguisher.presets) {
     const sph = new THREE.Mesh(new THREE.SphereGeometry(act ? 0.09 : 0.06, 16, 12), new THREE.MeshBasicMaterial({ color: '#e8590c' }));
     sph.position.copy(p3); extMarks.add(sph); extSph[id] = sph;
     extMarks.add(new THREE.ArrowHelper(W(...dir).normalize(), p3, 0.4, 0xe8590c, 0.1, 0.06));
-    label(act ? id + ' (active)' : id, W(pos[0], pos[1], pos[2] + 0.14), extMarks);
+    if (!EMBED) { label(act ? id + ' (active)' : id, W(pos[0], pos[1], pos[2] + 0.14), extMarks); return; }
+    // embed: a larger invisible hit sphere and a tag button, both pick the preset
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.copy(p3); hit.userData.preset = id; extMarks.add(hit); extHits.push(hit);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ptag'; b.textContent = id;
+    b.setAttribute('aria-label', 'Extinguisher nozzle ' + id); b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => pickPreset(id));
+    el.parentElement.appendChild(b); labels.push({ d: b, pos: W(pos[0], pos[1], pos[2] + 0.14), grp: extMarks }); extTag[id] = b;
   });
 }
 
@@ -606,6 +680,7 @@ const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5
   wire.visible = false; scene.add(wire);
 
   const same = (a, b) => a && a.aim === b.aim && a.uvw.every((x, n) => Math.abs(x - b.uvw[n]) < 1e-6);
+  let extOn = !EMBED;   // embed: off (no marker, cell box, display mesh or marked preset) until highlight/setPosition
   function render(skip) {
     const [u, v, w] = st.uvw;
     $('ext-preset').value = st.preset; $('ext-aim').value = st.aim;
@@ -617,7 +692,8 @@ const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5
     const r = evaluate(st.uvw, st.aim);
     marker.position.copy(W(...r.pos));
     marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), W(...[0, 1, 2].map(n => n === r.ax[0] ? r.ax[1] : 0)).normalize());
-    if (r.cell) {
+    marker.visible = extOn;
+    if (r.cell && extOn) {
       wire.visible = true; wire.material.color.set(r.ok ? '#2f9e5a' : '#d63939');
       wire.position.copy(W(r.lo[0] + dxc / 2, r.lo[1] + dxc / 2, r.lo[2] + dxc / 2));
     } else wire.visible = false;
@@ -631,8 +707,12 @@ const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5
       ? `"position": "${st.preset}"`
       : `"position": {"name": "custom", "uvw": [${uvwTxt}], "aim": "${st.aim}"}`;
     $('ext-cmd').value = `python build.py --scenario none --ext-uvw=${uvwTxt.replace(/ /g, '')} --aim=${st.aim}`;
-    ids.forEach(id => { const s = extSph[id]; if (!s) return; const sel = id === st.preset; s.scale.setScalar(sel ? 1.8 : 1); s.material.color.set(sel ? '#2b8a3e' : '#e8590c'); });
-    if (meshes.EXTINGUISHER) meshes.EXTINGUISHER.visible = same(activeSt, st);
+    ids.forEach(id => {
+      const sel = extOn && id === st.preset, s = extSph[id];
+      if (s) { s.scale.setScalar(sel ? 1.8 : 1); s.material.color.set(sel ? '#2b8a3e' : '#e8590c'); }
+      if (extTag[id]) extTag[id].setAttribute('aria-pressed', String(sel));
+    });
+    if (meshes.EXTINGUISHER) meshes.EXTINGUISHER.visible = extOn && same(activeSt, st);
   }
   function setAxis(n, x, skip) {
     if (!isFinite(x)) return;
@@ -658,9 +738,33 @@ const roundEven = x => { const r = Math.round(x); return Math.abs(x % 1) === 0.5
       try { navigator.clipboard.writeText(ta.value).then(() => flash('Copied'), fallback); } catch (e) { fallback(); }
     });
   });
-  window.__ext = { evaluate, state: st, set: (uvw, aim) => { st.uvw = uvw.slice(); st.aim = aim; st.preset = 'custom'; render(); } };
+  window.__ext = { evaluate, state: st, set: (uvw, aim) => { st.uvw = uvw.slice(); st.aim = aim; st.preset = 'custom'; render(); },
+    preset: id => { if (!Object.prototype.hasOwnProperty.call(EXTP.presets, id)) return; st.preset = id; Object.assign(st, presetState(id)); st.uvw = st.uvw.slice(); render(); },
+    match: () => ids.find(id => same(presetState(id), st)) || null,
+    off: () => { extOn = false; render(); }, on: () => { extOn = true; render(); } };
   render();
 })();
+function pickPreset(id) { if (window.__ext) { window.__ext.on(); window.__ext.preset(id); } post({ type: 'mir:pick', position: id }); }
+if (EMBED) {
+  // click (not drag) on a preset sphere in the 3D view
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  const presetAt = e => {
+    if (!extMarks.visible || !extHits.length) return null;
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const h = ray.intersectObjects(extHits, false)[0];
+    return h ? h.object.userData.preset : null;
+  };
+  let downAt = null;
+  renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointerup', e => {
+    const d = downAt; downAt = null;
+    if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;
+    const id = presetAt(e); if (id) pickPreset(id);
+  });
+  renderer.domElement.addEventListener('pointermove', e => { if (e.buttons) return; renderer.domElement.style.cursor = presetAt(e) ? 'pointer' : ''; });
+}
 label('vent duct', W(mm(P.fan_x.value), 0, fanZ + 0.15), bc);
 label('OPEN → core module', W(xOpen, 0, rOpen), bc);
 if (VZ) label('Vozdukh grills', W((VZ.intake_xz_m[0] + VZ.return_xz_m[0]) / 2, sideY(VZ.side), VZ.intake_xz_m[1] - 0.2), bc);
@@ -720,9 +824,25 @@ TOG.forEach(([name, what, col, on], i) => {
 if (GYROS.length) setGyroView(true);
 document.getElementById('cut').addEventListener('click', e => {
   cutaway = !cutaway; clip.constant = cutaway ? 0.0 : 100;
-  e.target.textContent = 'Cutaway: ' + (cutaway ? 'on' : 'off');
+  e.currentTarget.setAttribute('aria-pressed', String(cutaway));
 });
 document.getElementById('home').addEventListener('click', home);
+// labels on/off (vent duct, TGK candle, module names, nozzle tags). One setting for every viewer on the site
+// (localStorage "kv1-labels"): Main's setup view and a run's workbench view follow each other, also live (storage event).
+const lblBtn = document.getElementById('lbl');
+let labelsOn = true;
+try { labelsOn = localStorage.getItem('kv1-labels') !== '0'; } catch (e) {}
+function setLabels(on, keep) {
+  labelsOn = !!on;
+  lblBtn.setAttribute('aria-pressed', String(labelsOn));
+  if (keep !== false) try { localStorage.setItem('kv1-labels', labelsOn ? '1' : '0'); } catch (e) {}
+}
+setLabels(labelsOn, false);
+lblBtn.addEventListener('click', () => setLabels(!labelsOn));
+window.addEventListener('storage', e => { if (e.key === 'kv1-labels') setLabels(e.newValue !== '0', false); });
+window.addEventListener('keydown', e => {
+  if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) setLabels(!labelsOn);
+});
 // collapsible side panel, remembered per viewer
 const wrapEl = document.querySelector('.wrap'), sideBtn = document.getElementById('sidetoggle');
 function setSide(open) {
@@ -732,7 +852,7 @@ function setSide(open) {
   try { localStorage.setItem('kv1-side', open ? '1' : '0'); } catch (e) {}
 }
 sideBtn.addEventListener('click', () => setSide(wrapEl.classList.contains('collapsed')));
-try { if (localStorage.getItem('kv1-side') === '0') setSide(false); } catch (e) {}
+if (!EMBED) try { if (localStorage.getItem('kv1-side') === '0') setSide(false); } catch (e) {}
 
 // tabs
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
@@ -762,7 +882,7 @@ function drawFrame(t) {
   renderer.render(scene, camera);
   const w = el.clientWidth, h = el.clientHeight;
   labels.forEach(l => {
-    const vis = !l.grp || l.grp.visible;
+    const vis = labelsOn && (!l.grp || l.grp.visible);
     v3.copy(l.pos).project(camera);
     l.d.style.display = vis && v3.z < 1 ? 'block' : 'none';
     l.d.style.left = ((v3.x + 1) / 2 * w) + 'px'; l.d.style.top = ((1 - v3.y) / 2 * h) + 'px';
@@ -771,7 +891,7 @@ function drawFrame(t) {
 requestAnimationFrame(frame);
 
 /* ---------- 3D flow results (FDS Plot3D, fetched per scenario) ---------- */
-const FLOW = { data: null, frame: 0, playing: false, meshes: {}, cache: {}, last: 0 };
+const FLOW = { data: null, id: null, frame: 0, playing: false, meshes: {}, cache: {}, last: 0 };
 const ISO_STYLE = {
   smoke_dense: { label: 'Dense smoke (visibility < 3 m)', color: '#3b3f44', opacity: 0.62, on: true },
   smoke_haze:  { label: 'Haze (visibility < 10 m)', color: '#9aa3a8', opacity: 0.16, on: true },
@@ -788,37 +908,171 @@ Object.entries(ISO_STYLE).forEach(([k, st], i) => {
   lab.querySelector('input').addEventListener('change', e => { st.on = e.target.checked; showFrame(FLOW.frame); });
 });
 const SC_NAMES = { baseline: 'Baseline (20 kW, 5 min, fan on)', fan_off: 'Fan off', short_90s: '90 s burn', long_14min: '14 min burn', hrr_40kw: '40 kW', dm_hatch_closed: 'Soyuz descent hatch closed', baseline_supp: 'Extinction model on (control)', ext_P7_supp: 'Extinguisher P7, extinction on' };
+const flowbox = document.getElementById('flowbox'), fplay = document.getElementById('fplay');
+const playbar = document.getElementById('playbar');
+if (EMBED) document.querySelector('main').appendChild(playbar);   // along the bottom edge, not in the HUD
+// the run's 3D result controls (quantity switch, and in embed the playback bar) show only while a result is loaded
+function showFlow(on) { if (EMBED) { flowbox.hidden = !on; playbar.hidden = !on; } }
+showFlow(false);
+// q=temp|smoke|both (URL or mir:setQuantity) drives the iso layers; tracers are left alone
+const Q_ISOS = { temp: ['warm_60c', 'hot_200c'], smoke: ['smoke_dense', 'smoke_haze'] };
+// embed: the quantity is a select, like the field map's quantity next to it on the sim screens
+let QSEL = null;
+if (EMBED) {
+  QSEL = document.createElement('select'); QSEL.className = 'qsel'; QSEL.setAttribute('aria-label', 'Quantity');
+  [['temp', 'Temperature'], ['smoke', 'Smoke'], ['both', 'Temperature + smoke']].forEach(([q, t]) => {
+    const op = document.createElement('option'); op.value = q; op.textContent = t; QSEL.appendChild(op);
+  });
+  QSEL.addEventListener('change', () => setQuantity(QSEL.value));
+  flowbox.insertBefore(QSEL, document.getElementById('ftog'));
+}
+// play / pause as symbols (the label stays for screen readers)
+function setPlayIcon(playing) {
+  fplay.innerHTML = playing ? '&#10074;&#10074;' : '&#9654;';
+  fplay.setAttribute('aria-label', playing ? 'Pause' : 'Play'); fplay.title = playing ? 'Pause' : 'Play';
+}
+function setQuantity(q) {
+  if (!['temp', 'smoke', 'both'].includes(q)) return false;
+  const on = q === 'both' ? [...Q_ISOS.temp, ...Q_ISOS.smoke] : Q_ISOS[q];
+  Object.keys(ISO_STYLE).forEach((k, i) => {
+    if (k === 'tracers') return;
+    ISO_STYLE[k].on = on.includes(k);
+    const cb = document.getElementById('ft' + i); if (cb) cb.checked = ISO_STYLE[k].on;
+  });
+  if (QSEL) QSEL.value = q;
+  showFrame(FLOW.frame);
+  return true;
+}
+if (URLP.has('q')) setQuantity(URLP.get('q'));
+const FLOW_IDS = [];
+let indexDone = false, loadToken = 0, pendingScenario;   // undefined: no setScenario before the index loaded
 async function loadIndex() {
   try {
-    const idx = await (await fetch('flow/index.json')).json();
+    const r = await fetch('flow/index.json');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const idx = await r.json();
+    if (!idx || typeof idx !== 'object' || Array.isArray(idx)) throw new Error('bad index');
     // every scenario that has 3D data: known ones in the usual order, then any others
-    const names = [...SC_ORDER.filter(k => idx[k]), ...Object.keys(idx).filter(k => !SC_ORDER.includes(k))];
-    if (!names.length) throw new Error('empty');
-    fsc.innerHTML = names.map(k => `<option value="${k}">${SC_NAMES[k] || k}</option>`).join('');
+    const keys = Object.keys(idx).filter(k => ID_RE.test(k) && idx[k]);
+    FLOW_IDS.push(...SC_ORDER.filter(k => keys.includes(k)), ...keys.filter(k => !SC_ORDER.includes(k)));
+  } catch (e) { /* shown below as "no 3D results" */ }
+  indexDone = true;
+  if (FLOW_IDS.length) {
+    fsc.innerHTML = FLOW_IDS.map(k => `<option value="${esc(k)}">${esc(SC_NAMES[k] || k)}</option>`).join('');
     fsc.addEventListener('change', () => loadScenario(fsc.value));
-    loadScenario(names[0]);
-  } catch (e) { fmsg.textContent = '3D results are not in this version yet.'; document.getElementById('fplay').disabled = true; }
+  } else { fmsg.textContent = '3D results are not in this version yet.'; fplay.disabled = true; }
+  const urlSc = URLP.get('scenario');
+  if (EMBED) {
+    const want = pendingScenario !== undefined ? pendingScenario : (urlSc && ID_RE.test(urlSc) ? urlSc : null);
+    if (want) applyScenario(want);
+  } else if (FLOW_IDS.length) {
+    const want = urlSc && FLOW_IDS.includes(urlSc) ? urlSc : FLOW_IDS[0];
+    fsc.value = want; loadScenario(want);
+  }
+  post({ type: 'mir:ready', scenarios: FLOW_IDS.slice(), positions: Object.keys((PAR.extinguisher || {}).presets || {}) });
+}
+// time asked for by the parent: kept until a run is loaded, then shown (the nearest snapshot; never echoed back)
+let wantT = null;
+function applyTime() {
+  if (wantT === null || !FLOW.data) return;
+  const fr = FLOW.data.H.frames; let best = 0;
+  fr.forEach((f, i) => { if (Math.abs(f.t - wantT) < Math.abs(fr[best].t - wantT)) best = i; });
+  showFrame(best);
+}
+function applyScenario(id) {
+  if (id && FLOW_IDS.includes(id)) { fsc.value = id; loadScenario(id); } else clearFlow();
+}
+function clearFlow() {
+  ++loadToken;   // a load still in flight must not land after this
+  FLOW.playing = false; setPlayIcon(false);
+  Object.values(FLOW.meshes).forEach(m => { flowGroup.remove(m); m.geometry.dispose(); });
+  FLOW.meshes = {}; FLOW.cache = {}; FLOW.data = null;
+  trail.visible = false;
+  document.getElementById('ftime').textContent = '–';
+  FLOW.frame = 0; FLOW.id = null; fsl.value = 0;   // the next run starts from t = 0
+  showFlow(false);
 }
 async function loadScenario(name) {
-  fmsg.textContent = 'Loading ' + (SC_NAMES[name] || name) + '…';
-  const b64 = await (await fetch(`flow/flow_${name}.b64.txt`)).text();
-  const bin = atob(b64.trim()), bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const buf = bytes.buffer;
-  const hl = new DataView(buf).getUint32(0, true);
-  const H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
-  const base = 4 + hl;
-  const gas = new Uint32Array(buf, base + H.gas_nodes.off, H.gas_nodes.n);
-  const [nx, ny, nz] = H.nodes;
-  const mask = new Uint8Array(nx * ny * nz); gas.forEach(g => mask[g] = 1);
+  const token = ++loadToken, label = SC_NAMES[name] || name;
+  fmsg.textContent = 'Loading ' + label + '…';
+  let data;
+  try {
+    const r = await fetch(`flow/flow_${encodeURIComponent(name)}.b64.txt`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const b64 = await r.text();
+    if (token !== loadToken) return;   // a newer request won meanwhile
+    const bin = atob(b64.trim()), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const buf = bytes.buffer;
+    const hl = new DataView(buf).getUint32(0, true);
+    const H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
+    const base = 4 + hl;
+    const gas = new Uint32Array(buf, base + H.gas_nodes.off, H.gas_nodes.n);
+    const [nx, ny, nz] = H.nodes;
+    if (!H.frames || !H.frames.length) throw new Error('no frames');
+    const mask = new Uint8Array(nx * ny * nz); gas.forEach(g => mask[g] = 1);
+    data = { H, buf, base, gas, mask, vel: new Float32Array(nx * ny * nz * 3) };
+  } catch (e) {
+    if (token !== loadToken) return;
+    clearFlow();
+    fmsg.textContent = 'Could not load ' + label + '.';
+    post({ type: 'mir:loaded', id: name, frames: 0, error: String((e && e.message) || e).slice(0, 120) });
+    return;
+  }
+  if (token !== loadToken) return;
   Object.values(FLOW.meshes).forEach(m => { flowGroup.remove(m); m.geometry.dispose(); });
   FLOW.meshes = {}; FLOW.cache = {};
-  FLOW.data = { H, buf, base, gas, mask, vel: new Float32Array(nx * ny * nz * 3) };
+  FLOW.data = data;
+  if (FLOW.id !== name) { FLOW.frame = 0; FLOW.playing = false; setPlayIcon(false); }   // a different run: back to t = 0
+  FLOW.id = name;
+  const H = data.H;
   fsl.max = H.frames.length - 1;
   initTracers();
   showFrame(Math.min(FLOW.frame, H.frames.length - 1));
+  applyTime();
+  showFlow(true);
   fmsg.textContent = `${H.frames.length} snapshots, every ${H.frames[1] ? Math.round(H.frames[1].t - H.frames[0].t) : 0} s. Ignition at 30 s.`;
+  post({ type: 'mir:loaded', id: name, frames: H.frames.length });
 }
+
+/* ---------- postMessage API (embed=1 only; parent page <-> this viewer in an iframe) ----------
+   parent -> viewer: mir:setScenario {id|null} | mir:highlight {position|null} | mir:setPosition {u, v, w, aim?} | mir:setQuantity {q}
+                     | mir:setTime {t} (seconds; shows the nearest snapshot, held until a run is loaded; no mir:time comes back)
+   viewer -> parent: mir:ready {scenarios, positions} | mir:loaded {id, frames, error?} | mir:pick {position}
+                     | mir:time {t} (seconds of the snapshot on screen, while playing or when the slider is moved by hand)
+   Both ways only with the viewer's own origin; incoming only from window.parent, a known type and valid fields. */
+function post(msg) { if (EMBED && FRAMED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} }
+const AIMS = ['auto', 'jet', '+x', '-x', '+y', '-y', '+z', '-z'];
+const ON_MSG = {
+  'mir:setScenario': d => {
+    if (d.id !== null && (typeof d.id !== 'string' || !ID_RE.test(d.id))) return;
+    if (!indexDone) { pendingScenario = d.id; return; }   // applied when the index has loaded (last wins)
+    applyScenario(d.id);
+  },
+  'mir:highlight': d => {
+    const X = window.__ext; if (!X) return;
+    if (d.position === null) X.off();
+    else if (typeof d.position === 'string' && Object.prototype.hasOwnProperty.call((PAR.extinguisher || {}).presets || {}, d.position)) { X.on(); X.preset(d.position); }
+  },
+  'mir:setPosition': d => {
+    const X = window.__ext; if (!X) return;
+    const n = [d.u, d.v, d.w];
+    if (!n.every(x => typeof x === 'number' && isFinite(x))) return;
+    const aim = d.aim === undefined ? 'auto' : d.aim;
+    if (!AIMS.includes(aim)) return;
+    const lim = [[-4, 3], [-0.4, 3], [-1, 1.8]], uvw = n.map((x, i) => Math.min(lim[i][1], Math.max(lim[i][0], x)));
+    X.on(); X.set(uvw, aim);
+    const id = X.match(); if (id) X.preset(id);
+  },
+  'mir:setQuantity': d => { if (typeof d.q === 'string') setQuantity(d.q); },
+  'mir:setTime': d => { if (typeof d.t === 'number' && isFinite(d.t)) { wantT = d.t; applyTime(); } },
+};
+if (EMBED) window.addEventListener('message', e => {
+  if (e.source !== window.parent || e.origin !== location.origin) return;
+  const d = e.data;
+  if (!d || typeof d !== 'object' || typeof d.type !== 'string' || !Object.prototype.hasOwnProperty.call(ON_MSG, d.type)) return;
+  ON_MSG[d.type](d);
+});
 function isoGeometry(fi, ii) {
   const key = fi + ':' + ii; if (FLOW.cache[key] !== undefined) return FLOW.cache[key];
   const { H, buf, base } = FLOW.data, iso = H.frames[fi].iso[ii];
@@ -835,9 +1089,10 @@ function isoGeometry(fi, ii) {
   g.computeVertexNormals();
   return (FLOW.cache[key] = g);
 }
-function showFrame(fi) {
+function showFrame(fi, emitTime) {
   if (!FLOW.data) return;
   const { H } = FLOW.data; FLOW.frame = fi; fsl.value = fi;
+  if (emitTime) { wantT = H.frames[fi].t; post({ type: 'mir:time', t: wantT }); }
   document.getElementById('ftime').textContent = `t = ${H.frames[fi].t.toFixed(0)} s`;
   H.isos.forEach((iso, ii) => {
     const st = ISO_STYLE[iso.name]; let m = FLOW.meshes[iso.name];
@@ -909,11 +1164,11 @@ function flowTick(now) {
   // whole run in about 20 s whatever the snapshot count (30 frames: 700 ms each; 120 frames: ~170 ms)
   const frameMs = FLOW.data ? Math.max(120, Math.min(700, 20000 / FLOW.data.H.frames.length)) : 700;
   if (FLOW.playing && FLOW.data && now - FLOW.last > frameMs) {
-    FLOW.last = now; showFrame((FLOW.frame + 1) % FLOW.data.H.frames.length);
+    FLOW.last = now; showFrame((FLOW.frame + 1) % FLOW.data.H.frames.length, true);
   }
 }
 requestAnimationFrame(flowTick);
-fsl.addEventListener('input', () => showFrame(+fsl.value));
-document.getElementById('fplay').addEventListener('click', e => { FLOW.playing = !FLOW.playing; e.target.textContent = FLOW.playing ? 'Pause' : 'Play'; });
+fsl.addEventListener('input', () => showFrame(+fsl.value, true));
+fplay.addEventListener('click', () => { FLOW.playing = !FLOW.playing; setPlayIcon(FLOW.playing); });
 loadIndex();
 </script>

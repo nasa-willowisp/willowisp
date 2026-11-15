@@ -1,12 +1,12 @@
 """FDS job runner for agent-suggested setups: the run library is a cache.
 
-    POST /api/sim/jobs           {edits, name?, targets?}  exact library match -> a done job (reused), else queue an FDS run
-    GET  /api/sim/jobs           newest first, with fds_available / fds path
-    GET  /api/sim/jobs/{id}
-    POST /api/sim/jobs/{id}/cancel
+    POST /api/mir/jobs           {edits, name?, targets?}  exact library match -> a done job (reused), else queue an FDS run
+    GET  /api/mir/jobs           newest first, with fds_available / fds path
+    GET  /api/mir/jobs/{id}
+    POST /api/mir/jobs/{id}/cancel
 
 Each job lives in data/sim/jobs/<id>/: job.json (status), case.fds, the FDS outputs, run.log and, once finished,
-result.json. Finished results are merged into the library by sim_routes.library() (job_runs()), so the same setup is
+result.json. Finished results are merged into the library by mir_routes.library() (job_runs()), so the same setup is
 an exact match the next time. Without an FDS binary a job is "blocked" with the case written, ready to run elsewhere.
 """
 import csv
@@ -144,8 +144,8 @@ def _write_case(job: dict) -> Path:
 
 def submit(edits: dict, name: str | None = None, targets: dict | None = None) -> dict:
     """Validate, then reuse an exact library run or queue an FDS run. Raises HTTPException(400) if refused."""
-    from . import sim_routes
-    c = sim_routes.goal_a_ctx(targets)
+    from . import mir_routes
+    c = mir_routes.goal_a_ctx(targets)
     v = goal_a.validate(edits, c["lib"], c["presets"], targets, c["check_point"], c["nearest_spot"], name)
     if not v.get("accepted"):
         raise HTTPException(400, v.get("reason") or "setup refused")
@@ -408,7 +408,7 @@ def compute_result(jid: str, setup: dict, d: Path, chid: str) -> dict:
 
 
 def job_runs() -> list[dict]:
-    """Finished job results as library runs (sim_routes.library() appends them)."""
+    """Finished job results as library runs (mir_routes.library() appends them)."""
     out = []
     for p in sorted(JOBS.glob("*/result.json")) if JOBS.is_dir() else []:
         try:
@@ -428,12 +428,12 @@ class JobReq(BaseModel):
     targets: dict | None = None
 
 
-@router.post("/api/sim/jobs")
+@router.post("/api/mir/jobs")
 def api_submit(req: JobReq):
     return submit(req.edits, req.name, req.targets)
 
 
-@router.get("/api/sim/jobs")
+@router.get("/api/mir/jobs")
 def api_list():
     fds = find_fds()
     return {"fds_available": bool(fds), "fds": fds,
@@ -441,7 +441,7 @@ def api_list():
             "jobs": all_jobs()}
 
 
-@router.get("/api/sim/jobs/{jid}")
+@router.get("/api/mir/jobs/{jid}")
 def api_get(jid: str):
     job = _read(jid) if re.fullmatch(r"[\w-]+", jid) else None
     if not job:
@@ -449,7 +449,7 @@ def api_get(jid: str):
     return job
 
 
-@router.post("/api/sim/jobs/{jid}/cancel")
+@router.post("/api/mir/jobs/{jid}/cancel")
 def api_cancel(jid: str):
     if not re.fullmatch(r"[\w-]+", jid):
         raise HTTPException(404, "no such job")

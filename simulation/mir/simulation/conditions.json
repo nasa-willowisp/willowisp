@@ -199,7 +199,9 @@
     "axis": "y",
     "at": 0.0
    }
-  ]
+  ],
+  "write_slices": false,
+  "write_slices_about": "SLCF output is read by no script here (probes.py uses DEVC CSVs, flow3d.py Plot3D) and is ~80 % of each run's disk; set true to view slices in Smokeview"
  },
  "scenarios": {
   "baseline": {
@@ -224,6 +226,13 @@
    "changes": {
     "fire_source.flame.hrr_kw": 40
    }
+  },
+  "moon_base": {
+   "changes": {
+    "initial_conditions.pressure_pa": 70300,
+    "initial_conditions.o2_volume_fraction": 0.3
+   },
+   "about": "Moon Base / exploration atmosphere: 30 % O2 at 70.3 kPa (10.2 psi), NASA's planned cabin for the lunar base and pressurized rovers (Flame in Freefall challenge text; Competition_details.md). Same Kvant-1 geometry and fire; the extinction temperature and AIT are calibrated at 21 % O2, 1 atm, so read this as a what-if."
   }
  },
  "extinguisher": {
@@ -528,6 +537,10 @@
     },
     "hrr40": {
      "fire_source.flame.hrr_kw": 40
+    },
+    "moon": {
+     "initial_conditions.pressure_pa": 70300,
+     "initial_conditions.o2_volume_fraction": 0.3
     }
    }
   }

@@ -1,0 +1,372 @@
+// Main page of the Mir simulation: the sim frame (sim_shell.js), then the centre. The left column is the case
+// tree (sim_jobs.js): a run name, the parameters the library offers, Run, and the named jobs. Run starts a job that
+// replays the run's cached FDS solve (queued, solving N%, done; "not simulated yet" for a setting the library
+// lacks, SA-3). A job opens in the centre as the solver monitor, then, once done, as the result: the run
+// workbench (sim_workbench.js: run card, 3D, field map with cell inspector, chart grid), with a "Solve log" tab. Main (pinned) is the 3D setup view.
+// The settings are on the configuration bar docked under the centre (sim_config.js). Built on SimState, SimLibrary,
+// SimJobs, SimConfig, SimRunCard, SimViewer and SimFields. The open job is in the URL (job=),
+// the open run in s.run.
+(function () {
+  "use strict";
+  const esc = SimState.esc, FIXED = SimState.FIXED;
+  let seq = 0;               // bumped on every render; a late result of an older one is dropped
+  let viewing = null;        // {id, label, ext, flow, run} of the run on screen
+  let viewer = null;
+  let stage = "3d";          // "3d" | "fields"
+  let fields = null;         // SimFields handle while the Fields view is open
+  let bench = null;          // SimWorkbench handle while a result is open
+  let active = null;         // id of the job open in the centre; null = Main (setup)
+  let tab = "result";        // "result" | "solve": which view of a done job
+  let mon = null, live = false;   // the solver monitor on screen; live = it follows a job that is not done yet
+  let clock = null;          // run time (s) shared by the 3D playback and the Fields slider; null until one moves
+
+  // ---- frame and centre
+  const sh = SimShell.mount(document.body, {
+    onRun: () => runCurrent(),
+    getContextLabel: contextLabel,
+    // exploreHref: (a) => url for an answer's "Explore data" (a = {text, sources, studies, lab}); DoE passes
+    // its dashboard link here later. Unset, the answer links to the Lab on its main study (a.lab).
+    getSettings: () => {
+      const s = SimState.get(), j = openJob(), d = j ? j.devices : s.devices, ext = d.ext;
+      return { env: "mir", ext: ext ? { position: ext.position, agent: ext.agent, flow_l_s: ext.flow_l_s } : null, fan_on: d.fan_on, hrr_kw: d.hrr_kw != null ? d.hrr_kw : FIXED.hrr_kw };
+    },
+  });
+  const centre = sh.centre;
+  // VS Code-style frame: run tabs above the centre (sim_tabs.js) and draggable dividers (sim_layout.js); both are
+  // saved in localStorage, so the open tabs, the active one and the pane sizes come back after a reload
+  sh.root.classList.add("st-shell");
+  SimLayout.mountShell(sh);
+  const tabs = SimTabs.create({ exists: (id) => !!SimJobs.get(id) });
+  centre.innerHTML =`<div class="sim-tabs" id="jobTabs" role="group" aria-label="Job view" hidden>
+      <button type="button" class="mir-chip" data-t="result">Result</button><button type="button" class="mir-chip" data-t="solve">Solve log</button>
+    </div>
+    <section class="sim-head panel" id="runHead" aria-label="Run"></section>
+    <div class="sim-stage">
+      <div class="sim-vtoggle" id="vtoggle" role="group" aria-label="View" hidden>
+        <button type="button" class="mir-chip" data-v="3d">3D</button><button type="button" class="mir-chip" data-v="fields">Fields</button>
+      </div>
+      <div class="mir-viewer" id="viewer"></div>
+      <div class="sf-host" id="fieldsHost" hidden></div>
+    </div>
+    <section class="sim-plot panel" id="runPlot" aria-label="Plot"></section>
+    <section class="sw-host" id="workbench" aria-label="Result"></section>
+    <section class="sim-solve panel" id="solveHost" aria-label="Solve" hidden></section>`;
+  const $ = (id) => document.getElementById(id);
+  const head = $("runHead"), plot = $("runPlot"), solveHost = $("solveHost"), tabsEl = $("jobTabs");
+  const showError = (msg) => { head.innerHTML = `<div class="mir-note warn">${esc(msg)}</div>`; plot.innerHTML = ""; };
+  const titleOf = (j) => (SimJobs.paramText(j.devices) === j.name ? j.name : j.name + " \u00b7 " + SimJobs.paramText(j.devices));
+  const openJob = () => (active ? SimJobs.get(active) : null);
+
+  // ---- 3D view
+  viewer = SimViewer.mount($("viewer"), { q: "both" });
+  viewer.on("pick", (pos) => {
+    const s = SimState.get();
+    if (s.run) { syncViewer(); return; }                       // a run is open: the picked tag snaps back
+    if (pos !== null && !SimLibrary.positions().some((p) => p.id === pos)) { syncViewer(); return; }
+    SimState.set({ devices: Object.assign({}, s.devices, { ext: SimState.extAt(pos, s.devices.ext) }) });
+  });
+  // 3D and Fields follow each other's time; setTime on either side does not echo back.
+  viewer.on("time", (t) => { clock = t; if (fields) fields.setTime(t); });
+  function syncViewer() {
+    const s = SimState.get();
+    if (s.run) {
+      viewer.highlight(null); viewer.setScenario(null);          // the workbench has its own 3D view
+    } else {
+      viewer.setScenario(null);
+      viewer.highlight(s.devices.ext ? s.devices.ext.position : null);
+    }
+  }
+
+  // The library's cached copy of a run (the index) has no "fields"; the run endpoint adds it.
+  const fieldsOf = {};
+  function withFields(run) {
+    if (run.fields) return Promise.resolve(run);
+    if (!fieldsOf[run.id]) fieldsOf[run.id] = fetch("/api/sim/run/" + encodeURIComponent(run.id)).then((r) => (r.ok ? r.json() : {})).then((j) => j.fields || null, () => null);
+    return fieldsOf[run.id].then((f) => (f ? Object.assign({}, run, { fields: f }) : run));
+  }
+
+  // ---- 3D | Fields: the toggle shows only for a run that carries field data
+  const vtoggle = $("vtoggle"), fieldsHost = $("fieldsHost"), viewerEl = $("viewer");
+  function renderStage(run) {
+    const has = !!(run && run.fields && run.fields.data);
+    if (!has) stage = "3d";
+    vtoggle.hidden = !has;
+    [...vtoggle.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === stage)));
+    viewerEl.hidden = stage === "fields"; fieldsHost.hidden = stage !== "fields";
+    if (stage === "fields" && has) {
+      if (fields) fields.setRun(run);
+      else { fields = SimFields.mount(fieldsHost, { run, time: clock }); fields.onTime((t) => { clock = t; viewer.setTime(t); }); }
+    } else if (fields) { fields.destroy(); fields = null; }
+  }
+  [...vtoggle.children].forEach((b) => { b.onclick = () => { stage = b.dataset.v; renderStage(viewing && viewing.run); }; });
+
+  // ---- left column: the form and the jobs
+  // A setting is cached when the index holds a done run with exactly its factors (SimLibrary.cached).
+  const isCached = (devices) => SimLibrary.cached(devices);
+  const form = SimJobs.mountForm(document.createElement("div"), {
+    getDevices: () => SimState.get().devices,
+    setDevices: (d) => SimState.set({ devices: d }),
+    isCached, knobs: false,   // the settings are on the configuration bar below
+  });
+  const formEl = form.input.parentNode;
+  sh.runBtn.before(formEl);
+  // left list: a single click opens the job in the preview tab, a double click keeps it (VS Code)
+  const jobList = SimJobs.mountList(sh.list, {
+    active: () => active,
+    onOpen: (j) => openTab(j.id, false),
+    onPin: (j) => openTab(j.id, true),
+    onMain: () => { tabs.activate(null); goTab(null); },
+    onRemove: (j) => {
+      const next = tabs.has(j.id) ? tabs.close(j.id) : tabs.active();
+      if (active === j.id) active = null;            // nothing to save for a job that is going away
+      SimJobs.remove(j.id);
+      if (next !== active) goTab(next); else tabBar.render();
+    },
+  });
+
+  // ---- run tabs: Main is always the first tab; each job tab keeps its own view (Result / Solve log, the clock,
+  // the scroll positions) while another tab is shown
+  // The tab row holds the strip and, at its right end, the open run's Result | Solve log switch (as VS Code puts an
+  // editor's own actions at the end of its tab row), so the switch takes no row of its own in the centre.
+  const tabRow = document.createElement("div");
+  tabRow.className = "st-row";
+  sh.root.insertBefore(tabRow, centre);
+  const tabBar = tabs.mountBar(tabRow, {
+    label(id) {
+      const j = SimJobs.get(id);
+      if (!j) return { name: id };
+      const p = SimJobs.paramText(j.devices);
+      const mark = j.status === "done" ? "✓" : j.status === "missing" ? "✗" : j.status === "solving" ? Math.round(SimJobs.progress(j.id) * 100) + "%" : "⋯";
+      return { name: j.name, detail: p === j.name ? "" : p, mark, status: j.status };
+    },
+    onActivate: (id) => goTab(id),
+  });
+  const tabEnd = document.createElement("div");
+  tabEnd.className = "st-end";
+  tabEnd.appendChild(tabsEl);
+  tabRow.appendChild(tabEnd);
+  const wbHost = $("workbench");
+  function saveView() {
+    if (!active || !tabs.has(active)) return;
+    const v = Object.assign({}, tabs.view(active), { tab });
+    if (bench && viewing) {
+      v.time = bench.time; v.scroll = wbHost.scrollTop;
+      const c = wbHost.querySelector(".sw-charts"); v.chartsScroll = c ? c.scrollTop : 0;
+    }
+    tabs.setView(active, v);
+  }
+  // show tab id (null = Main); the tab store already has it
+  function goTab(id) {
+    if (id && !SimJobs.get(id)) id = null;
+    if (id === active && (id || centre.dataset.view === "setup")) { tabBar.render(); jobList.render(); return; }
+    saveView();
+    active = id;
+    const j = openJob(), v = active ? tabs.view(active) : null;
+    tab = j && j.status === "done" ? (v && v.tab === "solve" ? "solve" : "result") : "solve";
+    render();
+  }
+  function openTab(id, keep) { if (keep) tabs.pin(id); else tabs.preview(id); goTab(id); }
+  window.addEventListener("pagehide", saveView);   // the clock and scroll of the open tab survive a reload
+
+  // The setup's "cached ✓" / "not simulated yet" is on the configuration bar; the Run box shows only warnings.
+  function renderStatus() { sh.setStatus(""); }
+
+  function contextLabel() {
+    const j = openJob();
+    if (j) return titleOf(j);
+    const d = SimState.get().devices, x = d.ext, t = SimJobs.paramText(d);
+    return x ? `${t} · ${SimState.levelText("ext_agent", x.agent)} ${x.flow_l_s} L/s` : t.replace(/^none/, "No extinguisher");
+  }
+  const renderContext = () => sh.refreshContext();
+
+  // ---- the centre: setup, solver monitor, result
+  function stopMon() { if (mon) { mon.destroy(); mon = null; } live = false; }
+  function clearResult() { viewing = null; head.innerHTML = ""; plot.innerHTML = ""; renderStage(null); if (bench) { bench.destroy(); bench = null; } }
+  const setRun = (id) => { if (SimState.get().run !== id) SimState.set({ run: id }); };
+  function setJobParam(id) {
+    try {
+      const u = new URL(location.href);
+      if (id) u.searchParams.set("job", id); else u.searchParams.delete("job");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    } catch (e) { /* the page still works */ }
+  }
+
+  function render() {
+    const my = ++seq, j = openJob();
+    if (active && !j) active = null;
+    stopMon();
+    tabsEl.hidden = !(j && j.status === "done");
+    [...tabsEl.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === tab)));
+    if (!j) {
+      setRun(null); clearResult(); solveHost.hidden = true; sh.setView("setup"); syncViewer();
+    } else if (j.status === "done" && tab === "result") {
+      solveHost.hidden = true; setRun(j.run); showRun(j, my);
+    } else {
+      setRun(null); clearResult(); solveHost.hidden = false; sh.setView("solve"); showSolve(j, my);
+    }
+    setJobParam(active);
+    jobList.render(); tabBar.render(); renderStatus(); renderContext();
+  }
+
+  function showSolve(j, my) {
+    if (j.status === "missing" || !j.run) { SimRunCard.notSimulated(solveHost, SimJobs.paramText(j.devices)); return; }
+    live = j.status !== "done";
+    const m = mon = SimJobs.monitor(solveHost, { title: titleOf(j) });
+    m.jobId = j.id;
+    paintMon(j);
+    Promise.all([SimLibrary.run(j.run).catch(() => null), SimJobs.loadSolve(j.run)]).then(([run, solve]) => {
+      if (my === seq && mon === m) m.setData(run, solve);
+    });
+  }
+  function paintMon(j) {
+    if (!mon) return;
+    if (j.status === "done") { mon.draw(1, "Done"); mon.showReplay(true); }
+    else if (j.status === "solving") { const f = SimJobs.progress(j.id); mon.draw(f, "Solving " + Math.round(f * 100) + "%"); }
+    else mon.draw(0, "Queued");
+  }
+
+  async function showRun(j, my) {
+    const id = j.run;
+    sh.setView("run");
+    try {
+      let run = await SimLibrary.run(id);
+      if (run.status !== "done") throw new Error("404 unknown run id");
+      let control = await SimLibrary.control(run.params && run.params.atmosphere).catch(() => null);
+      run = await withFields(run);
+      if (control) control = await withFields(control);
+      if (my !== seq || SimState.get().run !== id) return;
+      viewing = { id, label: run.label || id, ext: run.params && run.params.ext, flow: !!run.flow, run };
+      bench = SimWorkbench.mount(wbHost, { run, control, runs: (SimLibrary.index && SimLibrary.index.runs) || [], mock: SimLibrary.mock,
+        title: (SimJobs.paramText(j.devices) === j.name ? "" : j.name + " \u00b7 ") + (run.label || id) });
+      SimLayout.attachWorkbench(wbHost);
+      restoreView(j.id);
+      syncViewer(); renderContext();
+    } catch (e) {
+      if (my !== seq) return;
+      if (/^404\b|unknown run id/.test(e.message)) { SimJobs.patch(j.id, { status: "missing", run: null }); render(); return; }   // a run the library lacks
+      showError(e.message);
+    }
+  }
+
+  // a job tab's saved clock and scroll positions, put back on its workbench (the charts load later)
+  function restoreView(id) {
+    const v = tabs.view(id);
+    if (!v || !bench) return;
+    if (typeof v.time === "number") bench.setTime(v.time);
+    wbHost.scrollTop = v.scroll || 0;
+    const c = wbHost.querySelector(".sw-charts");
+    if (c && v.chartsScroll) {
+      const put = () => { if (c.scrollHeight - c.clientHeight >= v.chartsScroll) { c.scrollTop = v.chartsScroll; return true; } return false; };
+      if (!put()) {
+        const mo = new MutationObserver(() => { if (put()) mo.disconnect(); });
+        mo.observe(c, { childList: true, subtree: true });
+        setTimeout(() => mo.disconnect(), 5000);
+      }
+    }
+  }
+
+  tabsEl.onclick = (e) => {
+    const b = e.target.closest("button[data-t]");
+    if (b && b.dataset.t !== tab) { tab = b.dataset.t; render(); }
+  };
+
+  // ---- Run: a new named job
+  async function runCurrent() {
+    const s = SimState.get(), name = form.name() || SimJobs.nextName();
+    if (SimJobs.nameTaken(name)) { sh.setStatus(name + " is taken", "warn"); form.input.focus(); return; }
+    sh.runBtn.disabled = true;
+    try {
+      const r = await SimLibrary.lookup(s), ok = r.status === "done" && !!r.run;
+      const j = SimJobs.add({ name, devices: s.devices, run: ok ? r.run.id : null, status: ok ? "queued" : "missing" });
+      form.reset();
+      saveView(); tabs.pin(j.id);                     // a new run opens as a kept tab
+      active = j.id; tab = "solve"; render();
+    } catch (e) {
+      sh.setStatus(e.message, "warn");
+    } finally {
+      sh.runBtn.disabled = false;
+    }
+  }
+
+  // ---- reactions
+  SimJobs.on(() => {
+    tabs.prune();                                    // a job removed elsewhere (another browser tab) closes its tab
+    const j = openJob();
+    if (active && !j) { active = tabs.active(); render(); return; }
+    jobList.render(); tabBar.render();
+    if (!j || !mon || !live) return;
+    paintMon(j);
+    if (j.status === "done") {
+      const id = j.id, m = mon;
+      setTimeout(() => { if (active === id && mon === m && live) { tab = "result"; render(); } }, 700);   // the solve ends in the result
+    }
+  });
+  SimJobs.onTick((id, f) => {
+    jobList.tick(id, f); tabBar.tick(id, Math.round(f * 100) + "%");
+    if (mon && live && active === id) mon.draw(f, "Solving " + Math.round(f * 100) + "%");
+  });
+  SimState.on((s, old) => {
+    if (JSON.stringify(s.devices) !== JSON.stringify(old.devices)) {
+      form.render(); renderStatus();
+      if (!s.run) syncViewer();
+    }
+    renderContext();
+  });
+
+  SimLibrary.load().then(() => {
+    sh.setMock(SimLibrary.mock);
+    const s = SimState.get();
+    if (s.devices.ext && !SimLibrary.positions().some((p) => p.id === s.devices.ext.position)) {
+      SimState.set({ devices: Object.assign({}, s.devices, { ext: null }) });   // a position the index lacks
+    }
+    form.render(); renderStatus(); jobList.render(); renderContext();
+  }, (e) => {
+    formEl.insertAdjacentHTML("beforeend", `<div class="mir-note warn">${esc(e.message)}</div>`);
+  });
+
+  // ---- experiment configuration bar (sim_config.js): docked along the bottom of the centre; it follows the centre's
+  // data-view and shows only a one-line summary (with an expand control) while a job or a result is open
+  SimConfig.mount(centre);
+  SimLayout.attachSetup(centre);
+
+  // ---- first visit (a bare /mir/main, no ?s= or job=): a setting with no cached run moves to the first run with
+  // field data, and an empty job list is filled once with the library's runs (SimJobs.seed), the first one open
+  // (in the preview tab).
+  function firstVisit(idx) {
+    const runs = SimJobs.seedRuns(idx && idx.runs), s = SimState.get();
+    if (!runs.length) return;
+    if (SimLibrary.cached(s.devices) === false) SimState.set({ devices: SimState.devicesOf(runs[0].params) });
+    const added = SimJobs.seed(runs);
+    if (added.length && active === null) openTab(added[0].id, false);
+  }
+
+  // ---- first view: the job in the URL, else the job of the run in the URL (a link from DoE), else Main.
+  // The saved tabs come back either way; a job from the URL that has no tab opens in the preview tab.
+  (function start() {
+    tabs.prune();
+    let id = null;
+    try { id = new URLSearchParams(location.search).get("job"); } catch (e) { /* none */ }
+    if (!id && !SimState.linked) SimLibrary.load().then(firstVisit, () => {});
+    const s = SimState.get();
+    if (!(id && SimJobs.get(id))) {
+      id = null;
+      if (s.run) {
+        let j = SimJobs.list().find((x) => x.run === s.run);
+        if (!j) {
+          j = SimJobs.add({ name: SimJobs.nextName(), devices: s.devices, run: s.run, status: "done" });
+          SimLibrary.load().then((idx) => {   // name the job's setting after the run itself
+            const r = (idx.runs || []).find((x) => x.id === s.run), p = r && r.params;
+            if (p) SimJobs.patch(j.id, { devices: SimState.devicesOf(p) });
+          }, () => {});
+        }
+        id = j.id;
+      }
+    }
+    if (id) { if (tabs.has(id)) tabs.activate(id); else tabs.preview(id); } else tabs.activate(null);
+    active = id;
+    const j = openJob(), v = tabs.view(id);
+    tab = j && j.status === "done" ? (v && v.tab === "solve" ? "solve" : "result") : "solve";
+    form.render();
+    render();
+  })();
+})();

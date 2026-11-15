@@ -64,7 +64,7 @@
   const fill = document.getElementById("fill"), lt = document.getElementById("load-t"), load = document.getElementById("load");
   fill.style.width = "20%";
   // start loading Main's assets during the fly-in so Enter feels instant
-  for (const u of ["/static/mir/main.js", "/static/mir/main.css", "/api/sim/library", "/api/sim/store"]) fetch(u).catch(() => {});
+  for (const u of ["/static/mir/main.js", "/static/mir/main.css", "/api/mir/library", "/api/mir/store"]) fetch(u).catch(() => {});
   let api;
   try {
     const host = document.getElementById("scene");
