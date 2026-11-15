@@ -1412,6 +1412,8 @@ def test_sim_ask_replays_a_cached_demo_question(main_app, tmp_path, monkeypatch)
     assert f is not None and f == srv._sim_cache_file(q) and srv._sim_cache_file("Where is the fire?") is None
     short = srv._sim_cache_file("How should I design my fire extinguisher?")   # cached too: the answer agent no longer asks for goals first
     assert short is not None and short != f
+    ctx = " [Context: Mir Kvant-1 oxygen-candle fire simulation; no extinguisher; cabin fan on]"
+    assert srv._sim_cache_file("How should I design my fire extinguisher?" + ctx) == short   # the page's setup suffix is ignored
     f.parent.mkdir(parents=True)
     f.write_text(json.dumps({"events": [["status", "Searching PSI datasets… 12 excerpts found"], ["final", {"summary": "s", "answer": "a"}]]}))
     r = TestClient(main_app).post("/api/sim/ask", json={"question": q})

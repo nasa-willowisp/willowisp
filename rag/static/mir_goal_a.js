@@ -6,6 +6,7 @@
 //                                   agent, flow, start_s, fan, hatch, mode}, history = the last <= 12 chat turns
 //   MirGoalA.renderCards(t, cards)  the cards of one answer, appended to the chat turn element t
 //   MirGoalA.onApply(fn)            fn(card, devices, point) when a card is applied (mir_main.js sets the state and run name)
+//   MirGoalA.onRun(fn) / onModify(fn)  a card's ▶ Run (applied, then run at once) / Modify run (applied; edit in Setup, then Run)
 //   MirGoalA.onCards(fn)            fn([{id: "C1", u, v, w, aim, label}]) when an answer's cards are drawn: every accepted card's
 //                                   nozzle, for the 3D view; MirGoalA.applyId(id) applies one (a marker clicked in 3D)
 //   MirGoalA.point()                the applied card's nozzle point {xyz, uvw, aim, label, key}, null until a card is applied
@@ -48,6 +49,11 @@
 .ga-apply{justify-self:start;border:1px solid var(--accent-line);background:transparent;color:var(--accent);border-radius:6px;padding:4px 12px;font:600 12px var(--sans);cursor:pointer}
 .ga-apply:hover:not(:disabled){border-color:var(--accent)}
 .ga-apply:disabled{opacity:.4;cursor:default}
+.ga-acts{display:flex;gap:6px;flex-wrap:wrap}
+.ga-run,.gc-run{border:1px solid var(--accent);background:var(--accent);color:#0b0c10;border-radius:6px;padding:4px 12px;font:700 12px var(--sans);cursor:pointer}
+.ga-run:hover:not(:disabled),.gc-run:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 86%,#fff)}
+.ga-run:disabled{opacity:.4;cursor:default}
+.gc-acts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .ga-dummy{padding:18px;display:grid;gap:10px;max-width:640px}
 .ga-dummy h3{margin:0;font-size:15px}.ga-dummy p{margin:0;font-size:13px;color:var(--ink-2);line-height:1.5}
 .ga-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.ga-bar i{display:block;height:100%;background:var(--accent)}
@@ -110,7 +116,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   }
 
   // ---------------------------------------------------------------- state
-  let point = null, applyFn = null, mode = null, cardsFn = null, clearFn = null, shown = [], activeId = null;
+  let point = null, applyFn = null, runFn = null, modifyFn = null, mode = null, cardsFn = null, clearFn = null, shown = [], activeId = null;
   const KEY = "pt";   // ext.position of a free point that no library position is near
   const subs = [];
   const changed = () => subs.slice().forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
@@ -195,7 +201,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     style();
     let box = t.querySelector(".ga-cards");
     if (!box) { box = document.createElement("div"); box.className = "ga-cards"; t.insertBefore(box, t.querySelector(".mqa-src")); }
-    box.innerHTML = `<div class="ga-ch">proposed runs · shown in the 3D view · apply one, then press Run</div>`;
+    box.innerHTML = `<div class="ga-ch">proposed runs · ▶ Run starts one now · Modify run puts it in Setup to change first</div>`;
     const list = [];
     (cards || []).forEach((c, n) => {
       const d = document.createElement("div"), id = "C" + (n + 1);
@@ -208,8 +214,9 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
             + (c.agent_info.crew_toxic ? `<span class="bad">crew-toxic</span>` : "") : "");
       d.innerHTML = `<div class="ga-cn"><b>${id} · ${esc(c.name)}</b><span>${esc(c.describe || "")}</span></div>
         <div class="ga-cw">${esc(c.why || "")}</div><div class="ga-cf">${flags}</div>${c.kpi ? `<div class="ga-cf">${kpiChips(c.kpi)}</div>` : ""}
-        <button type="button" class="ga-apply"${c.accepted ? "" : " disabled"}>Apply in 3D</button>`;
-      d.querySelector(".ga-apply").onclick = () => applyId(id);
+        <div class="ga-acts"><button type="button" class="ga-run"${c.accepted ? "" : " disabled"}>&#9654; Run</button><button type="button" class="ga-apply"${c.accepted ? "" : " disabled"}>Modify run</button></div>`;
+      d.querySelector(".ga-run").onclick = () => runId(id);
+      d.querySelector(".ga-apply").onclick = () => modifyId(id);
       box.appendChild(d);
       if (c.accepted && Array.isArray(c.nozzle_xyz) && c.nozzle_xyz.length === 3) list.push({ id, card: c, el: d });
     });
@@ -224,7 +231,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     const x = shown.find((y) => y.id === id);
     if (!x) return;
     document.querySelectorAll(".ga-card.on, .gc-c.on").forEach((e) => e.classList.remove("on"));
-    document.querySelectorAll(".gc-go").forEach((b) => { b.textContent = "Put in geometry"; });
+    document.querySelectorAll(".gc-go").forEach((b) => { b.textContent = "Modify run"; });
     if (activeId === id) {
       activeId = null; point = null; changed();
       const d = SimState.get().devices;
@@ -233,10 +240,21 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
       return;
     }
     x.el.classList.add("on");
-    const b = x.el.querySelector(".gc-go"); if (b) b.textContent = "Remove from geometry";
+    const b = x.el.querySelector(".gc-go"); if (b) b.textContent = "In Setup ✓";
     x.el.scrollIntoView({ block: "nearest", behavior: "smooth" });
     activeId = id;
     apply(x.card);
+  }
+
+  // the card's two actions: ▶ Run (put it in the setup and start the run at once: mir_main.js onRun) and Modify run (put it in
+  // the setup, then the user changes the Setup panel and presses its Run). Neither takes a placed card out again.
+  function modifyId(id) {
+    if (activeId !== id) applyId(id);
+    if (activeId === id && modifyFn) modifyFn(id);
+  }
+  function runId(id) {
+    if (activeId !== id) applyId(id);
+    if (activeId === id && runFn) runFn(id);
   }
 
   // a card -> the page's devices (SimState) and its nozzle point (card.nozzle_xyz / nozzle_aim) for the viewer
@@ -267,7 +285,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every((v) => typeof v === "number" && isFinite(v))) return null;
     const d = SimState.get().devices, x = o.ext || d.ext || {};
     document.querySelectorAll(".ga-card.on, .gc-c.on").forEach((e) => e.classList.remove("on"));
-    document.querySelectorAll(".gc-go").forEach((b) => { b.textContent = "Put in geometry"; });
+    document.querySelectorAll(".gc-go").forEach((b) => { b.textContent = "Modify run"; });
     activeId = null;   // no agent card is the placed one any more
     apply({ name: o.label || "", manual: true, nozzle_xyz: xyz.map((v) => +v), nozzle_aim: aim || "auto", describe: "placed by hand in 3D", kpi: null,
       apply: { fan: d.fan_on !== false, hatch: hatch(), agent: x.agent || "CO2", flow: x.flow_l_s || 20,
@@ -296,7 +314,7 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
   function drawCands(box, data, t) {
     if (!data || !data.candidate_question || !(data.candidates || []).length) { box.remove(); return; }
     style();
-    box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · press one to put it in the geometry, then Run</span></div><div class="gc-row"></div>`;
+    box.innerHTML = `<div class="gc-h">Candidates <span>${data.candidates.length} · ▶ Run starts one now · Modify run puts it in Setup to change first</span></div><div class="gc-row"></div>`;
     const row = box.querySelector(".gc-row"), list = [];
     data.candidates.forEach((c, n) => {
       const el = document.createElement("div");
@@ -305,8 +323,9 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
         <div class="gc-f"><span>${esc(AG[c.agent] || c.agent)} ${esc(String(c.flow_l_s))} L/s</span><span>${esc(ARROW[c.aim] || c.aim)}</span></div>
         <div class="gc-f"><span class="mv" title="metres from the candle face: u aft, v along the jet, w up">u ${m1(c.u)} · v ${m1(c.v)} · w ${m1(c.w)} m</span>${c.mount_label ? `<span class="mv">${esc(c.mount_label)}</span>` : ""}${c.moved_m ? `<span class="mv">moved ${c.moved_m} m onto a surface</span>` : ""}</div>
         ${c.why ? `<div class="gc-w">${esc(c.why)}</div>` : ""}
-        <button type="button" class="gc-go">Put in geometry</button>`;
-      el.querySelector(".gc-go").onclick = () => applyId(c.id);
+        <div class="gc-acts"><button type="button" class="gc-run">&#9654; Run</button><button type="button" class="gc-go">Modify run</button></div>`;
+      el.querySelector(".gc-run").onclick = () => runId(c.id);
+      el.querySelector(".gc-go").onclick = () => modifyId(c.id);
       row.appendChild(el);
       list.push({ id: c.id, card: asCard(c), el });
     });
@@ -505,6 +524,8 @@ dialog.rp::backdrop{background:rgba(0,0,0,.6)}
     lastPoint: () => point, applyPoint,
     sync: (ext) => { if (ext && point && ext.position !== point.key) { point = null; changed(); } },
     onApply: (fn) => { applyFn = fn; },
+    onRun: (fn) => { runFn = fn; },          // a card's ▶ Run, after it is applied: fn(id)
+    onModify: (fn) => { modifyFn = fn; },    // a card's Modify run, after it is applied: fn(id)
     onCards: (fn) => { cardsFn = fn; },   // fn([{id, u, v, w, aim, label}]) whenever an answer's cards are drawn
     onClear: (fn) => { clearFn = fn; },   // fn() when the placed candidate is taken out again (a second press)
     candidates, applyId, activeId: () => activeId,
