@@ -267,7 +267,7 @@ def test_run_tool_targets_from_the_conversation(client):
 
 def test_context_without_targets_has_no_pass_fail(client):
     text = goal_a.context_text(LIB, mir_routes._presets(), None, None)
-    assert "No KPI targets were given" in text and "PASS" not in text and "FAIL" not in text
+    assert "No targets were sent" in text and "PASS" not in text and "FAIL" not in text
     text = goal_a.context_text(LIB, mir_routes._presets(), {"crew_co2_pct": 2}, None)
     assert "crew CO2 at the core hatch < 2%" in text and "PASS" in text
 
@@ -284,3 +284,46 @@ def test_clear_conversation_keeps_runs_and_history(client, tmp_path, monkeypatch
     assert r["cleared"] == 1
     after = client.get("/api/mir/store").json()
     assert after["conversation"] == [] and after["history"] == before["history"] and after["runs"] == store["runs"]
+
+
+def test_guide_asks_for_goals_and_states_assumptions():
+    g = goal_a.guide()
+    assert "What matters most" in g and "never invent targets" in g
+    assert "Built-in assumptions" in g and "20 kW TGK" in g and "do not ask the engineer about them" in g
+
+
+def test_context_carries_the_conversation(client):
+    hist = [{"role": "user", "text": "Keep crew CO2 under 2% and cut heat release by a third."},
+            {"role": "assistant", "text": "Noted."}]
+    text = goal_a.context_text(LIB, mir_routes._presets(), None, None, hist)
+    assert "engineer: Keep crew CO2 under 2%" in text and "agent: Noted." in text
+    assert "Conversation so far: none" in goal_a.context_text(LIB, mir_routes._presets(), None, None)
+
+
+MIDPOINT_P5_P4 = [2.975, -0.325, -0.95]   # (3.3, 0.95, -0.95) and (2.65, -1.6, -0.95) from scene.json
+
+
+def test_recorded_card_midpoint_of_p5_and_p4(client):
+    """A recorded agent card for "put it between P5 and P4": the real midpoint, validated against the grid."""
+    j = validate(client, {"nozzle": {"xyz": MIDPOINT_P5_P4, "aim": "+y"}, "agent": "N2", "flow_l_s": 8})
+    assert j["accepted"] is True and j["geometry"]["checked"] and j["geometry"]["in_air"]
+    assert all(abs(a - b) <= 0.06 for a, b in zip(j["setup"]["nozzle"]["xyz"], MIDPOINT_P5_P4))
+    assert j["apply"]["nozzle"]["xyz"] == j["setup"]["nozzle"]["xyz"] and j["apply"]["nozzle"]["aim"] == "+y"
+
+
+def test_locate_nozzle_point_from_real_coordinates(client):
+    import json
+    ctx = mir_routes.goal_a_ctx(None, lib=LIB)
+    pre = ctx["presets"]
+    ctx["page_setup"] = goal_a.run_setup({"setup": {"spot": "P5", "agent": "N2", "flow": 8, "fan": True}, "timing": goal_a.TIMING}, pre)
+    out = json.loads(goal_a.run_tool("locate_nozzle_point", {"from": "P5", "toward": "P4"}, ctx)[0])
+    assert out["asked_xyz"] == [round((a + b) / 2, 3) for a, b in zip(pre["P5"]["p"], pre["P4"]["p"])] == MIDPOINT_P5_P4
+    assert out["in_air"] is True and out["xyz"] == [2.98, -0.33, -0.95]
+    out = json.loads(goal_a.run_tool("locate_nozzle_point", {"from": "current", "offset": [-0.2, 0, 0]}, ctx)[0])
+    assert out["asked_xyz"] == [3.1, 0.95, -0.95] and out["in_air"] is True       # 20 cm toward the hatch = -x
+    out = json.loads(goal_a.run_tool("locate_nozzle_point", {"from": "P9"}, ctx)[0])
+    assert "unknown point" in out["error"]
+    text = goal_a.context_text(LIB, pre, None, ctx["page_setup"])
+    assert "P4 opposed (2.65, -1.6, -0.95) aim +y" in text and "Current nozzle: (3.3, 0.95, -0.95) aim -x" in text and "fire (2.8, 1, -0.9)" in text
+    g = goal_a.guide()
+    assert "1-2 explicit xyz candidates" in g and "locate_nozzle_point" in g

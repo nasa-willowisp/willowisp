@@ -204,6 +204,7 @@ class GoalContext(BaseModel):
     goal: str = Field("A", pattern="^A$")
     targets: dict | None = None
     setup: dict | None = None
+    history: list[dict] | None = Field(None, max_length=20)   # recent conversation turns {role, text}: goals stated earlier
 
 
 class AskRequest(BaseModel):
@@ -350,7 +351,8 @@ def _live_events(req, inv):
             from . import goal_a
             ctx = mir_routes.goal_a_ctx(req.goal.targets)
             page = goal_a.run_setup({"setup": req.goal.setup, "timing": goal_a.TIMING}, ctx["presets"]) if req.goal.setup else None
-            goal = {"ctx": ctx, "text": goal_a.context_text(ctx["lib"], ctx["presets"], req.goal.targets, page)}
+            ctx["page_setup"] = page   # the current nozzle, for locate_nozzle_point
+            goal = {"ctx": ctx, "text": goal_a.context_text(ctx["lib"], ctx["presets"], req.goal.targets, page, req.goal.history)}
             def search(query, acc):
                 with _search_lock:
                     return state["retriever"].search(query, accession=inv or acc, k_docs=6, k_tests=2 if req.include_tests else 0)

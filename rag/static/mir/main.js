@@ -19,7 +19,7 @@
   const COLORS = ["var(--accent)", "#58b4e6", "#4cc79a", "#d7b4ff"];
 
   // Goal A (rag/goal_a.py): discharge is continuous from ignition; the KPI targets are the user's, pass / fail is the server's.
-  const S = { lib: null, store: null, setup: { spot: "P2", agent: "CO2", flow: 20, fan: true, hatch: "open", fire: 20, discharge: "continuous", nozzle: null }, cands: [], candSrc: "", candNote: "",
+  const S = { lib: null, store: null, setup: { spot: "P2", agent: "CO2", flow: 20, fan: true, hatch: "open", fire: 20, discharge: "continuous", nozzle: null },
     jobs: {}, kpiTable: null, check: null,
     view: { kind: "main", id: null }, scene: null, res: null, map: null, loading: {}, series: [], plot: { y: 0 }, swMode: "charts", sweepMetric: "agent_at_jet",
     cmpPick: null, lastBest: {}, busy: false, flex: null, plotX: "time" };
@@ -201,24 +201,10 @@
       const cwrap = document.createElement("div"); cwrap.className = "coord";
       cwrap.innerHTML = s.nozzle ? `<b>✦ ${xyzTxt(s.nozzle.xyz)} m</b><span>blows ${esc(s.nozzle.aim || "auto")} · ${esc(s.nozzle.label || "")}</span><span class="frame">matched to ${esc(s.spot)} for the library</span>`
         : `<span>${presetXyz ? xyzTxt(presetXyz) + " m" : ""} · preset ${esc(s.spot)}, blows ${esc(pre.dir || "")}</span>`;
-      const ask = document.createElement("button"); ask.type = "button"; ask.className = "ask-llm"; ask.textContent = S.cands.length ? "✦ Ask again" : "✦ Ask the LLM for a coordinate"; ask.onclick = () => placeCandidates(null, ask); cwrap.append(ask);
-      if (s.nozzle) { const cl = document.createElement("button"); cl.type = "button"; cl.className = "copy"; cl.textContent = "copy"; cl.onclick = () => copyText(coordLine(s)); cwrap.append(cl);
-        const x = document.createElement("button"); x.type = "button"; x.className = "copy"; x.textContent = "back to the preset"; x.onclick = () => { set({ nozzle: null }); S.scene && S.scene.setCustom(null); }; cwrap.append(x); }
-      row("coordinate", "x, y, z in metres", [cwrap]);
-      if (S.cands.length) {
-        const box = document.createElement("div"); box.className = "cands";
-        box.innerHTML = `<div class="src">${esc(S.candSrc)}${S.candNote ? " · " + esc(S.candNote) : ""} · frame: x along the module from the core hatch toward Soyuz, z up</div>`;
-        for (const c of S.cands) {
-          const bad = c.in_air === false, on = s.nozzle && s.nozzle.label === c.label && xyzTxt(s.nozzle.xyz) === xyzTxt(c.xyz);
-          const el = document.createElement("div"); el.className = "cand" + (bad ? " bad" : "") + (on ? " on" : "");
-          el.innerHTML = `<span class="cid">${esc(c.id)}</span><span class="ct"><b>${esc(c.label)}</b><span class="xyz">${xyzTxt(c.xyz)} m <small>blows ${esc(c.aim)} · ${c.nearest_spot ? `${(c.nearest_spot_m || 0).toFixed(2)} m from ${esc(c.nearest_spot)}` : ""}</small></span><span class="why">${esc(c.why || "")}</span>
-            <span class="flags">${!c.checked ? `<span class="warn">not checked against the grid</span>` : bad ? `<span class="bad">✕ not in open air · ${esc(c.reason || "")}</span>` : `<span class="ok">✓ open cabin air${c.wall_adjacent ? ", next to a wall" : ""}</span>`}${c.snapped_from ? `<span class="warn">moved from ${xyzTxt(c.snapped_from)} to the nearest open cell</span>` : ""}</span></span>
-            <button class="use" type="button" ${bad ? "disabled" : ""}>${on ? "in use" : "Use"}</button>`;
-          $(".use", el).onclick = () => useCandidate(c); el.onmouseenter = () => S.scene && S.scene.setSelected(c.id); el.onmouseleave = () => S.scene && S.scene.setSelected(s.nozzle ? null : s.spot);
-          box.append(el);
-        }
-        d.append(box);
-      }
+      // read-only here: the chat agent sets an explicit xyz (a propose_setup_runs card, checked against the grid, Apply in 3D)
+      const cp = document.createElement("button"); cp.type = "button"; cp.className = "copy"; cp.textContent = "copy"; cp.onclick = () => copyText(coordLine(s)); cwrap.append(cp);
+      if (s.nozzle) { const x = document.createElement("button"); x.type = "button"; x.className = "copy"; x.textContent = "back to the preset"; x.onclick = () => { set({ nozzle: null }); S.scene && S.scene.setCustom(null); }; cwrap.append(x); }
+      row("coordinate", "x, y, z in metres · ask the agent to move it", [cwrap]);
       const agents = S.inputs ? S.inputs.agents : Object.fromEntries(LV.agent.map((a) => [a, {}]));
       row("agent", "from the agent catalog", Object.entries(agents).map(([a, info]) => lv(AG[a] || a, s.agent === a, !exact({ agent: a }), () => set({ agent: a }),
         `${info.label || a}${info.crew_toxic ? " · crew-toxic" : ""}${info.psi ? " · PSI: " + info.psi : " · no PSI data"}${info.crew_note ? " · " + info.crew_note : ""}`)),
@@ -230,28 +216,9 @@
   }
   function set(patch) { if ("spot" in patch && !("nozzle" in patch)) patch.nozzle = null; if ("nozzle" in patch && S.scene) S.scene.setCustom(patch.nozzle);
     Object.assign(S.setup, patch); renderDevices(); syncRunButton(); syncScene(); if (S.view.kind === "main") syncContext(); }
-  const coordLine = (s) => `nozzle xyz ${s.nozzle ? s.nozzle.xyz.map((v) => (+v).toFixed(2)).join(" ") : ""} m, aim ${s.nozzle ? s.nozzle.aim : ""}, ${s.nozzle ? s.nozzle.label : ""} · library match ${s.spot} · ${AG[s.agent] || s.agent} ${s.flow} L/s · frame: x along Kvant-1 from the core hatch toward Soyuz, z up`;
+  const coordLine = (s) => { const pre = (S.sceneNoz && S.sceneNoz[s.spot]) || {}, xyz = s.nozzle ? s.nozzle.xyz : pre.p, aim = s.nozzle ? s.nozzle.aim : (S.lib.nozzles[s.spot] || {}).dir;
+    return `nozzle xyz ${xyz ? xyz.map((v) => (+v).toFixed(2)).join(" ") : ""} m, aim ${aim || ""}, ${s.nozzle ? s.nozzle.label : "preset " + s.spot} · library match ${s.spot} · ${AG[s.agent] || s.agent} ${s.flow} L/s · frame: x along Kvant-1 from the core hatch toward Soyuz, z up`; };
   const copyText = (t) => { navigator.clipboard?.writeText(t).then(() => toast("copied: " + t.slice(0, 60) + "…")).catch(() => prompt("copy", t)); };
-  // The LLM proposes explicit coordinates; the server checks each against the voxel grid and names the nearest preset.
-  async function placeCandidates(question, btn) {
-    if (btn) { btn.disabled = true; btn.textContent = "✦ Thinking…"; }
-    if (S.view.kind !== "main") showMain();
-    try {
-      const setup = { ...S.setup, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20, spot: S.setup.spot || "P2" };
-      const r = await api("POST", "/api/mir/place", { setup, question: question || lastQuestion || null });
-      S.cands = r.candidates; S.candSrc = r.source; S.candNote = r.note || "";
-      if (S.scene) S.scene.setCandidates(S.cands.map((c) => ({ id: c.id, xyz: c.xyz, aim: c.aim, ok: c.in_air !== false })));
-      renderDevices();
-      toast(`${S.cands.length} coordinate candidate${S.cands.length === 1 ? "" : "s"} in the 3D view · ${r.source.split(" · ")[0]}`);
-    } catch (e) { toast("Could not get coordinates: " + e.message); renderDevices(); }
-  }
-  function useCandidate(c) {
-    const nozzle = { xyz: c.xyz.map((v) => +(+v).toFixed(2)), aim: c.aim || "auto", label: c.label, source: "LLM candidate " + c.id };
-    const spot = c.nearest_spot || S.setup.spot || "P2";
-    Object.assign(S.setup, { spot, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20, nozzle });
-    if (S.scene) { S.scene.setCustom(nozzle); S.scene.setSelected(null); }
-    renderDevices(); syncRunButton(); syncScene(); syncContext();
-  }
   function syncScene() { if (!S.scene) return; S.scene.setJet(S.setup.spot || S.setup.nozzle ? { agent: S.setup.agent, flow: S.setup.flow } : null); S.scene.setSelected(S.setup.nozzle ? null : S.setup.spot);
     S.scene.setFan(S.setup.fan); S.scene.setHatch(S.setup.hatch === "closed"); S.scene.setFire(S.setup.fire);
     const av = {}; for (const p of LV.spot) av[p] = S.lib.runs.some((r) => distance({ ...S.setup, spot: p, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }, r.setup) === 0); S.scene.setAvailable(av); tip(S.setup.spot); }
@@ -592,7 +559,7 @@
     const body = $(".status", el), meta = $("[data-meta]", el); let text = "", sources = [], pending = false, charts = 0, cards = [];
     const paint = () => { pending = false; let b = $(".body", el); if (!b) { body.remove(); b = document.createElement("div"); b.className = "body"; el.insertBefore(b, $(".cards", el)); } b.innerHTML = renderMd(text); $("#msgs").scrollTop = 1e9; };
     try {
-      const res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, context: ctx, include_tests: true, goal: { goal: "A", setup: S.setup } }) });
+      const res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, context: ctx, include_tests: true, goal: { goal: "A", setup: S.setup, history: (S.store.conversation || []).slice(-12).map((m) => ({ role: m.role, text: String(m.text || "").slice(0, 1500) })) } }) });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
       const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
       for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i;
@@ -607,8 +574,7 @@
       const accs = [...new Set(sources.filter((s) => cited.includes(s.n)).flatMap((s) => s.accessions || []))];
       const chips = cited.slice(0, 8).map((n) => { const s = sources.find((x) => x.n === n); return `<button type="button" data-n="${n}" title="${esc(s.title)}">[${n}] ${esc((s.acronyms || [])[0] || (s.accessions || [])[0] || "source")}</button>`; }).join("");
       const labs = accs.map((a) => `<a class="chip" href="/lab?d=${encodeURIComponent(a.toLowerCase())}" data-back>${esc(a)} in Lab</a>`).join("");
-      el.insertAdjacentHTML("beforeend", `<div class="srcs">${chips}${labs}</div><button class="explore placebtn" type="button" data-place>✦ Coordinates in 3D</button><a class="explore" href="/explore" data-back>▸ Explore Data</a>`);
-      $("[data-place]", el).onclick = (ev) => placeCandidates(question, ev.target);
+      el.insertAdjacentHTML("beforeend", `<div class="srcs">${chips}${labs}</div><a class="explore" href="/explore" data-back>▸ Explore Data</a>`);
       meta.textContent = `${cited.length}/${sources.length} sources cited${charts ? ` · ${charts} chart${charts > 1 ? "s" : ""} (open the Ask page to see them)` : ""}`;
       wireCites(el, sources);
       if (cards.length) el.append($(".cards", el));   // cards after the sources row
@@ -639,7 +605,7 @@
     catch (e) { $("#dev").innerHTML = `<div class="empty-note">Could not load the run library: ${esc(e.message)}</div>`; return; }
     renderDevices(); syncRunButton(); renderRuns(); renderRail(); renderConversation(); syncContext(); renderSeriesMenu(); loadKpi(); pollJobs();
     try {
-      S.scene = await MirScene.create($("#scene"), { onPick: (id) => { if (id && S.lib.nozzles[id]) set({ spot: id, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }); else { const c = S.cands.find((x) => x.id === id); if (c && c.in_air !== false) useCandidate(c); } } });
+      S.scene = await MirScene.create($("#scene"), { onPick: (id) => { if (id && S.lib.nozzles[id]) set({ spot: id, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }); } });
       S.sceneNoz = S.scene.nozzles;
       $("#scene-loading").remove(); syncScene();
       $("#cut3d").onclick = () => { S.scene.setCut(!S.scene.getCut()); $("#cut3d").textContent = `Cutaway: ${S.scene.getCut() ? "on" : "off"}`; }; $("#home3d").onclick = () => S.scene.home();
