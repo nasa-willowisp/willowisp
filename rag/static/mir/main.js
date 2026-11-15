@@ -240,18 +240,19 @@
     const card = $("#run-card");
     card.innerHTML = `<div><div class="t">${esc(r.name)} · ${esc(describe(r.setup))}</div><div class="s">${lr ? (r.exact ? `<span>exact library run · precomputed</span>` : `<span class="near">asked ${esc(describe(r.setup, true))} → showing ${esc(describe(lr.setup, true))}</span>`) + `<span>${esc(lr.stage)}</span>` : "<span>no library run</span>"}
       ${m.crew_co2 != null ? `<span>crew CO₂ ${fmt3(m.crew_co2)}</span>` : ""}${m.crew_min_o2 != null ? `<span>crew O₂ min ${fmt3(m.crew_min_o2)}</span>` : ""}<span>Soyuz ${m.soyuz_ok ? "✓" : "✕"}</span></div>
+      ${S.lib.caveat ? `<div class="s"><span>${esc(S.lib.caveat)}</span></div>` : ""}
       ${r.setup.nozzle ? `<div class="s"><span>✦ nozzle asked at <b style="color:var(--accent)">${xyzTxt(r.setup.nozzle.xyz)} m</b>, blows ${esc(r.setup.nozzle.aim)} (${esc(r.setup.nozzle.label || "")}) · the library has no run there yet, so ${esc(lr ? lr.id : "none")} stands in</span><button class="copy" type="button" data-copy>copy coordinate</button></div>` : ""}</div>${badge(m)}`;
     const cp = $("[data-copy]", card); if (cp) cp.onclick = () => copyText(coordLine(r.setup));
-    if (!S.res) { S.res = await MirScene.create($("#res-scene"), { labels: true, pickable: false }); $("#cutres").onclick = () => { S.res.setCut(!S.res.getCut()); $("#cutres").textContent = `Cutaway: ${S.res.getCut() ? "on" : "off"}`; }; $("#homeres").onclick = () => S.res.home(); }
+    if (!S.res) { S.res = await MirScene.create($("#res-scene"), { labels: true, pickable: false, nozzles: S.lib.nozzles }); $("#cutres").onclick = () => { S.res.setCut(!S.res.getCut()); $("#cutres").textContent = `Cutaway: ${S.res.getCut() ? "on" : "off"}`; }; $("#homeres").onclick = () => S.res.home(); }
     S.res.setSelected(r.setup.nozzle ? null : r.setup.spot); S.res.setCustom(r.setup.nozzle || null); S.res.setFan(r.setup.fan); S.res.setFire(r.setup.fire); S.res.clearFlow(); stopPlay();
     $("#res-msg").textContent = ""; $("#tslider").max = 0; $("#tlabel").textContent = "–"; $("#play").disabled = true;
     if (lr && lr.has_flow) {
       $("#res-msg").textContent = `Loading ${r.name} results…`;
-      try { const info = await S.res.loadFlow(`/api/mir/library/${lr.id}/flow`); S.frames = info.frames; $("#tslider").max = info.frames.length - 1; $("#play").disabled = false; showT(0); $("#res-msg").textContent = "play or scrub; the surfaces follow the time"; }
+      try { const info = await S.res.loadFlow(lr.flow_url || `/api/mir/library/${lr.id}/flow`); S.frames = info.frames; $("#tslider").max = info.frames.length - 1; $("#play").disabled = false; showT(0); $("#res-msg").textContent = "play or scrub; the surfaces follow the time"; }
       catch (e) { $("#res-msg").textContent = `Could not load the 3D result: ${e.message}`; }
     } else $("#res-msg").textContent = lr ? `3D surfaces for ${lr.id} are not on this server yet · the scene shows the setup` : "Results for this run are not on this server yet";
     $("#res-src").textContent = lr ? lr.id : "";
-    S.series = [{ run: id, probeIdx: S.plot.y }]; renderSeriesMenu(); await loadSeries(); drawPlot();
+    S.series = [{ run: id, probeIdx: S.plot.y }]; await loadSeries(); renderSeriesMenu(); drawPlot();
   }
   const badge = (m) => { const o = m.outcome || "—"; const cls = /^out/.test(o) ? "out" : o === "not out" || o === "weakened" ? "notout" : "none"; return `<span class="badge ${cls}">${esc(o)}</span>`; };
   // time slider
@@ -266,15 +267,20 @@
   const seriesCache = {};
   async function loadSeries() { for (const s of S.series) { const r = runOf(s.run), lr = r && libRun(r.library_run); if (!lr || !lr.has_series || seriesCache[lr.id] !== undefined) continue;
     try { seriesCache[lr.id] = await (await fetch(`/api/mir/library/${lr.id}/series`)).json(); } catch { seriesCache[lr.id] = null; } } }
+  const rawKeys = () => { const ks = new Set(); for (const s of S.series) { const r = runOf(s.run), lr = r && libRun(r.library_run), ser = lr && seriesCache[lr.id]; if (ser && ser.raw) Object.keys(ser.raw).forEach((k) => ks.add(k)); } return [...ks]; };
+  const RAW_LABEL = { hrr: "heat release rate (kW)" };
   function renderSeriesMenu() {
-    const y = $("#plot-y"); y.innerHTML = PLOT_Y.map((p, i) => `<option value="${i}"${i === S.plot.y ? " selected" : ""}>${esc(p[2])}</option>`).join("");
+    const y = $("#plot-y"), rk = rawKeys();
+    if (rk.length && !S.plot.raw) S.plot.raw = rk[0];
+    y.innerHTML = rk.map((k) => `<option value="raw:${esc(k)}"${S.plot.raw === k ? " selected" : ""}>${esc(RAW_LABEL[k] || k)}</option>`).join("") +
+      PLOT_Y.map((p, i) => `<option value="${i}"${!S.plot.raw && i === S.plot.y ? " selected" : ""}>${esc(p[2])}</option>`).join("");
     const mn = $("#series-menu"); mn.innerHTML = "";
     const used = new Set(S.series.map((s) => s.run));
     for (const r of (S.store.runs || []).filter((r) => r.kind === "run" && r.status === "done" && !used.has(r.id))) { const b = document.createElement("button"); b.type = "button"; b.textContent = `${r.name} · ${describe(r.setup, true)}`; b.onclick = async () => { if (S.series.length >= 4) { toast("four series fit; remove one first"); return; } S.series.push({ run: r.id }); mn.classList.add("hid"); renderSeriesMenu(); await loadSeries(); drawPlot(); }; mn.append(b); }
     if (!mn.children.length) mn.innerHTML = `<button type="button" disabled>every finished run is on the plot</button>`;
   }
   $("#add-series").onclick = () => $("#series-menu").classList.toggle("hid");
-  $("#plot-y").onchange = (e) => { S.plot.y = +e.target.value; drawPlot(); };
+  $("#plot-y").onchange = (e) => { const v = e.target.value; if (v.startsWith("raw:")) S.plot.raw = v.slice(4); else { S.plot.raw = null; S.plot.y = +v; } drawPlot(); };
   $("#sub-ctl").onchange = drawPlot;
   const controlRun = () => S.lib.runs.find((r) => r.id === "ext_control") || S.lib.runs.find((r) => !r.setup.spot && r.setup.fan && r.setup.fire === 20);
   $("#plot-x").onchange = (e) => { S.plotX = e.target.value; drawPlot(); };
@@ -288,6 +294,21 @@
     const legend = $("#plot-legend"); legend.innerHTML = "";
     const add = (html) => svg.insertAdjacentHTML("beforeend", html);
     const have = S.series.map((s, i) => { const r = runOf(s.run), lr = r && libRun(r.library_run), ser = lr && seriesCache[lr.id]; return { s, r, lr, ser, i }; }).filter((x) => x.r);
+    if (S.plot.raw) {   // the library's own time series, one line per compared run
+      const k = S.plot.raw, lines = have.filter((x) => x.ser && x.ser.raw && x.ser.raw[k]).map((x) => ({ x, pts: x.ser.raw[k] }));
+      have.forEach((x) => { const b = document.createElement("button"); b.type = "button"; b.innerHTML = `<i style="border-color:${COLORS[x.i % 4]}"></i>${esc(x.r.name)}${x.i ? " ×" : ""}`; if (x.i) b.onclick = () => { S.series.splice(x.i, 1); renderSeriesMenu(); drawPlot(); }; legend.append(b); });
+      if (!lines.length) { add(`<text x="${W / 2}" y="${H / 2}" text-anchor="middle">no ${esc(k)} series for these runs</text>`); $("#plot-note").textContent = ""; return; }
+      const xs = lines.flatMap((l) => l.pts.map((d) => d[0])), ys = lines.flatMap((l) => l.pts.map((d) => d[1]));
+      const x0 = 0, x1 = Math.max(...xs) || 1, y0 = Math.min(0, ...ys), y1 = Math.max(...ys) * 1.08 || 1;
+      const X = (v) => L + (v - x0) / (x1 - x0) * (W - L - R), Y = (v) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+      add(`<line class="axis" x1="${L}" y1="${T}" x2="${L}" y2="${H - B}"/><line class="axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`);
+      for (let kk = 0; kk <= 4; kk++) { const v = y0 + (y1 - y0) * kk / 4; add(`<line class="grid" x1="${L}" y1="${Y(v)}" x2="${W - R}" y2="${Y(v)}"/><text x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${fmt3(v)}</text>`); }
+      for (let kk = 0; kk <= 5; kk++) { const v = x0 + (x1 - x0) * kk / 5; add(`<text x="${X(v)}" y="${H - 8}" text-anchor="middle">${v.toFixed(0)}</text>`); }
+      const disc = lines[0].x.ser.discharge_s; if (disc != null) add(`<line class="disc" x1="${X(disc)}" y1="${T}" x2="${X(disc)}" y2="${H - B}"/><text x="${X(disc) + 4}" y="${T + 10}">discharge</text>`);
+      lines.forEach((l) => add(`<path class="ln" stroke="${COLORS[l.x.i % 4]}" d="${l.pts.map((d, j) => (j ? "L" : "M") + X(d[0]).toFixed(1) + "," + Y(d[1]).toFixed(1)).join("")}"/>`));
+      add(`<text x="${W - R}" y="${H - 8}" text-anchor="end">time (s)</text>`);
+      $("#plot-note").textContent = `${RAW_LABEL[k] || k} · from the run library`; return;
+    }
     const withSeries = have.filter((x) => x.ser && x.ser.probes && x.ser.probes[probe] && x.ser.probes[probe][q]);
     have.forEach((x) => { const b = document.createElement("button"); b.type = "button"; b.innerHTML = `<i style="border-color:${COLORS[x.i % 4]}"></i>${esc(x.r.name)}${x.i ? " ×" : ""}`; b.title = x.i ? "remove this series" : ""; if (x.i) b.onclick = () => { S.series.splice(x.i, 1); renderSeriesMenu(); drawPlot(); }; legend.append(b); });
     if (withSeries.length) {   // real time series
@@ -433,7 +454,7 @@
   async function setSwMode(m) { S.swMode = m; $("#sw-charts").classList.toggle("on", m === "charts"); $("#sw-3d").classList.toggle("on", m === "3d"); $("#charts2").classList.toggle("hid", m !== "charts"); $("#charts3d").classList.toggle("hid", m !== "3d"); if (m === "3d") await drawSpotMap(); else drawScatter(); }
   async function drawSpotMap() {
     if (!S.sweepRows) return; const { rows, best, metric } = S.sweepRows;
-    if (!S.map) S.map = await MirScene.create($("#map-scene"), { labels: false, onPick: (id) => { S.cmpPick = id; drawCompare(); }, onScale: (sc) => { $("#map-msg").innerHTML = sc ? `<span class="scale"><u></u>${sc.lo} → ${sc.hi} ${esc(metric[1])}</span><span>click a spot to compare it with the best</span>` : "click a spot to compare it with the best"; } });
+    if (!S.map) S.map = await MirScene.create($("#map-scene"), { labels: false, nozzles: S.lib.nozzles, onPick: (id) => { S.cmpPick = id; drawCompare(); }, onScale: (sc) => { $("#map-msg").innerHTML = sc ? `<span class="scale"><u></u>${sc.lo} → ${sc.hi} ${esc(metric[1])}</span><span>click a spot to compare it with the best</span>` : "click a spot to compare it with the best"; } });
     const vals = {}; for (const k of rows) { const m = metricsOf(k), v = m[S.sweepMetric]; if (k.setup.spot && v != null && (!vals[k.setup.spot] || metric[3] * (v - vals[k.setup.spot].value) > 0)) vals[k.setup.spot] = { value: v, label: fmt3(v), run: k }; }
     S.mapVals = vals; S.map.setValues(vals); S.map.setSelected(best ? best.setup.spot : null); S.map.refresh(); $("#map-meta").textContent = `${metric[1]} · best run at each spot`; drawCompare();
   }
@@ -561,9 +582,11 @@
   async function init() {
     try { [S.lib, S.store] = await Promise.all([api("GET", "/api/mir/library"), api("GET", "/api/mir/store")]); }
     catch (e) { $("#dev").innerHTML = `<div class="empty-note">Could not load the run library: ${esc(e.message)}</div>`; return; }
+    if (S.lib.levels) { for (const k of ["spot", "agent", "flow"]) if (Array.isArray(S.lib.levels[k]) && S.lib.levels[k].length) LV[k] = S.lib.levels[k]; }
+    if (!LV.spot.includes(S.setup.spot)) S.setup.spot = LV.spot[0] || null;
     renderDevices(); syncRunButton(); renderRuns(); renderRail(); renderConversation(); syncContext(); renderSeriesMenu();
     try {
-      S.scene = await MirScene.create($("#scene"), { onPick: (id) => { if (id && S.lib.nozzles[id]) set({ spot: id, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }); else { const c = S.cands.find((x) => x.id === id); if (c && c.in_air !== false) useCandidate(c); } } });
+      S.scene = await MirScene.create($("#scene"), { nozzles: S.lib.nozzles, onPick: (id) => { if (id && S.lib.nozzles[id]) set({ spot: id, agent: S.setup.agent || "CO2", flow: S.setup.flow || 20 }); else { const c = S.cands.find((x) => x.id === id); if (c && c.in_air !== false) useCandidate(c); } } });
       S.sceneNoz = S.scene.nozzles;
       $("#scene-loading").remove(); syncScene();
       $("#cut3d").onclick = () => { S.scene.setCut(!S.scene.getCut()); $("#cut3d").textContent = `Cutaway: ${S.scene.getCut() ? "on" : "off"}`; }; $("#home3d").onclick = () => S.scene.home();

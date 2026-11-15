@@ -20,7 +20,12 @@
 
   async function create(host, opts = {}) {
     if (!window.THREE) throw new Error("three.js did not load");
-    const DATA = await load();
+    const DATA = { ...(await load()) };
+    if (opts.nozzles) {   // {P: {p: [x,y,z], dir: "+x"|"-y"|"auto"|"jet", label, about}} from the run library
+      const vec = (d) => d === "+x" ? [1, 0, 0] : d === "-x" ? [-1, 0, 0] : d === "+y" ? [0, 1, 0] : d === "-y" ? [0, -1, 0] : d === "+z" ? [0, 0, 1] : d === "-z" ? [0, 0, -1] : [0, -1, 0];
+      const noz = {}; for (const k of Object.keys(opts.nozzles)) { const n = opts.nozzles[k]; if (n && n.p && n.p.length === 3) noz[k] = { p: n.p, d: vec(n.dir), dir: n.dir || "auto", label: n.label || k, about: n.about || "" }; }
+      if (Object.keys(noz).length) DATA.nozzles = noz;
+    }
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.localClippingEnabled = true;

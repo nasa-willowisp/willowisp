@@ -10,9 +10,13 @@ Run library (precomputed FDS runs; the device panel snaps to its levels)
   GET  /api/mir/library/<run>/series   probe time series (data/sim/<run>/series.json), 404 until the library lands
   GET  /api/mir/library/<run>/flow     3D iso-surfaces in the viewer's .b64 format (data/sim/<run>/flow.b64.txt)
 
-  The library is data/sim/index.json when it exists (the contract below). Until then it is built from the
-  committed experiment summaries: the stage-1 extinguisher sweep (before the auto-ignition fix) and the
-  5 scenario runs, so every number on screen is a real FDS result and says which stage it came from.
+  The library is the simulation team's bundle when it exists: data/sim/index.json with schema
+  "willowisp.mir.library/1" (simulation/mir/library/README.md; built by simulation/mir/library/export.py
+  from the v4.1 ext360 runs, served raw by rag/sim_routes.py at /api/sim/*). Its runs are mapped to the
+  shape below; its positions (P1-P7, with coordinates) replace the preset spots; its 3D flow files are read
+  through /mir/viewer/flow/. A bundle marked "mock" (synthetic numbers) is ignored. Until a real bundle
+  lands, the library is built from the committed experiment summaries: the stage-1 extinguisher sweep
+  (before the auto-ignition fix) and the 5 scenario runs, so every number on screen is a real FDS result.
 
   data/sim/index.json: {"source": "...", "runs": [{"id": "ext_P2_CO2_q20",
      "setup": {"spot": "P2"|null, "agent": "CO2"|"N2"|"He"|null, "flow": 20|null, "fan": true, "fire": 20, "discharge": "standard"|"late"},
@@ -46,7 +50,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from . import config
@@ -67,14 +71,14 @@ allow_live = lambda ip: None  # noqa: E731
 client_ip = lambda request: request.client.host if request.client else "?"  # noqa: E731
 _lock = threading.Lock()
 
-_ASSET = re.compile(r"(/static/mir/[\w.-]+\.(?:js|css|json))(?=[\"'])")
+_ASSET = re.compile(r"(/static/(?:mir/)?[\w.-]+\.(?:js|css|json))(?=[\"'])")
 
 
 def _page(name: str) -> Response:
-    """A page with its /static/mir/ asset URLs stamped with each file's modification time (Cloudflare caches assets)."""
+    """A page with its /static/ asset URLs stamped with each file's modification time (Cloudflare caches assets)."""
     html = (MIR / name).read_text(encoding="utf-8")
     def stamp(m):
-        f = MIR / m.group(1).rsplit("/", 1)[1]
+        f = STATIC / m.group(1)[len("/static/"):]
         return f"{m.group(1)}?v={int(f.stat().st_mtime)}" if f.is_file() else m.group(1)
     return Response(_ASSET.sub(stamp, html), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
@@ -85,7 +89,21 @@ def main_page():
 
 
 @router.get("/mir/flyin")
-def flyin_page():
+def flyin_page(request: Request):
+    """The simulation team's fly-in page (9.6 MB three.js, found by rag/sim_routes.flyin_path: $WILLOWISP_FLYIN, the
+    local_dev page, or the bundle's flyin.html) when it exists, told to come back to /mir; else this repo's own fly-in."""
+    try:
+        from .sim_routes import flyin_path
+        real = flyin_path()
+    except Exception:  # noqa: BLE001
+        real = None
+    if real is not None:
+        q = request.query_params
+        if not q.get("next"):
+            nxt = "/mir" + ("?q=" + q["q"] if q.get("q") else "")
+            from urllib.parse import urlencode
+            return RedirectResponse("/mir/flyin?" + urlencode({"autoplay": "1", "clean": "1", "next": nxt}), status_code=307, headers={"Cache-Control": "no-cache"})
+        return FileResponse(real, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
     return _page("flyin.html")
 
 
@@ -166,15 +184,74 @@ def _built_library() -> dict:
             "runs": runs}
 
 
-def library() -> dict:
+def _bundle_index() -> dict | None:
+    """The simulation team's index.json when it is a real (not mock) library of their schema."""
     idx = SIMDATA / "index.json"
-    lib = json.loads(idx.read_text()) if idx.is_file() else _built_library()
+    if not idx.is_file():
+        return None
+    try:
+        d = json.loads(idx.read_text())
+    except (OSError, ValueError):
+        return None
+    if not str(d.get("schema", "")).startswith("willowisp.mir.library") or d.get("mock"):
+        return None
+    return d
+
+
+def _from_bundle(d: dict) -> dict:
+    """Their runs in this module's shape. params.ext -> setup; metrics are the same names; outcome follows their
+    classes (reached / partial / missed) with 'out in N s' when the fire went out and stayed out."""
+    runs = []
+    for r in d.get("runs", []):
+        if r.get("status") != "done":
+            continue
+        pr, ext, m = r.get("params", {}), (r.get("params", {}) or {}).get("ext"), dict(r.get("metrics") or {})
+        setup = {"spot": ext.get("position") if ext else None, "agent": ext.get("agent") if ext else None,
+                 "flow": ext.get("flow_l_s") if ext else None, "fan": bool(pr.get("fan_on", True)), "fire": pr.get("hrr_kw", 20),
+                 "discharge": "late" if ext and (ext.get("start_s") or 60) > 100 else "standard",
+                 "nozzle": ({"xyz": ext["xyz"], "aim": ext.get("aim", "auto"), "label": "placed point", "source": "library"}
+                            if ext and ext.get("xyz") and not isinstance(ext.get("position"), str) else None)}   # presets stay presets
+        t_out, reig = m.get("t_out_after_discharge_s"), m.get("reignited_s")
+        if not ext:
+            outcome = "no discharge"
+        elif t_out is not None and reig is None:
+            outcome = f"out in {t_out:.0f} s"
+        elif t_out is not None:
+            outcome = "knocked down, then re-lit"
+        else:
+            outcome = {"reached": "agent reached the flame", "partial": "agent partly reached the flame", "missed": "agent missed the flame"}.get(m.get("outcome"), "not affected")
+        m.update({"agent_at_jet": m.get("flame_base_max_agent"), "crew_co2": m.get("core_hatch_max_co2"), "crew_min_o2": m.get("core_hatch_min_o2"),
+                  "soyuz_ok": m.get("soyuz_hatch_vis_below_3m_s") is None, "t_out": t_out, "hrr_after": m.get("mean_hrr_after_discharge_kw"),
+                  "peak_hrr": m.get("peak_hrr_kw"), "outcome": outcome})
+        runs.append({"id": r["id"], "label": r.get("label"), "setup": setup, "stage": f"library {d.get('geometry', {}).get('version', '')} · {d.get('family', '')}".strip(" ·"),
+                     "metrics": m, "has_series": bool(r.get("series")), "has_flow": bool(r.get("flow")),
+                     "flow_url": f"/mir/viewer/flow/flow_{r['id']}.b64.txt" if r.get("flow") else None, "series_raw": r.get("series") or None})
+    nozzles = {}
+    for k, v in (d.get("positions") or {}).items():
+        nozzles[k] = {"label": v.get("label", k), "about": v.get("about", ""), "dir": v.get("aim") or v.get("dir") or "auto",
+                      "p": v.get("xyz_m") or v.get("xyz"), "xyz": v.get("xyz")}
+    fac = d.get("factors") or {}
+    levels = dict(LEVELS)
+    if fac.get("ext_position"):
+        levels["spot"] = [x for x in fac["ext_position"] if x]
+    if fac.get("ext_agent"):
+        levels["agent"] = list(fac["ext_agent"])
+    if fac.get("ext_flow_l_s"):
+        levels["flow"] = [int(x) for x in fac["ext_flow_l_s"]]
+    return {"source": f"simulation team's run library · {d.get('family', '')} · geometry {d.get('geometry', {}).get('version', '?')} · generated {d.get('generated', '')}",
+            "runs": runs, "nozzles": nozzles, "levels": levels, "caveat": d.get("caveat"), "control": d.get("control"), "bundle": True}
+
+
+def library() -> dict:
+    b = _bundle_index()
+    lib = _from_bundle(b) if b else _built_library()
     c = _conditions()
     ext = c.get("extinguisher", {})
-    lib["levels"] = LEVELS
-    lib["nozzles"] = ext.get("positions", {})
+    lib.setdefault("levels", LEVELS)
+    if not lib.get("nozzles"):
+        pre = _presets()
+        lib["nozzles"] = {k: {**v, "p": pre.get(k, {}).get("p")} for k, v in ext.get("positions", {}).items()}
     lib["probes"] = {p["id"]: p for p in ext.get("probes", [])}
-    lib["flex"] = {k: v.get("flex") for k, v in ext.get("agents", {}).items()}
     lib["discharge"] = {"start_s": 60, "late_start_s": 150, "duration_s": 20}
     return lib
 
@@ -214,6 +291,9 @@ def api_library():
 
 @router.get("/api/mir/library/{run}/series")
 def api_series(run: str):
+    lr = next((r for r in library()["runs"] if r["id"] == run), None)
+    if lr and lr.get("series_raw"):
+        return {"raw": lr["series_raw"], "ignition_s": 30, "discharge_s": 150 if lr["setup"].get("discharge") == "late" else 60}
     p = _simfile(run, "series.json")
     return FileResponse(p, media_type="application/json", headers={"Cache-Control": "max-age=600"})
 
@@ -622,7 +702,11 @@ def _presets() -> dict:
 
 def nearest_spot(xyz) -> tuple[str | None, float]:
     best, bd = None, math.inf
-    for k, n in _presets().items():
+    b = _bundle_index()
+    spots = {k: {"p": v.get("xyz_m") or v.get("xyz")} for k, v in (b.get("positions") or {}).items()} if b else _presets()
+    for k, n in spots.items():
+        if not n.get("p"):
+            continue
         d = math.dist(xyz, n["p"])
         if d < bd:
             best, bd = k, d

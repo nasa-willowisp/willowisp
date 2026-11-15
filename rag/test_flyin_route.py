@@ -84,12 +84,12 @@ def test_no_file_rejects_offsite_next(env, nxt):
     assert r.status_code == 307 and r.headers["location"] == "/mir/main"
 
 
-def test_start_tile_goes_to_flyin():
+def test_start_card_goes_to_flyin():
     html = (ROOT / "rag" / "static" / "index.html").read_text()
-    assert 'class="tile" href="/mir/flyin?autoplay=1&clean=1&next=/mir/main"' in html
+    assert 'id="env-mir" href="/mir/flyin"' in html
     assert 'href="/simulation"' not in html
-    # a typed question rides along as next=/mir/main?q=<encoded>, so Main's chat asks it
-    assert 'encodeURIComponent("/mir/main?q=" + q)' in html and "clean=1" in html
+    # a typed question rides along as /mir/flyin?q=<encoded>, so Main's chat asks it
+    assert '"/mir/flyin?q=" + encodeURIComponent(q)' in html
 
 
 def test_flyin_fallback_carries_the_question_to_main(env):

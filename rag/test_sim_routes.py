@@ -1152,10 +1152,11 @@ def test_main_loads_the_shared_scripts_before_its_own():
         assert (sim_routes.STATIC_DIR / n).is_file()
 
 
-def test_start_tile_opens_main_and_tour_follows_it():
+def test_start_card_opens_the_flyin():
+    """The Start page's Mir environment card leads into the fly-in and on to Main; a typed question rides along."""
     html = (sim_routes.STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    assert '<a class="tile" href="/mir/flyin?autoplay=1&clean=1&next=/mir/main">' in html and 'href="/simulation"' not in html
-    assert html.count('.tile[href^="/mir/flyin"]') == 1 and '.tile:not([href^="/mir/flyin"])' in html
+    assert 'id="env-mir" href="/mir/flyin"' in html and 'href="/simulation"' not in html
+    assert '"/mir/flyin?q=" + encodeURIComponent(q)' in html
 
 
 # ------------------------------------------------------------------ solver fields (/mir/fields)
@@ -1293,7 +1294,7 @@ def test_library_does_not_add_fields_to_a_mock_run(empty_env):
 def test_standalone_start_screen_leads_into_flyin_then_main(empty_env):
     r = empty_env.get("/")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-    assert 'href="/mir/flyin?autoplay=1&clean=1&next=/mir/main"' in r.text
+    assert 'id="env-mir" href="/mir/flyin"' in r.text
     assert re.search(r'/static/ww\.js\?v=\d+', r.text)          # same stamping as the full server's page helper
     for tile in ('href="/lab"', 'href="/investigations"', 'href="/gaps"'):
         assert tile in r.text
