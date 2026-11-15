@@ -14,8 +14,6 @@ import pytest
 MIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB_DIR = os.path.join(MIR, "library")
 MOCK = os.path.join(LIB_DIR, "mock", "index.json")
-sys.path.insert(0, os.path.join(MIR, "simulation"))
-import scenarios as SC  # noqa: E402
 
 
 def _module(name, path):
@@ -28,6 +26,8 @@ def _module(name, path):
 L = _module("mir_library", os.path.join(LIB_DIR, "library.py"))
 X = _module("mir_library_export", os.path.join(LIB_DIR, "export.py"))
 IDX = L.load_index(MOCK)
+# the v2 mock (39 runs, many factor levels, no geometry): exercises the generic nearest/sweep rules
+V2 = L.load_index(os.path.join(MIR, "tests", "fixtures", "v2_index.json"))
 
 
 def _run(rid, group, status="done", atmosphere="cabin", fan_on=True, hrr_kw=20, ext=None, metrics=None):
@@ -49,27 +49,27 @@ def _index(runs, mock=False):
 
 # ---------------------------------------------------------------- nearest
 def test_exact_match():
-    r = L.nearest(IDX, {"ext_position": "P2", "ext_agent": "N2", "ext_flow_l_s": 6})
+    r = L.nearest(V2, {"ext_position": "P2", "ext_agent": "N2", "ext_flow_l_s": 6})
     assert r["match"] == "exact" and r["distance"] == 0 and r["differences"] == []
     assert r["run"]["id"] == "ext_P2_N2_q6" and "series" not in r["run"]
     assert r["mock"] is True
 
 
 def test_exact_match_from_http_strings():
-    r = L.nearest(IDX, {"ext_position": "p1", "ext_agent": "co2", "ext_flow_l_s": "20", "fan_on": "false",
+    r = L.nearest(V2, {"ext_position": "p1", "ext_agent": "co2", "ext_flow_l_s": "20", "fan_on": "false",
                         "hrr_kw": "", "atmosphere": "cabin"})
     assert r["run"]["id"] == "ext_P1_CO2_q20_fan_off" and r["match"] == "exact"
 
 
 def test_nearest_with_differences():
     # P3 was only run with CO2 at 20 L/s: N2 at 20 L/s goes to the closest N2 run or to P3 CO2
-    r = L.nearest(IDX, {"ext_position": "P3", "ext_agent": "N2", "ext_flow_l_s": 20})
+    r = L.nearest(V2, {"ext_position": "P3", "ext_agent": "N2", "ext_flow_l_s": 20})
     assert r["match"] == "nearest"
     got = {d["factor"]: (d["asked"], d["got"]) for d in r["differences"]}
     assert r["run"]["id"] == "ext_P3_CO2_q20"          # agent 5 < position 10
     assert got == {"ext_agent": ("N2", "CO2")} and r["distance"] == 5
     # 10 L/s sits between 6 and 20: |log2(6/10)| = 0.74 < |log2(20/10)| = 1, so q6
-    r = L.nearest(IDX, {"ext_position": "P1", "ext_agent": "CO2", "ext_flow_l_s": 10})
+    r = L.nearest(V2, {"ext_position": "P1", "ext_agent": "CO2", "ext_flow_l_s": 10})
     assert r["run"]["id"] == "ext_P1_CO2_q6"
     assert r["distance"] == pytest.approx(2 * abs(math.log2(6 / 10)), abs=1e-6)
     assert r["differences"] == [{"factor": "ext_flow_l_s", "asked": 10, "got": 6}]
@@ -99,18 +99,18 @@ def test_atmosphere_preference():
     assert r["run"]["id"] == "cab"
     assert {"factor": "atmosphere", "asked": "moon", "got": "cabin"} in r["differences"]
     # on the mock: Moon with no extinguisher -> moon_base, Moon with P1 CO2 q20 -> the moon variant
-    assert L.nearest(IDX, {"atmosphere": "moon"})["run"]["id"] == "moon_base"
-    r = L.nearest(IDX, {"atmosphere": "moon", "ext_position": "P1", "ext_agent": "CO2", "ext_flow_l_s": 20})
+    assert L.nearest(V2, {"atmosphere": "moon"})["run"]["id"] == "moon_base"
+    r = L.nearest(V2, {"atmosphere": "moon", "ext_position": "P1", "ext_agent": "CO2", "ext_flow_l_s": 20})
     assert r["run"]["id"] == "ext_P1_CO2_q20_moon" and r["match"] == "exact"
 
 
 def test_control_preferred_over_scenario():
-    assert L.nearest(IDX, {})["run"]["id"] == "ext_control"
-    assert L.nearest(IDX, {"ext_position": None})["run"]["id"] == "ext_control"
-    assert L.nearest(IDX, {"ext_position": "none", "atmosphere": "cabin"})["run"]["id"] == "ext_control"
+    assert L.nearest(V2, {})["run"]["id"] == "ext_control"
+    assert L.nearest(V2, {"ext_position": None})["run"]["id"] == "ext_control"
+    assert L.nearest(V2, {"ext_position": "none", "atmosphere": "cabin"})["run"]["id"] == "ext_control"
     # a scenario that matches better still wins
-    assert L.nearest(IDX, {"fan_on": False})["run"]["id"] == "fan_off"
-    assert L.nearest(IDX, {"hrr_kw": 40})["run"]["id"] == "hrr_40kw"
+    assert L.nearest(V2, {"fan_on": False})["run"]["id"] == "fan_off"
+    assert L.nearest(V2, {"hrr_kw": 40})["run"]["id"] == "hrr_40kw"
 
 
 def test_status_filtering():
@@ -128,15 +128,15 @@ def test_status_filtering():
 
 
 def test_get_run_and_unknown_factor():
-    assert L.get_run(IDX, "baseline")["series"]["hrr"]
-    assert L.get_run(IDX, "nope") is None
+    assert L.get_run(V2, "baseline")["series"]["hrr"]
+    assert L.get_run(V2, "nope") is None
     with pytest.raises(ValueError):
-        L.nearest(IDX, {"colour": "red"})
+        L.nearest(V2, {"colour": "red"})
 
 
 # ---------------------------------------------------------------- sweep
 def test_sweep_rows_and_missing():
-    s = L.sweep(IDX, {"ext_position": ["P1", "P3"], "ext_agent": ["CO2", "N2"], "ext_flow_l_s": [6, 20]})
+    s = L.sweep(V2, {"ext_position": ["P1", "P3"], "ext_agent": ["CO2", "N2"], "ext_flow_l_s": [6, 20]})
     ids = [r["id"] for r in s["rows"]]
     assert ids[:2] == ["ext_P1_CO2_q6", "ext_P1_CO2_q20"]
     # factors not listed are free, so the P1 CO2 q20 variants (fan_off, late, hrr40, moon) come too
@@ -148,108 +148,148 @@ def test_sweep_rows_and_missing():
     row = s["rows"][0]
     assert set(row) == {"id", "label", "params", "metrics", "status"}
     # one factor pinned removes the variants
-    s = L.sweep(IDX, {"ext_position": ["P1"], "ext_agent": ["CO2"], "ext_flow_l_s": [20],
+    s = L.sweep(V2, {"ext_position": ["P1"], "ext_agent": ["CO2"], "ext_flow_l_s": [20],
                       "fan_on": [True], "atmosphere": ["cabin"], "hrr_kw": [20], "discharge_start_s": [60]})
     assert [r["id"] for r in s["rows"]] == ["ext_P1_CO2_q20"] and s["missing"] == []
 
 
 def test_sweep_no_extinguisher_level():
-    s = L.sweep(IDX, {"ext_position": [None], "atmosphere": ["cabin"]})
+    s = L.sweep(V2, {"ext_position": [None], "atmosphere": ["cabin"]})
     ids = {r["id"] for r in s["rows"]}
     assert ids == {"baseline", "fan_off", "short_90s", "long_14min", "hrr_40kw", "ext_control"}
 
 
-# ---------------------------------------------------------------- mock / export
-REQUIRED_TOP = {"schema", "mock", "generated", "case", "atmospheres", "positions", "factors", "runs"}
+# ---------------------------------------------------------------- v4.1 positions
+PRESET_XYZ = {"P1": ([2.5, 1.3, -0.7], "-y"), "P2": ([2.3, 1.1, -0.7], "+x"), "P3": ([2.7, 1.3, -0.3], "-z"),
+              "P4": ([2.7, -1.5, -0.7], "+y"), "P5": ([3.3, 1.1, -0.7], "-x"), "P6": ([0.1, 0.3, 0.3], "+x"),
+              "P7": ([1.7, 0.1, -0.3], "+x")}
+
+
+@pytest.mark.parametrize("pos,xyz,aim", [
+    ({"u": -0.3, "v": -0.2, "w": 0.0, "aim": "jet"}, [2.5, 1.3, -0.7], "-y"),
+    ({"u": 0.0, "v": 2.6, "w": 0.0, "aim": "+y"}, [2.7, -1.5, -0.7], "+y"),
+    ({"u": -1.1, "v": 1.1, "w": 0.3, "aim": "auto"}, [1.7, 0.1, -0.3], "+x"),
+    ({"u": -1.1, "v": 1.1, "w": 0.3}, [1.7, 0.1, -0.3], "+x"),        # aim defaults to auto
+    ({"u": 0.53, "v": 0.04, "w": 0.06, "aim": "-x"}, [3.3, 1.1, -0.7], "-x"),   # snapped to the 0.2 m cell
+    ("P3", [2.7, 1.3, -0.3], "-z"),
+])
+def test_resolve_position(pos, xyz, aim):
+    r = L.resolve_position(IDX, pos)
+    assert r["xyz"] == pytest.approx(xyz) and r["aim"] == aim
+
+
+@pytest.mark.parametrize("bad", [{"u": 99, "v": 0, "w": 0}, {"u": 0, "v": 0, "w": 0, "aim": "up"},
+                                 {"u": "a", "v": 0, "w": 0}, {"u": 0, "v": 0}, "P9"])
+def test_resolve_position_rejects(bad):
+    with pytest.raises(ValueError):
+        L.resolve_position(IDX, L.normalize("ext_position", bad))
+
+
+def test_normalize_position_forms():
+    assert L.normalize("ext_position", "p4") == "P4"
+    assert L.normalize("ext_position", "none") is None
+    want = {"u": -0.6, "v": 0.8, "w": 0.2, "aim": "auto"}
+    assert L.normalize("ext_position", '{"u": -0.6, "v": 0.8, "w": 0.2}') == want
+    assert L.normalize("ext_position", {"u": "-0.6", "v": 0.8, "w": 0.2, "aim": "AUTO", "xyz": [0, 0, 0]}) == want
+
+
+def test_presets_resolve_to_their_own_cells():
+    for pid, (xyz, aim) in PRESET_XYZ.items():
+        p = IDX["positions"][pid]
+        assert p["xyz"] == pytest.approx(xyz) and p["aim"] == aim and p["dir"] == aim, pid
+        r = L.resolve_position(IDX, dict(zip("uvw", p["uvw"]), aim=p["aim_spec"]))
+        assert r["xyz"] == pytest.approx(xyz) and r["aim"] == aim, pid
+
+
+def test_uvw_same_cell_as_preset_is_exact():
+    q = {"ext_position": {"u": 0.0, "v": 2.6, "w": 0.0, "aim": "+y"}}
+    r = L.nearest(IDX, q)
+    assert r["match"] == "exact" and r["run"]["id"] == "ext360_P4" and r["differences"] == []
+    q = {"ext_position": {"u": -0.05, "v": 2.55, "w": 0.05, "aim": "+y"}}   # same 0.2 m cell
+    assert L.nearest(IDX, q)["match"] == "exact"
+
+
+def test_uvw_off_grid_point_is_nearest_with_distance():
+    r = L.nearest(IDX, {"ext_position": {"u": 0.42, "v": 2.6, "w": 0.0, "aim": "+y"}})
+    assert r["match"] == "nearest" and r["run"]["id"] == "ext360_P4"
+    (d,) = r["differences"]
+    assert d["factor"] == "ext_position" and d["got"] == "P4"
+    assert d["asked"] == {"u": 0.42, "v": 2.6, "w": 0.0, "aim": "+y"}
+    assert d["distance_m"] == pytest.approx(0.6)
+    # same cell, other aim: nearest, not exact
+    r = L.nearest(IDX, {"ext_position": {"u": 0.0, "v": 2.6, "w": 0.0, "aim": "-x"}})
+    assert r["match"] == "nearest" and r["run"]["id"] == "ext360_P4"
+
+
+def test_preset_and_control_exact_in_mock():
+    for pid in PRESET_XYZ:
+        r = L.nearest(IDX, {"ext_position": pid})
+        assert r["match"] == "exact" and r["run"]["id"] == f"ext360_{pid}"
+    r = L.nearest(IDX, {"ext_position": "none"})
+    assert r["match"] == "exact" and r["run"]["id"] == "ext360_control"
+
+
+def test_sweep_over_presets_and_points():
+    s = L.sweep(IDX, {"ext_position": ["P1", "P2", "P3", "P4", "P5", "P6", "P7"]})
+    assert [r["id"] for r in s["rows"]] == [f"ext360_P{i}" for i in range(1, 8)] and s["missing"] == []
+    s = L.sweep(IDX, {"ext_position": [{"u": 0.0, "v": 2.6, "w": 0.0, "aim": "+y"}, {"u": 0.4, "v": 0, "w": 0}]})
+    assert [r["id"] for r in s["rows"]] == ["ext360_P4"] and len(s["missing"]) == 1
+
+
+# ---------------------------------------------------------------- mock / export (v4.1, ext360 family)
+REQUIRED_TOP = {"schema", "mock", "generated", "case", "geometry", "family", "control", "atmospheres",
+                "positions", "factors", "runs"}
 REQUIRED_RUN = {"id", "label", "group", "params", "status", "metrics", "series", "flow"}
 REQUIRED_PARAMS = {"atmosphere", "o2", "p_kpa", "fan_on", "fan_flow_m3_s", "hrr_kw", "burn_s", "t_end_s", "ext"}
+IDS = ["ext360_control"] + [f"ext360_P{i}" for i in range(1, 8)]
 
 
 def test_mock_schema():
     d = json.load(open(MOCK, encoding="utf-8"))
     assert REQUIRED_TOP <= set(d) and d["schema"] == "willowisp.mir.library/1" and d["mock"] is True
     assert d["case"] == "mir_kvant1_1997" and "synthetic" in d["note"]
-    assert d["atmospheres"] == {"cabin": {"o2": 0.21, "p_kpa": 101.325, "label": "Mir cabin"},
-                                "moon": {"o2": 0.30, "p_kpa": 70.3, "label": "Moon Base"}}
-    assert list(d["positions"]) == ["P1", "P2", "P3", "P4", "P5", "P6"]
+    assert d["family"] == "ext360" and d["control"] == "ext360_control"
+    g = d["geometry"]
+    assert g["version"] == "v4.1" and g["dx"] == 0.2 and g["shape"] == [77, 22, 22]
+    assert g["origin"] == [-4.2, -2.2, -2.2] and g["candle_xyz"] == [2.8, 1.1, -0.7] and g["jet_axis"] == "-y"
+    assert list(d["positions"]) == list(PRESET_XYZ)
     for p in d["positions"].values():
-        assert {"label", "about", "dir", "xyz"} <= set(p) and len(p["xyz"]) == 3
-    assert d["positions"]["P1"]["dir"] == "-y" and d["positions"]["P1"]["xyz"] == [2.7, 1.4, -0.9]
+        assert {"label", "about", "dir", "aim", "aim_spec", "xyz", "uvw"} <= set(p)
     f = d["factors"]
-    assert f["atmosphere"] == ["cabin", "moon"] and f["fan_on"] == [True, False] and f["hrr_kw"] == [20, 40]
-    assert f["ext_position"] == [None, "P1", "P2", "P3", "P4", "P5", "P6"]
-    assert f["ext_agent"] == ["CO2", "N2", "He"] and f["ext_flow_l_s"] == [2, 6, 20, 60]
-    assert f["discharge_start_s"] == [60, 150]
-    assert [r["id"] for r in d["runs"]] == list(SC.load()["scenarios"])
+    assert f == {"atmosphere": ["cabin"], "fan_on": [True], "hrr_kw": [20],
+                 "ext_position": [None] + list(PRESET_XYZ), "ext_agent": ["CO2"], "ext_flow_l_s": [20],
+                 "discharge_start_s": [60]}
+    assert [r["id"] for r in d["runs"]] == IDS
     for r in d["runs"]:
         assert REQUIRED_RUN <= set(r), r["id"]
         assert REQUIRED_PARAMS <= set(r["params"]), r["id"]
-        assert r["status"] == "done" and r["flow"] is None
-        assert 30 <= len(r["series"]["hrr"]) <= 50
+        assert r["status"] == "done" and r["flow"] is None and r["params"]["t_end_s"] == 360
         assert r["metrics"]["completed"] is True and "peak_hrr_kw" in r["metrics"]
-        if r["group"] in ("extinguisher", "control") or r["id"].startswith("ext_"):
-            for k in ("t_out_after_discharge_s", "mean_hrr_after_discharge_kw", "flame_base_min_o2",
-                      "core_hatch_max_co2", "core_hatch_min_o2"):
-                assert k in r["metrics"], (r["id"], k)
-        if r["params"]["ext"]:
-            for k in ("agent_kg", "flame_base_max_agent", "core_hatch_max_agent"):
-                assert k in r["metrics"], (r["id"], k)
+        e = r["params"]["ext"]
+        if r["id"] == "ext360_control":
+            assert e is None and r["group"] == "control"
+            continue
+        pid = r["id"].split("_")[1]
+        assert r["group"] == "extinguisher"
+        assert e["position"] == pid and e["agent"] == "CO2" and e["flow_l_s"] == 20
+        assert e["start_s"] == 60 and e["duration_s"] == 20
+        assert e["xyz"] == PRESET_XYZ[pid][0] and e["aim"] == PRESET_XYZ[pid][1]
+        for k in ("t_out_after_discharge_s", "agent_kg", "flame_base_min_o2", "core_hatch_max_co2", "outcome"):
+            assert k in r["metrics"], (r["id"], k)
 
 
-def _expected(rid):
-    """Params implied by the scenario id alone."""
-    e = {"atmosphere": "cabin", "fan_on": True, "hrr_kw": 20, "burn_s": 300, "t_end_s": 600, "ext": None,
-         "group": "scenario"}
-    m = re.match(r"ext_(P\d)_(CO2|N2|He)_q(\d+)(?:_(\w+))?$", rid)
-    if rid == "ext_control":
-        e.update(t_end_s=360, group="control")
-    elif m:
-        e.update(t_end_s=360, group="extinguisher",
-                 ext={"position": m.group(1), "agent": m.group(2), "flow_l_s": int(m.group(3)),
-                      "start_s": 60, "duration_s": 20})
-        var = m.group(4)
-        if var == "fan_off":
-            e["fan_on"] = False
-        elif var == "late":
-            e["ext"]["start_s"] = 150
-        elif var == "hrr40":
-            e["hrr_kw"] = 40
-        elif var == "moon":
-            e.update(atmosphere="moon", group="moon")
-        else:
-            assert var is None, rid
-    else:
-        e.update({"fan_off": {"fan_on": False}, "short_90s": {"burn_s": 90}, "long_14min": {"burn_s": 840},
-                  "hrr_40kw": {"hrr_kw": 40}, "baseline": {},
-                  "moon_base": {"atmosphere": "moon", "group": "moon"}}[rid])
-    return e
-
-
-def test_mock_params_consistent_with_id():
+def test_mock_derived_consistent():
     for r in IDX["runs"]:
-        e, p = _expected(r["id"]), r["params"]
-        assert r["group"] == e.pop("group"), r["id"]
-        for k, v in e.items():
-            assert p[k] == v, (r["id"], k, p[k], v)
-        atm = IDX["atmospheres"][p["atmosphere"]]
-        assert p["o2"] == atm["o2"] and p["p_kpa"] == atm["p_kpa"], r["id"]
-        assert (p["fan_flow_m3_s"] > 0) == p["fan_on"]
-        if p["ext"]:
-            assert r["label"].startswith(f"{p['ext']['position']} {IDX['positions'][p['ext']['position']]['label']} · "
-                                         f"{p['ext']['agent']} · {p['ext']['flow_l_s']} L/s"), r["label"]
-
-
-def test_mock_extinguisher_numbers_are_monotone():
-    """Synthetic t_out: better position, agent or more flow never puts the fire out later."""
-    def t_out(rid):
-        v = L.get_run(IDX, rid)["metrics"]["t_out_after_discharge_s"]
-        return float("inf") if v is None else v
-    for a in ("CO2", "N2", "He"):
-        for p in ("P1", "P2"):
-            seq = [t_out(f"ext_{p}_{a}_q{q}") for q in (2, 6, 20, 60)]
-            assert seq == sorted(seq, reverse=True), (p, a, seq)
-    seq = [t_out(f"ext_P{i}_CO2_q20") for i in range(1, 7)]
-    assert seq == sorted(seq)
+        m = r["metrics"]
+        if not r["params"]["ext"]:
+            assert m["outcome"] is None, r["id"]
+            continue
+        t_out, back = m["t_out_after_discharge_s"], m.get("reignited_s")
+        want = ("out" if back is None else "relit") if t_out is not None else (
+            "reduced" if (m["knockdown_pct"] or 0) >= 0.2 else "none")
+        assert m["outcome"] == want, r["id"]
+        assert 0 <= m["knockdown_pct"] <= 1 and m["min_hrr_after_discharge_kw"] >= 0
+    assert {r["metrics"]["outcome"] for r in IDX["runs"]} >= {None, "out", "none"}
 
 
 def test_export_mock_idempotent(tmp_path):
@@ -262,32 +302,68 @@ def test_export_mock_idempotent(tmp_path):
     assert not (tmp_path / "viewer").exists()
 
 
-def test_export_real_statuses(tmp_path, monkeypatch):
-    monkeypatch.setattr(X, "RUNS_DIR", str(tmp_path / "no_runs"))
-    """Real mode with a fake results.json: done / failed / pending and the flattened metrics."""
-    summ = {"completed": True, "t_last_s": 360.0, "peak_hrr_kw": 21.0,
-            "extinguisher": {"position": "P1", "agent": "CO2", "flow": "q20", "agent_kg": 0.72,
-                             "t_out_after_discharge_s": 3.0, "reignited_s": None}}
-    res = {"scenarios": {"ext_P1_CO2_q20": {"summary": summ, "hrr": [[0, 0], [60, 20]], "t": [], "probes": {}},
-                         "ext_control": {"summary": {"completed": False, "t_last_s": 100.0, "peak_hrr_kw": 20.0},
-                                         "hrr": [[0, 0]], "t": [], "probes": {}},
-                         "not_a_scenario": {"summary": {"completed": True}, "hrr": []}}}
-    rp = tmp_path / "results.json"
-    rp.write_text(json.dumps(res))
+def _csv(path, units, head, rows):
+    path.write_text("\n".join([",".join(units), ",".join(head)] + [",".join(f"{v:.6E}" for v in r) for r in rows]) + "\n")
+
+
+def _fake_run(runs, rid, hrr_rows, done=True, agent=0.05):
+    d = runs / rid
+    d.mkdir(parents=True)
+    chid = f"kvant1_{rid}"
+    _csv(d / f"{chid}_hrr.csv", ["s", "kW"], ["Time", "HRR"], hrr_rows)
+    probes = ["flame_base_oxygen", "core_hatch_oxygen", "core_hatch_visibility", "core_hatch_temperature",
+              "soyuz_hatch_visibility", "soyuz_hatch_temperature", "soyuz_hatch_carbon_monoxide"]
+    if rid != "ext360_control":
+        probes += ["flame_base_agent", "core_hatch_agent"]
+    rows = []
+    for t, _ in hrr_rows:
+        vals = {"flame_base_oxygen": 0.2, "core_hatch_oxygen": 0.205, "core_hatch_visibility": 30.0 - t / 20,
+                "core_hatch_temperature": 25 + t / 60, "soyuz_hatch_visibility": 30 - t / 10,
+                "soyuz_hatch_temperature": 25.0, "soyuz_hatch_carbon_monoxide": 1e-4,
+                "flame_base_agent": agent if 60 <= t <= 90 else 0.0, "core_hatch_agent": agent / 10}
+        rows.append([t] + [vals[p] for p in probes])
+    _csv(d / f"{chid}_devc.csv", ["s"] + ["x"] * len(probes), ["Time"] + probes, rows)
+    tail = "STOP: FDS completed successfully" if done else ""
+    t_last = hrr_rows[-1][0]
+    (d / f"{chid}.out").write_text(f" Step Size:  0.1E+00 s, Total Time:  {t_last:.5f} s\n{tail}\n")
+
+
+def test_export_v41_from_run_folders(tmp_path):
+    geo = tmp_path / "geo"
+    runs = geo / "runs"
+    flat = [[float(t), 0.0 if t < 30 else 20.0] for t in range(0, 361, 10)]
+    out_series = [[t, (h if t < 60 or t >= 330 else (0.5 if t >= 70 else h))] for t, h in flat]
+    _fake_run(runs, "ext360_control", flat)
+    _fake_run(runs, "ext360_P1", out_series)
+    _fake_run(runs, "ext360_P2", flat[:12], done=False)            # still writing, t 110 < 360
+    flow = geo / "viewer" / "flow"
+    flow.mkdir(parents=True)
+    (flow / "index.json").write_text(json.dumps({"ext360_P1": {"file": "flow/flow_ext360_P1.b64.txt",
+                                                               "frames": 3, "bytes": 4}, "baseline": {}}))
+    (flow / "flow_ext360_P1.b64.txt").write_text("QUJD")
+    (flow / "flow_baseline.b64.txt").write_text("QUJD")
     out = tmp_path / "bundle"
-    assert X.main(["--out", str(out), "--results", str(rp), "--flyin", str(tmp_path / "absent.html")]) == 0
+    assert X.main(["--geo", str(geo), "--out", str(out), "--flyin", str(tmp_path / "absent.html")]) == 0
     d = L.load_index(str(out / "index.json"))
-    assert d["mock"] is False and REQUIRED_TOP <= set(d)
-    assert L.get_run(d, "ext_P1_CO2_q20")["status"] == "done"
-    assert L.get_run(d, "ext_control")["status"] == "running"   # not completed, t_last 100 < 360, no error line
-    assert L.get_run(d, "baseline")["status"] == "pending" and L.get_run(d, "baseline")["metrics"] == {}
-    assert L.get_run(d, "not_a_scenario") is None
-    m = L.get_run(d, "ext_P1_CO2_q20")["metrics"]
-    assert m["t_out_after_discharge_s"] == 3.0 and m["agent_kg"] == 0.72 and "extinguisher" not in m
-    assert L.get_run(d, "ext_P1_CO2_q20")["series"]["hrr"] == [[0, 0], [60, 20]]
-    assert not (out / "flyin.html").exists()
+    assert d["mock"] is False and REQUIRED_TOP <= set(d) and [r["id"] for r in d["runs"]] == IDS
+    st = {r["id"]: r["status"] for r in d["runs"]}
+    assert st["ext360_control"] == "done" and st["ext360_P1"] == "done" and st["ext360_P2"] == "running"
+    assert st["ext360_P7"] == "pending" and L.get_run(d, "ext360_P7")["metrics"] == {}
+    p1 = L.get_run(d, "ext360_P1")
+    m = p1["metrics"]
+    assert m["t_out_after_discharge_s"] == 10.0 and m["reignited_s"] is None and m["outcome"] == "out"
+    assert m["flame_base_max_agent"] == 0.05 and m["agent_kg"] == pytest.approx(0.723, abs=1e-3)
+    assert m["core_hatch_max_co2"] == pytest.approx(0.005) and m["crew_co2_excess"] == pytest.approx(0.005)
+    assert m["knockdown_pct"] > 0.8 and m["soyuz_hatch_vis_below_3m_s"] is not None
+    assert p1["params"]["ext"]["xyz"] == [2.5, 1.3, -0.7] and p1["params"]["ext"]["aim"] == "-y"
+    assert p1["flow"] == {"file": "flow/flow_ext360_P1.b64.txt", "frames": 3, "bytes": 4}
+    assert (out / "viewer" / "flow" / "flow_ext360_P1.b64.txt").read_text() == "QUJD"
+    assert not (out / "viewer" / "flow" / "flow_baseline.b64.txt").exists()
+    assert d["factors"]["ext_position"] == [None, "P1", "P2", "P3", "P4", "P5", "P6", "P7"]
     r = L.nearest(d, {"ext_position": "P1"})
-    assert r["run"]["id"] == "ext_P1_CO2_q20" and r["mock"] is False
+    assert r["run"]["id"] == "ext360_P1" and r["match"] == "exact" and r["mock"] is False
+    # a pending preset is never returned while done runs exist
+    assert L.nearest(d, {"ext_position": "P7"})["run"]["status"] == "done"
 
 
 # ---------------------------------------------------------------- status: running vs failed
@@ -359,20 +435,6 @@ def test_moon_uses_cabin_control_fallback():
     assert moon["metrics"]["knockdown_pct"] == pytest.approx(0.5)
 
 
-def test_mock_derived_consistent():
-    for r in IDX["runs"]:
-        m = r["metrics"]
-        if not r["params"]["ext"]:
-            assert m["outcome"] is None, r["id"]
-            continue
-        t_out, back = m["t_out_after_discharge_s"], m.get("reignited_s")
-        want = ("out" if back is None else "relit") if t_out is not None else (
-            "reduced" if (m["knockdown_pct"] or 0) >= 0.2 else "none")
-        assert m["outcome"] == want, r["id"]
-        assert 0 <= m["knockdown_pct"] <= 1 and m["min_hrr_after_discharge_kw"] >= 0
-    assert {r["metrics"]["outcome"] for r in IDX["runs"]} == {None, "out", "relit", "reduced", "none"}
-
-
 # ---------------------------------------------------------------- nearest tie-break (plain over variants)
 def test_plain_run_preferred_over_variant_on_tie():
     runs = [_run("ext_P1_CO2_q20_fan_off", "extinguisher", fan_on=False, ext=_ext("P1")),
@@ -380,7 +442,6 @@ def test_plain_run_preferred_over_variant_on_tie():
             _run("ext_P1_CO2_q20", "extinguisher", ext=_ext("P1"))]
     assert L.nearest(_index(runs), {"ext_position": "P1"})["run"]["id"] == "ext_P1_CO2_q20"
     assert L.nearest(_index(runs), {"ext_position": "P1", "fan_on": "false"})["run"]["id"] == "ext_P1_CO2_q20_fan_off"
-    assert L.nearest(L.load_index(MOCK), {"ext_position": "P1"})["run"]["id"] == "ext_P1_CO2_q20"
 
 
 def test_default_flyin_only_if_exists():
