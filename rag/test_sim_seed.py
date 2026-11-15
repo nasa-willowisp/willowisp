@@ -62,7 +62,7 @@ const local = {json.dumps(local or {})}, sess = {{}}, bench = [], views = [];
 const INDEX = {json.dumps(index)};
 function el() {{
   const e = {{ hidden: false, disabled: false, dataset: {{}}, style: {{}}, children: [], classList: {{ add() {{}}, remove() {{}}, toggle() {{}} }},
-    setAttribute() {{}}, removeAttribute() {{}}, appendChild(c) {{ return c; }}, before() {{}}, after() {{}}, insertAdjacentHTML() {{}},
+    setAttribute() {{}}, removeAttribute() {{}}, appendChild(c) {{ return c; }}, insertBefore(c) {{ return c; }}, before() {{}}, after() {{}}, insertAdjacentHTML() {{}},
     querySelector() {{ return el(); }}, querySelectorAll() {{ return []; }}, addEventListener() {{}}, focus() {{}}, closest() {{ return null; }}, innerHTML: '' }};
   e.parentNode = e; return e;
 }}

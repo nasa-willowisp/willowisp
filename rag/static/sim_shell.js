@@ -50,10 +50,10 @@
         </section>
         <nav class="sim-saved" id="exp" aria-label="Saved runs"></nav>
         <nav class="panel sim-rail" id="simRail" aria-label="Run (collapsed)">
+          <button class="sim-rail-btn sim-unfold" type="button" data-act="unfold" title="Expand (Ctrl+B)" aria-label="Expand the left column">&raquo;</button>
           <button class="sim-rail-btn run" type="button" data-act="run" title="Run" aria-label="Run">&#9654;</button>
           <button class="sim-rail-btn" type="button" data-act="main" title="Main" aria-label="Main">&#8962;</button>
           <div class="sim-rail-dots" id="simRailDots"></div>
-          <button class="sim-rail-btn sim-unfold" type="button" data-act="unfold" title="Expand (Ctrl+B)" aria-label="Expand the left column">&raquo;</button>
         </nav>
       </aside>
       <main class="sim-centre" id="simCentre" data-view="setup"></main>
@@ -78,7 +78,7 @@
       if (typeof opts.onRun === "function") opts.onRun();
     });
 
-    // ---- « folds the left column to a thin rail (▶ Run, ⌂ Main, a dot per run still going, » to open it again);
+    // ---- « folds the left column to a thin rail (» at the top, where « was, to open it again; ▶ Run, ⌂ Main, a dot per run still going);
     // the centre widens into the space. Ctrl+B (⌘B) toggles it too. Remembered in localStorage (App Plan, app-wide rules).
     const FOLD_KEY = "sim-left-folded", rail = $("simRail"), dots = $("simRailDots"), foldBtn = $("simFold");
     function setFolded(on, keep) {

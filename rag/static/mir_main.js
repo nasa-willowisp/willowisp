@@ -126,8 +126,12 @@
 
   // ---- run tabs: Main is always the first tab; each job tab keeps its own view (Result / Solve log, the clock,
   // the scroll positions) while another tab is shown
-  const tabBar = tabs.mountBar(sh.root, {
-    before: centre,
+  // The tab row holds the strip and, at its right end, the open run's Result | Solve log switch (as VS Code puts an
+  // editor's own actions at the end of its tab row), so the switch takes no row of its own in the centre.
+  const tabRow = document.createElement("div");
+  tabRow.className = "st-row";
+  sh.root.insertBefore(tabRow, centre);
+  const tabBar = tabs.mountBar(tabRow, {
     label(id) {
       const j = SimJobs.get(id);
       if (!j) return { name: id };
@@ -137,6 +141,10 @@
     },
     onActivate: (id) => goTab(id),
   });
+  const tabEnd = document.createElement("div");
+  tabEnd.className = "st-end";
+  tabEnd.appendChild(tabsEl);
+  tabRow.appendChild(tabEnd);
   const wbHost = $("workbench");
   function saveView() {
     if (!active || !tabs.has(active)) return;

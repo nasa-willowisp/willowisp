@@ -211,14 +211,14 @@ body:has(> .sim-shell) { margin: 0; }
 .sim-rail { display: none; }
 .sim-shell.left-folded { --sim-left: 44px; }
 .sim-shell.left-folded .sim-left > :not(.sim-rail) { display: none; }
-.sim-shell.left-folded .sim-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; flex: 1; padding: 8px 0; }
+.sim-shell.left-folded .sim-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; flex: 1; padding: 7px 0 8px; }
 .sim-rail-btn { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-ctl, 6px);
   background: var(--paper); color: var(--ink-2); font: 500 14px/1 var(--mono); cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
 .sim-rail-btn:hover { border-color: var(--muted); color: var(--ink); }
 .sim-rail-btn.run { background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 11px; }
 .sim-rail-btn.run:hover { background: #2c3a46; border-color: #2c3a46; color: var(--paper); }
 .sim-rail-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
-.sim-rail-btn.sim-unfold { margin-top: auto; border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
+.sim-rail-btn.sim-unfold { height: 22px; margin-bottom: 2px; border-color: transparent; background: none; color: var(--muted); font-weight: 600; }
 .sim-rail-btn.sim-unfold:hover { background: var(--sunk); color: var(--ink); }
 .sim-rail-dots { display: flex; flex-direction: column; align-items: center; gap: 7px; padding-top: 4px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .sim-rail-dot { flex: none; width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); cursor: pointer; }

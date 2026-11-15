@@ -6,13 +6,19 @@
   grid-template-columns: var(--sim-left) minmax(0, 1fr) min(var(--sim-chat), calc(100vw - var(--sim-left) - 420px)); }
 .st-shell > .sim-top { grid-row: 1; }
 .st-shell > .sim-left { grid-row: 2 / 4; grid-column: 1; }
-.st-shell > .st-bar { grid-row: 2; grid-column: 2; }
+.st-shell > .st-row { grid-row: 2; grid-column: 2; }
 .st-shell > .sim-centre { grid-row: 3; grid-column: 2; }
 .st-shell > .sim-chat { grid-row: 2 / 4; grid-column: 3; }
 .st-shell > .st-g-chat { grid-row: 2 / 4; grid-column: 3; }
 
 /* ---- tab strip */
-.st-bar { align-self: end; margin-bottom: calc(-1 * var(--sim-gap) + 4px); height: 30px; min-width: 0; display: flex; align-items: flex-end; gap: 2px;
+/* the row: the strip (scrolls when the tabs overflow) and, at the right end, the run's Result | Solve log switch */
+.st-row { align-self: end; margin-bottom: calc(-1 * var(--sim-gap) + 4px); height: 30px; min-width: 0; display: flex; align-items: flex-end; }
+.st-end { flex: none; height: 30px; box-sizing: border-box; display: flex; align-items: center; padding: 0 0 2px 10px; border-bottom: 1px solid var(--line); }
+.st-end:not(:has(> :not([hidden]))) { display: none; }
+.st-end .sim-tabs { align-self: center; padding: 1px; border-radius: 7px; }
+.st-end .sim-tabs .mir-chip { padding: 1px 10px; font-size: 11.5px; line-height: 1.6; border-radius: 5px; }
+.st-bar { flex: 1 1 auto; height: 30px; min-width: 0; display: flex; align-items: flex-end; gap: 2px;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; border-bottom: 1px solid var(--line); }
 .st-tab { flex: none; position: relative; display: flex; align-items: center; gap: 6px; height: 28px; max-width: 240px; padding: 0 6px 0 11px; box-sizing: border-box;
   border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; background: transparent; color: var(--muted);
@@ -171,7 +177,7 @@
 @media (max-width: 640px) {
   .sim-shell.st-shell { grid-template-rows: 44px auto auto auto auto; grid-template-columns: minmax(0, 1fr); }
   .st-shell > .sim-left { grid-row: 2; grid-column: 1; }
-  .st-shell > .st-bar { grid-row: 3; grid-column: 1; }
+  .st-shell > .st-row { grid-row: 3; grid-column: 1; }
   .st-shell > .sim-centre { grid-row: 4; grid-column: 1; }
   .st-shell > .sim-chat { grid-row: 5; }
 }
