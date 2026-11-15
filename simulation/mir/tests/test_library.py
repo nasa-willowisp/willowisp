@@ -221,6 +221,44 @@ def test_uvw_off_grid_point_is_nearest_with_distance():
     assert r["match"] == "nearest" and r["run"]["id"] == "ext360_P4"
 
 
+@pytest.mark.parametrize("pos,needle", [
+    ({"u": -0.1, "v": 0.2, "w": 0, "aim": "-y"}, "candle's own cell"),
+    ({"u": -0.3, "v": -0.2, "w": 0, "aim": "+y"}, "blows into is not open air"),
+    ({"u": 1e308, "v": 0, "w": 0}, "outside the computational grid"),
+    ({"u": -1e308, "v": 0, "w": 0}, "outside the computational grid"),
+])
+def test_uvw_nozzle_rules_and_huge_coordinates_are_value_errors(pos, needle):
+    with pytest.raises(ValueError, match=needle):
+        L.resolve_position(IDX, pos)
+
+
+def test_uvw_aim_alone_makes_a_point_nearest():
+    r = L.nearest(IDX, {"ext_position": {"u": 0.0, "v": 2.6, "w": 0.0, "aim": "+x"}})
+    assert r["match"] == "nearest" and r["run"]["id"] == "ext360_P4" and r["distance"] == 2
+
+
+def test_fluid_mask_must_match_the_hand_written_grid(tmp_path):
+    import zipfile
+    npz = os.path.join(MIR, "geometry_v41", "4_conditions", "fds_grid.npz")
+    assert X.fluid_b64(npz)                                  # the committed grid agrees with GEOMETRY
+    with zipfile.ZipFile(npz) as z:
+        raw = z.read("fluid.npy")
+    assert b"(22, 22, 77)" in raw
+    bad = tmp_path / "regridded.npz"
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr("fluid.npy", raw.replace(b"(22, 22, 77)", b"(22, 22, 78)"))
+    with pytest.raises(ValueError, match="re-gridded"):
+        X.fluid_b64(str(bad))
+
+
+def test_export_reads_a_csv_fds_has_just_created(tmp_path):
+    run = tmp_path / "ext360_P1"
+    run.mkdir()
+    for kind in ("hrr", "devc"):
+        (run / f"kvant1_ext360_P1_{kind}.csv").write_text("")
+    assert X.read_run("ext360_P1", str(tmp_path))[0] == "running"
+
+
 def test_preset_and_control_exact_in_mock():
     for pid in PRESET_XYZ:
         r = L.nearest(IDX, {"ext_position": pid})

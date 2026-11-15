@@ -111,6 +111,10 @@ def fluid_b64(npz_path):
     header = raw[start - hlen:start].decode("latin1")
     if "'|b1'" not in header or "True" in header.split("fortran_order")[1][:8]:
         raise ValueError(f"{npz_path}: fluid is not a C-order bool array")
+    shape = re.search(r"'shape': \((\d+), (\d+), (\d+)\)", header)
+    if shape and tuple(int(x) for x in shape.groups()) != tuple(GEOMETRY["shape"][::-1]):   # (nz, ny, nx)
+        raise ValueError(f"{npz_path}: fluid has shape {shape.group(0)[9:]}, but GEOMETRY says {GEOMETRY['shape']} (nx, ny, nz); "
+                         "the model was re-gridded: update GEOMETRY")
     data = raw[start:]
     out = bytearray((len(data) + 7) // 8)
     for n, b in enumerate(data):
@@ -253,6 +257,8 @@ def add_derived(runs, fire_end):
 # ---------------------------------------------------------------- real (run folders)
 def read_csv(path):
     rows = list(csv.reader(open(path, encoding="utf-8", errors="replace")))
+    if len(rows) < 2:   # FDS has just created the file: no header yet
+        return [], []
     head = [h.strip() for h in rows[1]]
     data = []
     for r in rows[2:]:

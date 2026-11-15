@@ -42,7 +42,7 @@ dialog.msw[open] { display: flex; flex-direction: column; }
   const keyOf = (v) => (isNone(v) ? "none" : String(v));
 
   function evidenceHref(e) {
-    if (e && typeof e.href === "string" && /^\/[^/]/.test(e.href)) return e.href;
+    if (e && typeof e.href === "string") return /^\/[^/]/.test(e.href) ? e.href : "";   // "" = the Lab has no page for this study
     const m = /^PSI-(\d{1,3})$/i.exec(e && e.psi ? String(e.psi).trim() : "");
     return m ? "/lab?d=psi-" + m[1] : "";
   }

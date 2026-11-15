@@ -12,7 +12,7 @@ Data
       <dir>/viewer/flow/index.json, flow_<id>.b64.txt
       <dir>/viewer/detail/soyuz_dm.*        optional Soyuz detail mesh
       <dir>/flyin.html                      fly-in page (used only when no other fly-in is found)
-  The fly-in page is $WILLOWISP_FLYIN, else <checkout>/../local_dev/modeling/mir_exterior/viewer/
+  The fly-in page is $WILLOWISP_FLYIN (set but empty = no fly-in), else <checkout>/../local_dev/modeling/mir_exterior/viewer/
   mir_fire_flyin.html, else <dir>/flyin.html.
   If <dir>/index.json is missing, the mock library simulation/mir/library/mock/index.json is
   served instead and every /api/sim response carries the header `X-Sim-Mock: 1` (also set when
@@ -84,6 +84,7 @@ import threading
 import time
 import logging
 from collections import defaultdict, deque
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
@@ -529,8 +530,8 @@ EV_FLEX = {"psi": "PSI-69", "href": "/lab?d=psi-69",
            "text": "FLEX tests: nitrogen is the most robust diluent per mole needed, "
            "CO2 is the strongest per mole, helium the strongest per kg."}
 EV_BASS = {"psi": "PSI-26", "href": "/lab?d=psi-26",
-           "text": "BASS tests with an N2 jet: 18 tests, only 2 put the flame out "
-           "and 1 only partly, so where and how the jet meets the flame decides the outcome."}
+           "text": "BASS tests with an N2 jet: 18 burns, 2 put out, 6 partly blown off and 10 not put out, "
+           "so a gas jet alone rarely ends the fire."}
 
 
 def _client_ip(request: Request) -> str:
@@ -639,9 +640,23 @@ def _rules_sweep(question: str, settings: dict, levels: dict) -> tuple[dict, str
     return _fit_budget({f: v for f, v in factors.items() if v}), why, [EV_BASS, EV_FLEX]
 
 
+@lru_cache(maxsize=1)
+def _lab_keys() -> frozenset:
+    """The dataset keys the Lab page knows (graph/datasets.js); an unknown ?d= silently shows PSI-159."""
+    try:
+        text = (ROOT / "graph" / "datasets.js").read_text(encoding="utf-8")
+    except OSError:
+        return frozenset({"psi-26", "psi-69", "saffire"})
+    return frozenset(re.findall(r'(?:^\s*"|D\[")(psi-\d+|saffire)"', text, re.M))
+
+
 def _evidence_href(psi: str) -> str:
+    """Lab link for a PSI label, or "" when the Lab has no dataset for that study."""
     m = re.fullmatch(r"PSI-(\d{1,3})", psi.strip(), re.I)
-    return f"/lab?d=psi-{m.group(1)}" if m else ""
+    if not m:
+        return ""
+    key = "saffire" if m.group(1) in ("98", "99", "100") else f"psi-{m.group(1)}"
+    return f"/lab?d={key}" if key in _lab_keys() else ""
 
 
 def _validate_claude(out, levels: dict) -> tuple[dict, str, list]:
@@ -696,7 +711,7 @@ def _claude_system(index: dict, levels: dict, fixed: dict) -> str:
         "- The oxygen candle's hot jet re-lights a flame that a short CO2 burst knocks down.\n"
         "- FLEX (PSI-69) diluent limits: N2 is the most robust per mole needed, CO2 the strongest per mole, "
         "helium the strongest per kg.\n"
-        "- BASS (PSI-26) N2-jet tests: 18 tests, 2 extinguished, 1 partial.\n\n"
+        "- BASS (PSI-26) N2-jet tests: 18 burns, 2 put out, 6 partly blown off, 10 not put out.\n\n"
         "Write a rationale of at most 50 words in plain words, and 1 to 3 evidence items, each with a PSI "
         "label (for example PSI-69) and one short sentence."
     )
@@ -904,6 +919,8 @@ def flyin_path() -> Path | None:
     bundle's flyin.html (copied there by export.py). None when none of them exists."""
     env = os.environ.get("WILLOWISP_FLYIN")
     paths = [Path(env).expanduser()] if env else [DEFAULT_FLYIN, bundle_dir() / "flyin.html"]
+    if env == "":
+        return None   # set but empty: the fly-in is off
     return next((p for p in paths if p.is_file()), None)
 
 
